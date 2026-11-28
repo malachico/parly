@@ -159,6 +159,23 @@ export class BillingStore {
 
   // ---- Paddle webhook transactions --------------------------------------------------------------
 
+  /** One webhook event in a transaction, at most once: 'seen' if its id was already recorded, else `body`, whose `done` records it. */
+  private onEvent(
+    eventId: string,
+    eventType: string,
+    now: string,
+    body: (tx: Transaction, done: (outcome: 'done' | 'ignored') => 'done' | 'ignored') => Promise<'done' | 'ignored'>,
+  ): Promise<'done' | 'seen' | 'ignored'> {
+    const seen = this.db.collection(EVENTS).doc(eventId);
+    return this.db.runTransaction(async (tx) => {
+      if ((await tx.get(seen)).exists) return 'seen' as const;
+      return body(tx, (outcome) => {
+        tx.create(seen, { type: eventType, at: now });
+        return outcome;
+      });
+    });
+  }
+
   async handleSubscriptionEvent(
     eventId: string,
     eventType: string,
@@ -175,13 +192,7 @@ export class BillingStore {
     team?: { seats: number },
     company?: CompanyFields,
   ): Promise<'done' | 'seen' | 'ignored'> {
-    const seen = this.db.collection(EVENTS).doc(eventId);
-    return this.db.runTransaction(async (tx) => {
-      if ((await tx.get(seen)).exists) return 'seen' as const;
-      const done = (outcome: 'done' | 'ignored') => {
-        tx.create(seen, { type: eventType, at: now });
-        return outcome;
-      };
+    return this.onEvent(eventId, eventType, now, async (tx, done) => {
       if (!ownerId) return done('ignored');
       const ref = this.col().doc(ownerId);
       const current = (await tx.get(ref)).data() as BillingRecord | undefined;
@@ -223,13 +234,7 @@ export class BillingStore {
     now: string,
     company?: CompanyFields,
   ): Promise<'done' | 'seen' | 'ignored'> {
-    const seen = this.db.collection(EVENTS).doc(eventId);
-    return this.db.runTransaction(async (tx) => {
-      if ((await tx.get(seen)).exists) return 'seen' as const;
-      const done = (outcome: 'done' | 'ignored') => {
-        tx.create(seen, { type: eventType, at: now });
-        return outcome;
-      };
+    return this.onEvent(eventId, eventType, now, async (tx, done) => {
       if (!ownerId || !micros) return done('ignored');
       const ref = this.col().doc(ownerId);
       const current = (await tx.get(ref)).data() as BillingRecord | undefined;
@@ -261,13 +266,7 @@ export class BillingStore {
     refundMicros: number,
     now: string,
   ): Promise<'done' | 'seen' | 'ignored'> {
-    const seen = this.db.collection(EVENTS).doc(eventId);
-    return this.db.runTransaction(async (tx) => {
-      if ((await tx.get(seen)).exists) return 'seen' as const;
-      const done = (outcome: 'done' | 'ignored') => {
-        tx.create(seen, { type: eventType, at: now });
-        return outcome;
-      };
+    return this.onEvent(eventId, eventType, now, async (tx, done) => {
       const adjRef = adjId ? this.db.collection(EVENTS).doc(`adj_${adjId}`) : undefined;
       if (adjRef && (await tx.get(adjRef)).exists) return done('ignored');
       if (status === 'approved' && (action === 'refund' || action === 'chargeback' || !action)) {
@@ -303,12 +302,7 @@ export class BillingStore {
   }
 
   async markEventSeen(eventId: string, eventType: string, now: string): Promise<'done' | 'seen' | 'ignored'> {
-    const seen = this.db.collection(EVENTS).doc(eventId);
-    return this.db.runTransaction(async (tx) => {
-      if ((await tx.get(seen)).exists) return 'seen' as const;
-      tx.create(seen, { type: eventType, at: now });
-      return 'ignored';
-    });
+    return this.onEvent(eventId, eventType, now, async (_tx, done) => done('ignored'));
   }
 
   // ---- LLM keys (`llmKeys/{hash}`) -------------------------------------------------------------
