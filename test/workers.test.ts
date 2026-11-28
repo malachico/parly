@@ -121,7 +121,7 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     expect(prompts[0]).toContain('check the result works');
     expect(prompts[0]).not.toContain('Stop once you have answered');
     await turn();
-    expect(prompts[1]).toBe('New messages in dm:a_b: call check_inbox with conversation "dm:a_b" and answer as before.');
+    expect(prompts[1]).toBe('New messages in dm:a_b: call check_inbox with conversation "dm:a_b" and answer the new message first, before going back to any other work.');
     enqueue('claude-code', [{ id: 'm3', conversation: 'channel:c1', from: 'Bob', text: 'shipped', at: new Date(Date.now() + 1000).toISOString() }], '/work');
     await turn();
     expect(prompts[2]).not.toContain('You are Scout');
