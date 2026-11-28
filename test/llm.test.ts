@@ -3,9 +3,10 @@ import { afterEach, beforeEach } from 'vitest';
 import express from 'express';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { AI_MARKUP, costMicros, LlmMeter } from '../src/llm/llm.js';
+import { costMicros, LlmMeter } from '../src/llm/llm.js';
 import { DEFAULT_GEMINI_FALLBACK_MODEL, GEMINI_OPENAI_FALLBACK_URL, llmRouter } from '../src/llm/router.js';
 import { CREDIT_MICROS } from '../src/billing/billing.js';
+import { AI_MARKUP } from '../src/billing/store.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
 const VERTEX = { model: 'gemini-test', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };

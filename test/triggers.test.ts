@@ -1,4 +1,4 @@
-import { CREDIT_MICROS } from '../src/llm/llm.js';
+import { CREDIT_MICROS } from '../src/lib/plans.js';
 import { createHmac, generateKeyPairSync } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';

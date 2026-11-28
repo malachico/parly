@@ -13,7 +13,6 @@ import type { WebSearch } from './webSearch.js';
 import type { ForwardResult, Forwarder } from './forward.js';
 import { compactArgs, type KnownTool } from './toolUsage.js';
 import { PICKED_RESULT_MAX, appsOf, compact, hasGitHubToolkit, useAppTool, type Attachment } from './cloudTools.js';
-export { appsOf, compact, hasGitHubToolkit, pick, readFiles, useAppTool } from './cloudTools.js';
 
 // Tools safe to run again if Cloud Tasks replays the whole turn: reads and idempotent/keyed calls. Anything NOT here is
 // treated as mutating, so an error AFTER one of them ran finishes the turn in-band instead of being retried (a retry

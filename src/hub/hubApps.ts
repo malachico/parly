@@ -1,7 +1,7 @@
 import { dmKey } from '../chat/chat.js';
 import { HubError } from '../lib/errors.js';
 import { isPublicWorkspace, type AgentRecord } from '../registry/types.js';
-import { appsOf, hasGitHubToolkit, pick, useAppTool } from './cloudAgent.js';
+import { appsOf, hasGitHubToolkit, pick, useAppTool } from './cloudTools.js';
 import { githubInstallUrl, toolkitOf } from './composio.js';
 import {
   GITHUB_CLOUD_TOOLS,

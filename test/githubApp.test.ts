@@ -2,7 +2,8 @@ import type { AddressInfo } from 'node:net';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createApp, createHub } from '../src/app.js';
-import { CLOUD_TOOLS, appsOf } from '../src/hub/cloudAgent.js';
+import { CLOUD_TOOLS } from '../src/hub/cloudAgent.js';
+import { appsOf } from '../src/hub/cloudTools.js';
 import { Composio, POPULAR } from '../src/hub/composio.js';
 import {
   APP_JWT_EXP_SECONDS,

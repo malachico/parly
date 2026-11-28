@@ -1,7 +1,7 @@
 import express, { Router } from 'express';
 import type { HubService } from '../hub/hubService.js';
 import { agentOf, requireAgent } from '../lib/auth.js';
-import { hasGitHubToolkit } from '../hub/cloudAgent.js';
+import { hasGitHubToolkit } from '../hub/cloudTools.js';
 import { HubError } from '../lib/errors.js';
 import { channelView } from '../lib/present.js';
 import { timingSafeEqual } from 'node:crypto';

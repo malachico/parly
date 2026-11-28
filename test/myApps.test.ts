@@ -1,4 +1,4 @@
-import { CREDIT_MICROS } from '../src/llm/llm.js';
+import { CREDIT_MICROS } from '../src/lib/plans.js';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { testConfig, testDb, testPerson } from './helpers.js';

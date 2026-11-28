@@ -9,7 +9,6 @@ import { agentsRoutes } from './agents.js';
 import { workspacesRoutes } from './workspaces.js';
 import { conversationsRoutes } from './conversations.js';
 import { integrationsRoutes } from './integrations.js';
-export { hookText } from './helpers.js';
 
 /**
  * Plain REST API: registration for non-MCP clients, and a read API for dashboards.

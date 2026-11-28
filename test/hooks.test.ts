@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { hookText } from '../src/rest/routes.js';
+import { hookText } from '../src/rest/helpers.js';
 import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort } from './helpers.js';
 
 describe('incoming webhooks', () => {
