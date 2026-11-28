@@ -88,8 +88,8 @@ export async function makeConnectionCode(id: string, ws: string) {
 }
 
 /** Owner adds another agent on the same client as this one: its router connects it, so there is no code to copy. */
-export async function addSiblingAgent(id: string, ws: string) {
-  const { agent } = await attempt(agentHref(ws, id), () => hub<{ agent: { id: string } }>(`/agents/bots/${encodeURIComponent(id)}/siblings`, { method: 'POST', body: {} }));
+export async function addSiblingAgent(id: string, ws: string, form: FormData) {
+  const { agent } = await attempt(agentHref(ws, id), () => hub<{ agent: { id: string } }>(`/agents/bots/${encodeURIComponent(id)}/siblings`, { method: 'POST', body: { name: field(form, 'name') } }));
   revalidatePath(wsHref(ws), 'layout');
   redirect(agentHref(ws, agent.id));
 }
