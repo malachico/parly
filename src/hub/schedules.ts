@@ -218,8 +218,6 @@ export class Schedules {
       if (!claimed) continue;
       try {
         await post(claimed);
-        if (claimed.failures) await this.store.clearScheduleFailures(id);
-        ran++;
       } catch (err) {
         const failures = (claimed.failures ?? 0) + 1;
         const problem = (err as Error).message;
@@ -227,6 +225,17 @@ export class Schedules {
         await this.store.scheduleFailed(id, failures, problem, failures >= MAX_FAILURES
           ? { pause: true }
           : claimed.repeat === 'once' ? { retryAt: new Date(now.getTime() + 60_000).toISOString() } : undefined);
+        continue;
+      }
+      ran++;
+      // Bookkeeping after a post that went out must never count as a failed post (that would repost a once).
+      // The claim already left a once inactive, so a failed delete only leaves an inactive leftover.
+      try {
+        // A one-time schedule that posted is done: it's removed, so nobody has to clean it up.
+        if (claimed.repeat === 'once') await this.store.removeSchedule(id);
+        else if (claimed.failures) await this.store.clearScheduleFailures(id);
+      } catch (err) {
+        console.error(`schedule ${id}: cleanup after post failed`, err);
       }
     }
     return ran;

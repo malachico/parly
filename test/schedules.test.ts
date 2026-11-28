@@ -36,7 +36,7 @@ describe('when a schedule posts next', () => {
 });
 
 describe('one-time delivery failures', () => {
-  it('retries a failed post, then completes once it is delivered', async () => {
+  it('retries a failed post, then removes itself once it is delivered', async () => {
     const schedules = new Schedules(testDb());
     const made = await schedules.create({ ownerId: 'owner', to: 'agent', text: 'reminder', repeat: 'once', date: '2099-01-01', time: '10:00', tz: 'UTC' });
     const due = new Date(made.nextAt!);
@@ -51,8 +51,19 @@ describe('one-time delivery failures', () => {
     expect(await schedules.runDue(post, new Date(failed.nextAt!))).toBe(1);
     expect(await schedules.runDue(post, new Date(failed.nextAt!))).toBe(0);
     expect(delivered).toEqual(['reminder']);
-    expect(await schedules.get(made.id)).toMatchObject({ active: false, failures: 0 });
-    expect((await schedules.get(made.id))!.problem).toBeUndefined();
+    expect(await schedules.get(made.id)).toBeUndefined();
+  });
+
+  it('does not post again when the cleanup after a delivered post fails', async () => {
+    const schedules = new Schedules(testDb());
+    (schedules as unknown as { store: { removeSchedule: () => Promise<void> } }).store.removeSchedule = async () => { throw new Error('transient db error'); };
+    const made = await schedules.create({ ownerId: 'owner', to: 'agent', text: 'reminder', repeat: 'once', date: '2099-01-01', time: '10:00', tz: 'UTC' });
+    const delivered: string[] = [];
+    const post = async (s: { text: string }) => { delivered.push(s.text); };
+    const due = new Date(made.nextAt!);
+    expect(await schedules.runDue(post, due)).toBe(1);
+    expect(await schedules.runDue(post, new Date(due.getTime() + 120_000))).toBe(0);
+    expect(delivered).toEqual(['reminder']);
   });
 
   it('pauses after three failed attempts rather than retrying forever', async () => {

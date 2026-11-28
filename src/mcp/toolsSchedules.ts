@@ -16,7 +16,7 @@ type ScheduleToolDeps = {
 export function registerScheduleTools(server: McpServer, { hub, me, tool }: ScheduleToolDeps): void {
   // The timing of a scheduled message, shared by schedule_message and update_schedule.
   const timing = {
-    repeat: z.enum(['once', 'daily', 'weekdays', 'weekly', 'interval']).describe('once, daily, weekdays (Mon–Fri), weekly, or interval (every N minutes).'),
+    repeat: z.enum(['once', 'daily', 'weekdays', 'weekly', 'interval']).describe('once (deleted after it posts, nothing to clean up), daily, weekdays (Mon–Fri), weekly, or interval (every N minutes).'),
     time: z.string().optional().describe('"HH:MM", 24-hour, in tz. Not for interval.'),
     date: z.string().optional().describe('once: "YYYY-MM-DD" in tz.'),
     day: z.number().int().min(0).max(6).optional().describe('weekly: 0 = Sunday … 6 = Saturday.'),
