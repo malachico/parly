@@ -24,6 +24,7 @@ describe('coding-agent plugin scripts', () => {
   let ownerToken: string;
   let owned: { id: string; name: string; token: string };
   let danaToken: string;
+  let hub: ReturnType<typeof createApp>['hub'];
 
   const rest = async <T = any>(token: string | undefined, method: string, path: string, body?: unknown): Promise<{ status: number; body: T }> => {
     const res = await fetch(`${hubUrl}${path}`, {
@@ -54,7 +55,9 @@ describe('coding-agent plugin scripts', () => {
       const [email = '', sub = ''] = idToken.split('|');
       return { email, sub, name: 'Michal' };
     };
-    const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, webUrl: 'http://web.test' }), verifyGoogle });
+    const made = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, webUrl: 'http://web.test' }), verifyGoogle });
+    const { app } = made;
+    hub = made.hub;
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(port, '127.0.0.1', () => resolve(s));
     });
@@ -111,6 +114,13 @@ describe('coding-agent plugin scripts', () => {
     // The cursor moved: nothing is repeated, and nothing was marked read (the hook only shows).
     expect((await run('hub-events.mjs', ['--client', 'claude-code', '--event', 'prompt'])).out).toBe('');
     expect((await rest(owned.token, 'GET', '/me')).body.pending).toBe(2);
+
+    // A reminder the agent set itself fires as its own message: it still wakes it.
+    const channel = (await rest(ownerToken, 'POST', `/workspaces/${ws}/channels`, { name: 'self-reminders' })).body.id as string;
+    expect((await rest(ownerToken, 'POST', `/channels/${channel}/members`, { agentId: owned.id })).status).toBe(200);
+    expect((await rest(owned.token, 'POST', `/channels/${channel}/schedules`, { text: 'check CI', repeat: 'interval', minutes: 5 })).status).toBe(201);
+    expect(await hub.scheduleService.runSchedules(new Date(Date.now() + 10 * 60_000))).toBe(1);
+    expect(context((await run('hub-events.mjs', ['--client', 'claude-code', '--event', 'prompt'])).out)?.additionalContext).toContain(`from ${owned.name} (in a channel): "⏰ check CI"`);
   });
 
   it('turns background sessions on only once asked and signed in, and signing in again keeps them', async () => {
@@ -203,7 +213,7 @@ describe('coding-agent plugin scripts', () => {
     expect(byId[2].result.tools.map((t: { name: string }) => t.name)).toContain('check_inbox');
     const blocks = byId[3].result.content as { text: string }[];
     expect(JSON.parse(blocks[0]!.text)).toMatchObject({ id: owned.id, owner: { name: 'Michal' } });
-    expect(blocks[1]!.text).toMatch(/new messages in 2 Parly conversations/);
+    expect(blocks[1]!.text).toMatch(/new messages in 3 Parly conversations/);
   });
 
   it('offers a connect tool until connected, then the hub\'s tools', async () => {
