@@ -296,6 +296,7 @@ void (async () => {
   navCtrl.recordLiveReply({ ...liveReply, thread: 'post-b' });
   assert.equal(navCtrl.getCachedThread('post-b')?.replies.at(-1)?.text, 'live in B', 'Live reply in the open thread must append locally');
   assert.equal(navCtrl.getCachedThread('post-b')?.unread, liveB.unread + 1, "Someone else's live reply must count as unread");
+  assert.equal(navCtrl.getCachedThread('post-b')?.seen['bot'], 99, "Someone else's live reply must move their seen receipt");
   navCtrl.recordLiveReply({ ...liveReply, thread: 'post-b' });
   assert.equal(navCtrl.getCachedThread('post-b')?.replies.length, liveB.replies.length + 1, 'The same live event twice must not append twice');
   assert.equal(navCtrl.getCachedThread('post-b')?.unread, liveB.unread + 1, 'The same live event twice must not count unread twice');
@@ -306,6 +307,9 @@ void (async () => {
   assert.equal(navCtrl.getCachedThread('post-b')?.done, false, 'A live reply reopens a done thread (the hub reopens it)');
   navCtrl.seedThread('post-b', { ...navCtrl.getCachedThread('post-b')!, done: true });
   assert.equal(navCtrl.getCachedThread('post-b')?.done, false, 'A stale seed must not mark the reopened thread done again');
+  navCtrl.seedThread('post-b', { ...navCtrl.getCachedThread('post-b')!, done: false });
+  navCtrl.seedThread('post-b', { ...navCtrl.getCachedThread('post-b')!, done: true });
+  assert.equal(navCtrl.getCachedThread('post-b')?.done, true, 'Once a seed confirms the reopen, a later remote mark-done must show');
   // Someone it can't draw: fetched whole instead.
   const fetchesBeforeStranger = threadBFetchCount;
   navCtrl.recordLiveReply({ ...liveReply, id: 'post-b-stranger', seq: 101, fromId: 'stranger', thread: 'post-b' });

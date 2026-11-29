@@ -95,7 +95,6 @@ export function threadCacheKey(ws: string, conversationKey: string, threadId: st
 function appendReplyToThreadPayload(
   current: ThreadPayload,
   reply: MessageView,
-  meId?: string,
 ): ThreadPayload {
   const existingIdx = current.replies.findIndex(
     (m) => m.id === reply.id || (m.seq === reply.seq && m.fromId === reply.fromId),
@@ -106,10 +105,8 @@ function appendReplyToThreadPayload(
   } else {
     nextReplies = [...current.replies, reply].sort((a, b) => a.seq - b.seq);
   }
-  const nextSeen =
-    meId && reply.fromId === meId
-      ? { ...current.seen, [meId]: Math.max(current.seen[meId] ?? 0, reply.seq) }
-      : current.seen;
+  // The hub marks a sender as having seen what they answer, so anyone's reply moves their own receipt.
+  const nextSeen = { ...current.seen, [reply.fromId]: Math.max(current.seen[reply.fromId] ?? 0, reply.seq) };
   return {
     ...current,
     replies: nextReplies,
@@ -342,7 +339,13 @@ export function createThreadNavController(options: ThreadNavControllerOptions): 
       const k = keyFor(threadId);
       const merged = mergeThreadPayload(cache.get(k), data);
       const overrides = metaOverrides.get(k);
-      cache.set(k, overrides ? { ...merged, ...overrides } : merged);
+      // Once a seed agrees with the pinned done, the server has caught up: later seeds (a remote mark-done) win again.
+      if (overrides?.done !== undefined && overrides.done === data.done) {
+        const { done: _caughtUp, ...rest } = overrides;
+        metaOverrides.set(k, rest);
+      }
+      const pinned = metaOverrides.get(k);
+      cache.set(k, pinned ? { ...merged, ...pinned } : merged);
       if (replyLimit) {
         replyLimits.set(k, Math.max(replyLimits.get(k) ?? defaultReplyLimit, clampReplyCount(replyLimit, defaultReplyLimit)));
       }
@@ -374,7 +377,7 @@ export function createThreadNavController(options: ThreadNavControllerOptions): 
       const k = keyFor(threadId);
       const existing = cache.get(k);
       if (!existing) return;
-      cache.set(k, appendReplyToThreadPayload(existing, message, meId));
+      cache.set(k, appendReplyToThreadPayload(existing, message));
       notify();
     },
 
@@ -394,7 +397,7 @@ export function createThreadNavController(options: ThreadNavControllerOptions): 
         return;
       }
       const isNew = !existing.replies.some((r) => r.id === message.id);
-      const next = appendReplyToThreadPayload(existing, message, meId);
+      const next = appendReplyToThreadPayload(existing, message);
       if (isNew) {
         // A new reply reopens a done thread on the hub; pinned so a stale seed can't mark it done before a refetch.
         metaOverrides.set(k, { ...metaOverrides.get(k), done: false });

@@ -319,7 +319,8 @@ export function ChannelShell({
     // Latched: the optimistic clear below makes this false at once. MarkRead stays mounted until a newer reply
     // (a new key) needs marking.
     if (open.unread > 0 || open.seen[me.id] === undefined) markReadKeyRef.current = `${conversationKey}:${postId}:${lastSeq}`;
-    const isThreadDone = Boolean(open.done || doneSet.has(postId));
+    // open.done is seeded from doneThreads; ORing the server list back in would mask a live reopen.
+    const isThreadDone = open.done;
     const canToggleThreadDone = Boolean(channel.owner || open.post.fromId === me.id);
     const isThreadShared = Boolean(open.shared || channel.publicThreads?.includes(postId));
     const show = viewState.replyLimit;
