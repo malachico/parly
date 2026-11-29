@@ -545,7 +545,7 @@ export class Registry {
     if (parent.id === owner.id) throw new HubError('invalid', 'Add an agent next to one of your bots, not next to you');
     if (parent.archived) throw new HubError('invalid', `${parent.name} is archived. Restore it first.`);
     if (parent.cloud || parent.hosted || parent.kind === 'endpoint') throw new HubError('invalid', `${parent.name} doesn't run on a client of yours, so there is nothing to add an agent to.`);
-    if (!parent.hostsSiblings) throw new HubError('invalid', `${parent.name}'s client can't add agents yet. Only Claude Code with the Parly plugin can.`);
+    if (!parent.hostsSiblings) throw new HubError('invalid', `${parent.name}'s client can't add agents: it isn't running the Parly router (Claude Code, Codex or Cursor with the Parly plugin).`);
     const { agent } = await this.createBot(owner, { name: name?.trim() || `${cleanName(parent.name).slice(0, MAX_NAME - 2)} 2`, follow: true });
     try {
       await this.agentStore.addPendingSibling(parent.id, { agentId: agent.id, expiresAt: new Date(Date.now() + SIBLING_TTL_MS).toISOString() });

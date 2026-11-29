@@ -453,6 +453,15 @@ describe('coding-agent plugin scripts', () => {
     expect(JSON.parse(readFileSync(join(root, 'mcp.json'), 'utf8')).mcpServers.parly.args).toContain('vscode');
   });
 
+  // Codex and Cursor start MCP servers with a scrubbed env: without these, a sibling's sessions
+  // load the parent's token and workers send no conversation header.
+  it('Codex and Cursor pass the sibling config dir and worker key through to the MCP server', () => {
+    const vars = ['A2A_HUB_CONFIG_DIR', 'PARLY_WORKER'];
+    const server = (client: string) => JSON.parse(readFileSync(join(BIN, '..', client, 'mcp.json'), 'utf8')).mcpServers.parly;
+    expect(server('codex').env_vars).toEqual(expect.arrayContaining(vars));
+    for (const v of vars) expect(server('cursor').env[v]).toBe(`\${env:${v}}`);
+  });
+
   it("Codex's manifest points at files that exist, and its hooks run the Codex events", () => {
     const root = join(BIN, '..');
     const manifest = JSON.parse(readFileSync(join(root, '.codex-plugin', 'plugin.json'), 'utf8'));

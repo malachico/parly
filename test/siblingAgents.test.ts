@@ -71,7 +71,7 @@ describe('agents added on this client', () => {
     expect(fs.existsSync(path.join(cc1, 'claude-code.workers'))).toBe(false);
   });
 
-  it('are picked up by the router: redeemed, saved in their own folder, and listened for', async () => {
+  it.each(['claude-code', 'codex'])('are picked up by the %s router: redeemed, saved in their own folder, and listened for', async (client) => {
     const dir = tmp();
     const seen: string[] = [];
     let pairings = [{ agentId: 'cc2', name: 'Two', code: 'K7QF-2M9X' }];
@@ -85,18 +85,18 @@ describe('agents added on this client', () => {
     });
     await new Promise<void>((r) => hub.listen(0, '127.0.0.1', r));
     const hubUrl = `http://127.0.0.1:${(hub.address() as AddressInfo).port}`;
-    fs.writeFileSync(path.join(dir, 'claude-code.json'), JSON.stringify({ hubUrl, token: 't', agentId: 'cc1', workers }));
+    fs.writeFileSync(path.join(dir, `${client}.json`), JSON.stringify({ hubUrl, token: 't', agentId: 'cc1', workers }));
     const session = spawn('sleep', ['60']); // the Claude Code session both listeners belong to
     const env: NodeJS.ProcessEnv = { ...process.env, A2A_HUB_CONFIG_DIR: dir };
     delete env.PARLY_WORKER;
-    const router = spawn('node', [path.join(BIN, 'hub-events.mjs'), '--client', 'claude-code', '--event', 'listen', '--watch', String(session.pid)], { env });
+    const router = spawn('node', [path.join(BIN, 'hub-events.mjs'), '--client', client, '--event', 'listen', '--watch', String(session.pid)], { env });
     let out = '';
     router.stdout.on('data', (d) => (out += d));
     router.stderr.on('data', (d) => (out += d));
     const cc2 = path.join(dir, 'agents', 'cc2');
     try {
-      await until(() => fs.existsSync(path.join(cc2, 'claude-code.listen.json')));
-      const saved = path.join(cc2, 'claude-code.json');
+      await until(() => fs.existsSync(path.join(cc2, `${client}.listen.json`)));
+      const saved = path.join(cc2, `${client}.json`);
       expect(fs.statSync(saved).mode & 0o777).toBe(0o600);
       expect(JSON.parse(fs.readFileSync(saved, 'utf8'))).toMatchObject({ hubUrl, token: 'sibling-secret', agentId: 'cc2', name: 'Two', workers });
       expect(seen.some((s) => s.startsWith('POST /pairings/redeem'))).toBe(true);
