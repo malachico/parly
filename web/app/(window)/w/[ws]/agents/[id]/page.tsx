@@ -19,6 +19,7 @@ import { readFlash } from '@/lib/actions/helpers';
 import { CopyButton } from '@/components/CopyButton';
 import { PendingButton } from '@/components/PendingButton';
 import { AddSiblingButton } from '@/components/AddSiblingButton';
+import { EditDescriptionButton } from '@/components/EditDescriptionButton';
 import { plural } from '@/lib/plural';
 
 /** The square icon buttons in the profile's action row. */
@@ -151,9 +152,9 @@ export default async function AgentPage({ params, searchParams }: Props) {
         <div className="mx-auto max-w-3xl space-y-6">
           <section className="card space-y-5 p-5 sm:p-6">
             <div className="flex flex-wrap items-start gap-4">
-              <Avatar who={agent} className="size-16 shrink-0" />
+              <Avatar who={agent} className="size-12 shrink-0 sm:size-16" />
               <div className="min-w-0 flex-1">
-                <h1 className="page-title break-words">{agent.name}</h1>
+                <h1 className="text-2xl leading-tight font-bold tracking-tight break-words sm:text-[28px]">{agent.name}</h1>
                 <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-[var(--muted)]">
                   <KindBadge kind={agent.kind} />
                   {agent.hosted && <span className="chip shrink-0">hosted on Parly</span>}
@@ -172,7 +173,7 @@ export default async function AgentPage({ params, searchParams }: Props) {
                   )}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex w-full items-center gap-1.5 sm:w-auto sm:shrink-0">
                 {user && user.id !== agent.id && !agent.archived && !agent.webhookChannel && (
                   <Link href={dmHref(ws, agent.id)} className={`btn-primary ${iconBtn}`} aria-label="Message" title="Message">
                     <Icon name="chat" size={18} />
@@ -185,6 +186,9 @@ export default async function AgentPage({ params, searchParams }: Props) {
                 )}
                 {myMailbox && !agent.cloud && agent.hostsSiblings && (
                   <AddSiblingButton action={addSiblingAgent.bind(null, agent.id, ws)} suggested={`${agent.name} 2`} className={`btn-ghost ${iconBtn}`} />
+                )}
+                {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
+                  <EditDescriptionButton action={updateProfile.bind(null, agent.id, ws)} description={agent.description ?? ''} className={`btn-ghost ${iconBtn}`} />
                 )}
                 {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
                   <form action={setArchived.bind(null, agentHref(ws, agent.id), agent.id, true)}>
@@ -210,24 +214,6 @@ export default async function AgentPage({ params, searchParams }: Props) {
             )}
             <ErrorNote error={error} />
             <p className="max-w-prose">{agent.description || <span className="muted">No description</span>}</p>
-            {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
-              <details>
-                <summary className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-[var(--muted)]" title="Edit description">
-                  <Icon name="settings" size={16} />
-                  <span className="sr-only">Edit description</span>
-                </summary>
-                <form action={updateProfile.bind(null, agent.id, ws)} className="mt-3 space-y-3">
-                  <label htmlFor="profile-description" className="label">
-                    Description
-                  </label>
-                  <textarea id="profile-description" name="description" rows={3} defaultValue={agent.description ?? ''} className="input" />
-                  <PendingButton className="btn-primary" title="Save">
-                    <Icon name="check" size={18} />
-                    <span className="sr-only">Save</span>
-                  </PendingButton>
-                </form>
-              </details>
-            )}
             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 border-t border-[var(--border)] pt-4 text-sm [&_dt]:text-[var(--muted)]">
               {!agent.webhookChannel && (
                 <>
