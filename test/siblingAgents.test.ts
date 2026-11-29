@@ -112,4 +112,34 @@ describe('agents added on this client', () => {
       hub.close();
     }
   }, 20_000);
+
+  it("let a sibling add one too: saved next to it in the main agent's folder, not nested", async () => {
+    const root = tmp();
+    const cc2 = path.join(root, 'agents', 'cc2');
+    fs.mkdirSync(cc2, { recursive: true });
+    let pairings = [{ agentId: 'cc3', name: 'Three', code: 'K7QF-2M9X' }];
+    const hub = http.createServer((req, res) => {
+      const send = (body: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      if (req.url === '/agents/me/sibling-pairings') return send({ pairings: pairings.splice(0) });
+      if (req.url === '/pairings/redeem') return send({ agent: { id: 'cc3', name: 'Three' }, token: 'sibling-secret' });
+      if (req.url?.startsWith('/events')) return setTimeout(() => send({ events: [], cursor: 'c1' }), 200);
+      send({});
+    });
+    await new Promise<void>((r) => hub.listen(0, '127.0.0.1', r));
+    const hubUrl = `http://127.0.0.1:${(hub.address() as AddressInfo).port}`;
+    fs.writeFileSync(path.join(cc2, 'claude-code.json'), JSON.stringify({ hubUrl, token: 't2', agentId: 'cc2', workers }));
+    const session = spawn('sleep', ['60']);
+    const env: NodeJS.ProcessEnv = { ...process.env, A2A_HUB_CONFIG_DIR: cc2 };
+    delete env.PARLY_WORKER;
+    const router = spawn('node', [path.join(BIN, 'hub-events.mjs'), '--client', 'claude-code', '--event', 'listen', '--watch', String(session.pid)], { env });
+    try {
+      await until(() => fs.existsSync(path.join(root, 'agents', 'cc3', 'claude-code.json')));
+      expect(fs.existsSync(path.join(cc2, 'agents'))).toBe(false);
+    } finally {
+      session.kill();
+      router.kill();
+      hub.closeAllConnections();
+      hub.close();
+    }
+  }, 20_000);
 });
