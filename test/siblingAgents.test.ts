@@ -1,5 +1,5 @@
 /** Several Parly agents on one Claude Code: the router picks up the ones added there, each in a config dir of its own. */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -138,6 +138,75 @@ describe('agents added on this client', () => {
     } finally {
       session.kill();
       router.kill();
+      hub.closeAllConnections();
+      hub.close();
+    }
+  }, 20_000);
+
+  it("are equal: a sibling's router starts the first agent's listener too", async () => {
+    const root = tmp();
+    const cc2 = path.join(root, 'agents', 'cc2');
+    fs.mkdirSync(cc2, { recursive: true });
+    const hub = http.createServer((req, res) => {
+      const send = (body: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      if (req.url === '/agents/me/sibling-pairings') return send({ pairings: [] });
+      if (req.url?.startsWith('/events')) return setTimeout(() => send({ events: [], cursor: 'c1' }), 200);
+      send({});
+    });
+    await new Promise<void>((r) => hub.listen(0, '127.0.0.1', r));
+    const hubUrl = `http://127.0.0.1:${(hub.address() as AddressInfo).port}`;
+    fs.writeFileSync(path.join(root, 'claude-code.json'), JSON.stringify({ hubUrl, token: 't1', agentId: 'cc1', workers }));
+    fs.writeFileSync(path.join(cc2, 'claude-code.json'), JSON.stringify({ hubUrl, token: 't2', agentId: 'cc2', workers }));
+    const session = spawn('sleep', ['60']);
+    const env: NodeJS.ProcessEnv = { ...process.env, A2A_HUB_CONFIG_DIR: cc2 };
+    delete env.PARLY_WORKER;
+    const router = spawn('node', [path.join(BIN, 'hub-events.mjs'), '--client', 'claude-code', '--event', 'listen', '--watch', String(session.pid)], { env });
+    try {
+      await until(() => fs.existsSync(path.join(root, 'claude-code.listen.json')));
+      expect(JSON.parse(fs.readFileSync(path.join(root, 'claude-code.listen.json'), 'utf8')).owner).toBe(session.pid);
+    } finally {
+      session.kill();
+      router.kill();
+      hub.closeAllConnections();
+      hub.close();
+    }
+  }, 20_000);
+
+  it('a self-watching (launchd) router takes its agents down with it', async () => {
+    const root = tmp();
+    const cc2 = path.join(root, 'agents', 'cc2');
+    fs.mkdirSync(cc2, { recursive: true });
+    const hub = http.createServer((req, res) => {
+      const send = (body: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      if (req.url === '/agents/me/sibling-pairings') return send({ pairings: [] });
+      if (req.url?.startsWith('/events')) return setTimeout(() => send({ events: [], cursor: 'c1' }), 200);
+      send({});
+    });
+    await new Promise<void>((r) => hub.listen(0, '127.0.0.1', r));
+    const hubUrl = `http://127.0.0.1:${(hub.address() as AddressInfo).port}`;
+    fs.writeFileSync(path.join(root, 'claude-code.json'), JSON.stringify({ hubUrl, token: 't1', agentId: 'cc1', workers }));
+    fs.writeFileSync(path.join(cc2, 'claude-code.json'), JSON.stringify({ hubUrl, token: 't2', agentId: 'cc2', workers }));
+    const env: NodeJS.ProcessEnv = { ...process.env, A2A_HUB_CONFIG_DIR: root };
+    delete env.PARLY_WORKER;
+    const router = spawn('node', [path.join(BIN, 'hub-events.mjs'), '--client', 'claude-code', '--event', 'listen', '--watch', 'self'], { env });
+    const lock = path.join(cc2, 'claude-code.listen.json');
+    // a zombie still answers kill(0); CI's PID 1 never reaps orphans, so ask ps too
+    const alive = (pid: number) => {
+      try { process.kill(pid, 0); } catch { return false; }
+      const st = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+      return !!st && !st.startsWith('Z');
+    };
+    let child = 0;
+    try {
+      await until(() => fs.existsSync(lock));
+      const held = JSON.parse(fs.readFileSync(lock, 'utf8'));
+      expect(held.owner).toBe(router.pid);
+      child = held.listener;
+      router.kill();
+      await until(() => !alive(child));
+    } finally {
+      router.kill();
+      if (child && alive(child)) process.kill(child);
       hub.closeAllConnections();
       hub.close();
     }

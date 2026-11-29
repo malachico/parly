@@ -99,8 +99,9 @@ you add or change a marker; `test/ponytailDebt.test.ts` fails if the ledger drif
 The router (`hub-events.mjs listen` with background sessions on) asks the hub for
 `POST /agents/me/sibling-pairings` on start and on each `sibling_pending` event, redeems each
 code and saves `<config dir>/agents/<agentId>/<client>.json` (0600; Claude Code, Codex or Cursor; a sibling's router saves
-into the main agent's `agents/` instead, so siblings can add agents too). The main router then starts one more
-`listen` per folder with `A2A_HUB_CONFIG_DIR` set to it, so that agent's lock, cursor, sessions
+into the main agent's `agents/` instead, so siblings can add agents too). Agents are equal: every router starts a
+`listen` for each other agent on the client whose own isn't running (the first one included), with
+`A2A_HUB_CONFIG_DIR` set to its folder, so whichever dies another brings back, and each agent's lock, cursor, sessions
 and MCP cache stay apart; worktrees go under `.parly-worktrees/<agentId>/`. Test:
 `test/siblingAgents.test.ts`.
 

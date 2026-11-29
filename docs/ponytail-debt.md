@@ -26,6 +26,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - "open" means the owner's pid is alive; add an idle timeout if a forgotten open session should hand over.
 - a router (workers) holds its sessions and their queue in memory, so a turn's new listener leaves a live one be
 - a router that dies replays all it hadn't finished, and `shown` (the last 200) skips what it had; a router never idle replays more, so keep done ids per conversation if that ever outgrows 200
+- two routers can start the same listener at once; listen's lock lets one through
 
 ## `plugins/parly/bin/workers.mjs`
 
@@ -438,4 +439,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**156 markers, 33 with no trigger.**
+**157 markers, 33 with no trigger.**
