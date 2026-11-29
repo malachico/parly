@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cadence, nextInThread, workingIn } from '../web/lib/labels.js';
+import { cadence, upcomingInThread, workingIn } from '../web/lib/labels.js';
 
 describe('workingIn', () => {
   const now = Date.parse('2026-11-04T06:00:00Z');
@@ -17,7 +17,7 @@ describe('workingIn', () => {
   });
 });
 
-describe('nextInThread', () => {
+describe('upcomingInThread', () => {
   const at = (h: number) => `2026-11-04T${String(h).padStart(2, '0')}:00:00Z`;
   it('ignores other threads, channel-level, paused and unscheduled ones', () => {
     const schedules = [
@@ -26,19 +26,17 @@ describe('nextInThread', () => {
       { id: 'paused', thread: 'p1', active: false, nextAt: at(1) },
       { id: 'noNext', thread: 'p1', active: true },
     ];
-    expect(nextInThread(schedules, 'p1')).toBeUndefined();
-    expect(nextInThread([], 'p1')).toBeUndefined();
+    expect(upcomingInThread(schedules, 'p1')).toEqual([]);
+    expect(upcomingInThread([], 'p1')).toEqual([]);
   });
-  it('picks the soonest and counts the rest', () => {
+  it('sorts the thread\'s schedules soonest first', () => {
     const schedules = [
       { id: 'b', thread: 'p1', active: true, nextAt: at(9) },
       { id: 'a', thread: 'p1', active: true, nextAt: at(3) },
       { id: 'c', thread: 'p1', active: true, nextAt: at(12) },
       { id: 'x', thread: 'p2', active: true, nextAt: at(1) },
     ];
-    const found = nextInThread(schedules, 'p1');
-    expect(found?.next.id).toBe('a');
-    expect(found?.more).toBe(2);
+    expect(upcomingInThread(schedules, 'p1').map((s) => s.id)).toEqual(['a', 'b', 'c']);
   });
 });
 

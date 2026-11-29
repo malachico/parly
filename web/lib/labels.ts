@@ -105,10 +105,9 @@ export function continues(prev: Pick<MessageView, 'fromId' | 'webhook' | 'schedu
   return Date.parse(m.at) - Date.parse(prev.at) < GROUP_MS;
 }
 
-/** A thread's soonest active schedule, and how many more target it; undefined when none do. */
-export function nextInThread<S extends Pick<Schedule, 'thread' | 'active' | 'nextAt'>>(schedules: S[], postId: string): { next: S; more: number } | undefined {
-  const due = schedules.filter((s) => s.thread === postId && s.active && s.nextAt).sort((a, b) => Date.parse(a.nextAt!) - Date.parse(b.nextAt!));
-  return due[0] && { next: due[0], more: due.length - 1 };
+/** A thread's active schedules, soonest first. */
+export function upcomingInThread<S extends Pick<Schedule, 'thread' | 'active' | 'nextAt'>>(schedules: S[], postId: string): S[] {
+  return schedules.filter((s) => s.thread === postId && s.active && s.nextAt).sort((a, b) => Date.parse(a.nextAt!) - Date.parse(b.nextAt!));
 }
 
 /** How often a schedule repeats, in words without its time zone ("every weekday"); "" for once. */
