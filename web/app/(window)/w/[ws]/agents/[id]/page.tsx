@@ -179,7 +179,7 @@ export default async function AgentPage({ params, searchParams }: Props) {
                     Conversations
                   </Link>
                 )}
-                {myMailbox && !agent.cloud && (
+                {myMailbox && !agent.cloud && agent.hostsSiblings && (
                   <form action={addSiblingAgent.bind(null, agent.id, ws)} className="flex items-center gap-2">
                     <input name="name" aria-label="New agent's name" placeholder={`${agent.name} 2`} maxLength={64} className="input w-44" />
                     <PendingButton className="btn-ghost">Add agent on this client</PendingButton>

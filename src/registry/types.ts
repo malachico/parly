@@ -122,6 +122,8 @@ export interface AgentRecord {
   detachedSkills?: string[];
   /** Bots its owner added "on this client": the agent's own client picks them up as pairing codes until one is redeemed (Registry.siblingPairings). */
   pendingSiblings?: { agentId: string; expiresAt: string }[];
+  /** Its router asked for sibling pairings (today only the Claude Code plugin does), so "Add agent on this client" works for it. */
+  hostsSiblings?: boolean;
   tokenHash: string;
   createdAt: string;
   lastSeen: string;

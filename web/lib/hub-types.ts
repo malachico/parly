@@ -42,6 +42,8 @@ export interface Agent {
   hosted?: boolean;
   /** A cloud agent: no computer, it thinks and writes, answered on Parly. */
   cloud?: boolean;
+  /** Its client can take "Add agent on this client" (today: Claude Code with the Parly plugin). */
+  hostsSiblings?: boolean;
   /** Owner only: a cloud agent's toolkits, and whether it may act or only read. */
   tools?: { toolkits: string[]; act?: boolean };
   /** Owner only: the Routine, webhook, or computer that wakes it (never its token/secret), its last fire, and why waking fails right now. */

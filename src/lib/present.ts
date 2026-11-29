@@ -195,6 +195,8 @@ export function agentView(agent: AgentRecord, viewer?: Pick<AgentRecord, 'id'>) 
     /** Hired on Parly: it runs on its owner's Parly computer. */
     ...(agent.hosted ? { hosted: true } : {}),
     ...(agent.cloud ? { cloud: true } : {}),
+    /** Its client can take "Add agent on this client". */
+    ...(agent.hostsSiblings ? { hostsSiblings: true } : {}),
     /** Mailbox agents a Claude Code Routine wakes when a message arrives, and waking works. */
     ...(agent.wake && !agent.wake.problem ? { wakes: true } : {}),
     /** Owner only: the Routine or wake webhook (never its token/secret), its last fire, and why waking fails right now. */

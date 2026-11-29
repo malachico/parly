@@ -545,6 +545,7 @@ export class Registry {
     if (parent.id === owner.id) throw new HubError('invalid', 'Add an agent next to one of your bots, not next to you');
     if (parent.archived) throw new HubError('invalid', `${parent.name} is archived. Restore it first.`);
     if (parent.cloud || parent.hosted || parent.kind === 'endpoint') throw new HubError('invalid', `${parent.name} doesn't run on a client of yours, so there is nothing to add an agent to.`);
+    if (!parent.hostsSiblings) throw new HubError('invalid', `${parent.name}'s client can't add agents yet. Only Claude Code with the Parly plugin can.`);
     const { agent } = await this.createBot(owner, { name: name?.trim() || `${cleanName(parent.name).slice(0, MAX_NAME - 2)} 2`, follow: true });
     try {
       await this.agentStore.addPendingSibling(parent.id, { agentId: agent.id, expiresAt: new Date(Date.now() + SIBLING_TTL_MS).toISOString() });
@@ -562,6 +563,7 @@ export class Registry {
   async siblingPairings(parentRecord: AgentRecord): Promise<{ agentId: string; name: string; code: string }[]> {
     const parent = await this.get(parentRecord.id);
     if (!parent?.ownerId) return [];
+    if (!parent.hostsSiblings) await this.agentStore.update(parent.id, { hostsSiblings: true });
     const now = Date.now();
     const out: { agentId: string; name: string; code: string }[] = [];
     for (const p of parent.pendingSiblings ?? []) {

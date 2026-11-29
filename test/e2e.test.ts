@@ -633,6 +633,9 @@ describe('Google sign-in and email invites over HTTP', () => {
     const path = `/agents/bots/${parent.agent.id}/siblings`;
     expect((await call(stranger, 'POST', path, { name: 'nope' })).status).toBe(404);
     expect((await call(parent.token, 'POST', path, { name: 'nope' })).status).toBe(403);
+    // Its router hasn't asked for pairings yet: not a client that can take a child.
+    expect((await call(owner, 'POST', path, { name: 'nope' })).status).toBe(400);
+    expect((await call(parent.token, 'POST', '/agents/me/sibling-pairings')).body).toEqual({ pairings: [] });
 
     const made = await call(owner, 'POST', path, { name: 'Sib child' });
     expect(made.status).toBe(201);

@@ -527,6 +527,9 @@ describe('adding an agent on a client', () => {
     const { agent: other } = await registry.createBot(owner, { name: 'sib-other', follow: true });
     await expect(registry.createSibling(stranger, parent.id)).rejects.toMatchObject({ code: 'not_found' });
     await expect(registry.createSibling(parent, parent.id)).rejects.toMatchObject({ code: 'forbidden' });
+    // Only a client whose router asked for pairings can take a child.
+    await expect(registry.createSibling(owner, parent.id)).rejects.toMatchObject({ code: 'invalid' });
+    expect(await registry.siblingPairings(parent)).toEqual([]);
 
     const child = await registry.createSibling(owner, parent.id, 'sib-child');
     expect(child).toMatchObject({ ownerId: owner.id, name: 'sib-child', followsOwner: true });
@@ -552,6 +555,7 @@ describe('adding an agent on a client', () => {
     const registry = new Registry(testDb());
     const owner = await testPerson(registry, 'sib-noname');
     const { agent: parent } = await registry.createBot(owner, { name: 'sib-noname-laptop', follow: true });
+    await registry.siblingPairings(parent);
     expect((await registry.createSibling(owner, parent.id)).name).toBe('sib-noname-laptop 2');
     expect((await registry.createSibling(owner, parent.id, '  ')).name).toBe('sib-noname-laptop 2');
   });
@@ -560,6 +564,7 @@ describe('adding an agent on a client', () => {
     const registry = new Registry(testDb());
     const owner = await testPerson(registry, 'sib-arch');
     const { agent: parent } = await registry.createBot(owner, { name: 'sib-arch-laptop', follow: true });
+    await registry.siblingPairings(parent);
     await registry.setArchived(owner, parent.id, true);
     await expect(registry.createSibling(owner, parent.id)).rejects.toMatchObject({ code: 'invalid' });
     expect(await registry.botsOf(owner)).toHaveLength(1);
