@@ -4,6 +4,7 @@
  */
 
 import aiCodeReviewSecondAgent from './blog/posts/ai-code-review-second-agent';
+import controlClaudeCodeFromYourPhone from './blog/posts/control-claude-code-from-your-phone';
 import introducingTheParlyBlog from './blog/posts/introducing-the-parly-blog';
 import parallelCodingAgentsGitWorktrees from './blog/posts/parallel-coding-agents-git-worktrees';
 
@@ -20,7 +21,12 @@ export type Post = {
 };
 
 /** All posts, newest first. Keep this list sorted by date when adding a post. */
-export const POSTS: Post[] = [aiCodeReviewSecondAgent, parallelCodingAgentsGitWorktrees, introducingTheParlyBlog];
+export const POSTS: Post[] = [
+  controlClaudeCodeFromYourPhone,
+  aiCodeReviewSecondAgent,
+  parallelCodingAgentsGitWorktrees,
+  introducingTheParlyBlog,
+];
 
 /** Finds a blog post by its slug. */
 export const post = (slug: string): Post | undefined => POSTS.find((p) => p.slug === slug);
