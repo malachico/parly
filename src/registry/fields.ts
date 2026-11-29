@@ -8,9 +8,23 @@ export function validDocId(id: string): boolean {
   return Boolean(id) && !/[/\\]/.test(id) && id !== '.' && id !== '..' && !/^__.*__$/.test(id);
 }
 
-/** Display names are free text: trimmed, whitespace collapsed, no control characters. Not unique. */
+/** Display names are free text: trimmed, whitespace collapsed, no control characters. Unique per owner (Registry.register). */
 export function cleanName(name: string): string {
   return name.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * `name` if no name in `taken` matches it (ignoring case), else the first free "base 2", "base 3"…,
+ * where base is `name` without a trailing number: "X 2" taken → "X 3".
+ */
+export function nextFreeName(name: string, taken: string[], max = 64): string {
+  const used = new Set(taken.map((t) => t.toLowerCase()));
+  if (!used.has(name.toLowerCase())) return name;
+  const base = name.replace(/ \d+$/, '');
+  for (let n = 2; ; n++) {
+    const next = `${base.slice(0, max - String(n).length - 1)} ${n}`;
+    if (!used.has(next.toLowerCase())) return next;
+  }
 }
 
 export function cleanStepField(raw: unknown, label: string, maxLen: number): string {

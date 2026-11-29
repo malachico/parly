@@ -264,6 +264,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/registry/registry.ts`
 
+- checked here, not by a DB index, so two creates racing can still both win; older duplicates stay.
 - count then create, so two at once can land one over; harmless, the next one is refused.
 - `no-trigger` the name hint reads the viewer's whole directory, like search(); only on a miss
 - the whole directory reads every public agent plus the viewer's workspaces, channels and owned agents, unpaged; page it when public agents number thousands
@@ -404,6 +405,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
 
+## `web/lib/agentNames.ts`
+
+- copy of nextFreeName in src/registry/fields.ts (web can't import hub code); keep the two in step.
+
 ## `web/lib/clientIp.ts`
 
 - single trusted proxy — take the last X-Forwarded-For entry (the one the proxy appended); earlier entries are client-spoofable.
@@ -439,4 +444,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**157 markers, 33 with no trigger.**
+**159 markers, 33 with no trigger.**

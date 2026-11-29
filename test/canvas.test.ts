@@ -131,14 +131,17 @@ describe('The canvas (PLAN-CANVAS.md)', () => {
   });
 
   it('channelMembers returns exactly what search({ channel }) does, channel by channel', async () => {
-    const hub = createHub({ db: testDb(), config: testConfig() });
+    const db = testDb();
+    const hub = createHub({ db, config: testConfig() });
     const r = hub.registry;
     const owner = await testPerson(r, 'Host');
     const ws = await r.createWorkspace(owner, `cm-${uid()}`);
     const chans: ChannelRecord[] = [];
     for (let i = 0; i < 32; i++) chans.push(await r.createChannel(owner, ws.id, `t${i}`)); // more than one 30-id query
     const bots: AgentRecord[] = [];
-    for (const name of ['Zed', 'Twin', 'Twin', 'Amy', 'Gone']) bots.push((await r.createBot(owner, { name })).agent);
+    for (const name of ['Zed', 'Twin', 'Twin2', 'Amy', 'Gone']) bots.push((await r.createBot(owner, { name })).agent);
+    // Duplicate names are refused now, but ones from before the rule remain: keep a tie in the sort.
+    await db.collection('agents').doc(bots[2]!.id).update({ name: 'Twin' });
     for (const [i, b] of bots.entries()) {
       await r.addToWorkspace(owner, ws.id, b.id);
       for (const c of [chans[i]!, chans[31 - i]!, chans[29]!, chans[30]!]) await r.addToChannel(owner, c.id, b.id).catch(() => {});

@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config';
 const pureTests = [
   'test/agent-runner.test.ts',
   'test/agentAuth.test.ts',
+  'test/agentNames.test.ts',
   'test/authCookie.test.ts',
   'test/bearer.test.ts',
   'test/boundedMap.test.ts',

@@ -9,7 +9,7 @@ import type { HitLimiter, RateLimiter } from '../lib/rateLimit.js';
 import type { InviteMailer } from '../lib/mail.js';
 import { isPublicWorkspace, type RoomInfo, type AgentKind, type AgentStatus, type AgentTelegramBot, type CanvasBox, type AgentRecord, type AgentSkillInfo, type ChannelRecord, type InviteRecord, type RoutineSetup, type SkillRecord, type SkillScope, type SkillSummary, type SkillType, type SurfacedProcessStep, type WakeRecord, type WorkspaceRecord } from './types.js';
 import type { GoogleProfile, GoogleVerifier } from './google.js';
-import { cleanName, validDocId } from './fields.js';
+import { cleanName, nextFreeName, validDocId } from './fields.js';
 import { canManageChannel, isOwner, isSuperAdmin } from '../lib/admin.js';
 import { bindCredential, parseCardAuth, parseCredentialInput, type CardAuth, type CredentialInput, type StoredCredential } from '../hub/agentAuth.js';
 import { seal, unseal } from '../lib/sealing.js';
@@ -337,6 +337,11 @@ export class Registry {
     if (!name || name.length > MAX_NAME) {
       throw new HubError('invalid', `name is required: 1-${MAX_NAME} characters`);
     }
+    const nameOwner = ownerId ?? caller?.ownerId;
+    // ponytail: checked here, not by a DB index, so two creates racing can still both win; older duplicates stay.
+    if (nameOwner && kind !== 'human' && (await this.liveNames(nameOwner, caller?.id)).some((n) => n.toLowerCase() === name.toLowerCase())) {
+      throw new HubError('conflict', `You already have an agent called "${name}": pick another name`);
+    }
     const description = input.description ?? card?.description ?? '';
     const skills = input.skills?.length ? input.skills : (card?.skills ?? []);
     const now = new Date().toISOString();
@@ -525,6 +530,16 @@ export class Registry {
     return this.makePairing(owner.id, name, bot?.id);
   }
 
+  /** Names of the owner's agents that aren't archived, but `exceptId`'s. */
+  private async liveNames(ownerId: string, exceptId?: string): Promise<string[]> {
+    return (await this.agentStore.ownedBy(ownerId)).filter((a) => !a.archived && a.id !== exceptId).map((a) => a.name);
+  }
+
+  /** `name`, or "name 2", "name 3"…: the first the owner doesn't use yet (see register's check). */
+  async freeName(ownerId: string, name: string): Promise<string> {
+    return nextFreeName(cleanName(name), await this.liveNames(ownerId), MAX_NAME);
+  }
+
   /** Stores a new pairing code's hash and returns the code. Callers check who may make it. */
   private async makePairing(ownerId: string, name?: string, agentId?: string, siblingOf?: string): Promise<{ code: string; expiresAt: string }> {
     const raw = Array.from(randomBytes(8), (b) => PAIRING_ALPHABET[b % PAIRING_ALPHABET.length]).join('');
@@ -546,7 +561,7 @@ export class Registry {
     if (parent.archived) throw new HubError('invalid', `${parent.name} is archived. Restore it first.`);
     if (parent.cloud || parent.hosted || parent.kind === 'endpoint') throw new HubError('invalid', `${parent.name} doesn't run on a client of yours, so there is nothing to add an agent to.`);
     if (!parent.hostsSiblings) throw new HubError('invalid', `${parent.name}'s client can't add agents: it isn't running the Parly router (Claude Code, Codex or Cursor with the Parly plugin).`);
-    const { agent } = await this.createBot(owner, { name: name?.trim() || `${cleanName(parent.name).slice(0, MAX_NAME - 2)} 2`, follow: true });
+    const { agent } = await this.createBot(owner, { name: name?.trim() || (await this.freeName(owner.id, cleanName(parent.name))), follow: true });
     try {
       await this.agentStore.addPendingSibling(parent.id, { agentId: agent.id, expiresAt: new Date(Date.now() + SIBLING_TTL_MS).toISOString() });
     } catch (err) {
@@ -598,7 +613,8 @@ export class Registry {
       }
       return { agent: bot, token: await this.rotateToken(bot) };
     }
-    return this.createBot(owner, { name: pairing.name, follow: true }, clientIp);
+    // The code is spent already, so a name taken meanwhile gets a number instead of failing.
+    return this.createBot(owner, { name: pairing.name && (await this.freeName(owner.id, pairing.name)), follow: true }, clientIp);
   }
 
   /** How many agents `owner` has of one sort, archived ones aside: hired (Parly runs them: cloud, hosted) or connected. */

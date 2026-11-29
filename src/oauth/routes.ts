@@ -230,7 +230,7 @@ export function oauthRouter(o: OAuthRouterOptions): Router {
           if (agent.id === me.id || !agent.followsOwner) throw new HubError('invalid', 'Pick one of your connections, or make a new one');
           if (agent.archived) throw new HubError('invalid', 'That connection is archived');
         } else {
-          const name = typeof body.name === 'string' && body.name.trim() ? body.name : defaultBotName(me, pending.clientName);
+          const name = typeof body.name === 'string' && body.name.trim() ? body.name : await o.registry.freeName(me.id, defaultBotName(me, pending.clientName));
           agent = (await o.registry.createBot(me, { name, follow: true }, ipOf(req))).agent;
           made = true;
         }

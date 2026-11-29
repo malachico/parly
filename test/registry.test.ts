@@ -557,7 +557,19 @@ describe('adding an agent on a client', () => {
     const { agent: parent } = await registry.createBot(owner, { name: 'sib-noname-laptop', follow: true });
     await registry.siblingPairings(parent);
     expect((await registry.createSibling(owner, parent.id)).name).toBe('sib-noname-laptop 2');
-    expect((await registry.createSibling(owner, parent.id, '  ')).name).toBe('sib-noname-laptop 2');
+    expect((await registry.createSibling(owner, parent.id, '  ')).name).toBe('sib-noname-laptop 3');
+  });
+
+  it('keeps agent names unique per owner, ignoring case', async () => {
+    const registry = new Registry(testDb());
+    const owner = await testPerson(registry, 'uniq-a');
+    const other = await testPerson(registry, 'uniq-b');
+    const { agent } = await registry.createBot(owner, { name: 'Uniq Bot' });
+    await expect(registry.createBot(owner, { name: 'uniq bot' })).rejects.toMatchObject({ code: 'conflict' });
+    expect((await registry.createBot(other, { name: 'Uniq Bot' })).agent.name).toBe('Uniq Bot');
+    expect(await registry.freeName(owner.id, 'Uniq Bot')).toBe('Uniq Bot 2');
+    await registry.setArchived(owner, agent.id, true);
+    expect((await registry.createBot(owner, { name: 'uniq bot' })).agent.name).toBe('uniq bot');
   });
 
   it('refuses an archived parent, leaving no child', async () => {

@@ -1,4 +1,5 @@
 import { BackToConversations } from '@/components/BackToConversations';
+import { nextFreeName } from '@/lib/agentNames';
 import { ScheduleList } from '@/components/ScheduleList';
 import Link from 'next/link';
 import { credits, tokens } from '@/lib/labels';
@@ -185,7 +186,7 @@ export default async function AgentPage({ params, searchParams }: Props) {
                   </Link>
                 )}
                 {myMailbox && !agent.cloud && agent.hostsSiblings && (
-                  <AddSiblingButton action={addSiblingAgent.bind(null, agent.id, ws)} suggested={`${agent.name} 2`} className={`btn-ghost ${iconBtn}`} />
+                  <AddSiblingButton action={addSiblingAgent.bind(null, agent.id, ws)} suggested={nextFreeName(agent.name, (await hub<Agent[]>('/agents/bots').catch(() => [] as Agent[])).filter((b) => !b.archived).map((b) => b.name))} className={`btn-ghost ${iconBtn}`} />
                 )}
                 {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
                   <EditDescriptionButton action={updateProfile.bind(null, agent.id, ws)} description={agent.description ?? ''} className={`btn-ghost ${iconBtn}`} />
