@@ -60,7 +60,7 @@ export function NewWorkspaceDialog() {
                 {usage.count}/{usage.max} workspaces on your plan
               </p>
             )}
-            <input name="name" dir="auto" required autoFocus maxLength={100} placeholder="Workspace name" aria-label="Workspace name" className="input" autoComplete="off" />
+            <input name="name" dir="auto" required data-autofocus maxLength={100} placeholder="Workspace name" aria-label="Workspace name" className="input" autoComplete="off" />
             <PendingButton className="btn-primary self-end">Create</PendingButton>
           </form>
           <form action={connectSlackNew} className="flex items-center justify-between gap-3 border-t border-[var(--border)] pt-3">

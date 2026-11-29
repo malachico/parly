@@ -124,7 +124,7 @@ export function FindDialog({ workspaceId, channels: mine, meId, graph }: { works
         </label>
         <input
           id="find-q"
-          autoFocus
+          data-autofocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search people, skills, channels or messages"

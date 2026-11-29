@@ -18,7 +18,11 @@ import { HUB_PUBLIC_URL } from '@/lib/hub';
 import { readFlash } from '@/lib/actions/helpers';
 import { CopyButton } from '@/components/CopyButton';
 import { PendingButton } from '@/components/PendingButton';
+import { AddSiblingButton } from '@/components/AddSiblingButton';
 import { plural } from '@/lib/plural';
+
+/** The square icon buttons in the profile's action row. */
+const iconBtn = 'min-h-9 px-2.5';
 
 type Props = { params: Promise<{ ws: string; id: string }>; searchParams: Promise<{ error?: string; token?: string; code?: string; hired?: string; tq?: string; trigger?: string; only?: string }> };
 
@@ -168,26 +172,30 @@ export default async function AgentPage({ params, searchParams }: Props) {
                   )}
                 </div>
               </div>
-              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <div className="flex shrink-0 items-center gap-1.5">
                 {user && user.id !== agent.id && !agent.archived && !agent.webhookChannel && (
-                  <Link href={dmHref(ws, agent.id)} className="btn-primary">
-                    Message
+                  <Link href={dmHref(ws, agent.id)} className={`btn-primary ${iconBtn}`} aria-label="Message" title="Message">
+                    <Icon name="chat" size={18} />
                   </Link>
                 )}
                 {agent.kind !== 'human' && agent.ownerId === user?.id && (
-                  <Link href={botActivityHref(ws, agent.id)} className="btn-ghost">
-                    Conversations
+                  <Link href={botActivityHref(ws, agent.id)} className={`btn-ghost ${iconBtn}`} aria-label="Conversations" title="Conversations">
+                    <Icon name="log" size={18} />
                   </Link>
                 )}
                 {myMailbox && !agent.cloud && agent.hostsSiblings && (
-                  <form action={addSiblingAgent.bind(null, agent.id, ws)} className="flex items-center gap-2">
-                    <input name="name" aria-label="New agent's name" placeholder={`${agent.name} 2`} maxLength={64} className="input w-44" />
-                    <PendingButton className="btn-ghost">Add agent on this client</PendingButton>
-                  </form>
+                  <AddSiblingButton action={addSiblingAgent.bind(null, agent.id, ws)} suggested={`${agent.name} 2`} className={`btn-ghost ${iconBtn}`} />
                 )}
                 {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
                   <form action={setArchived.bind(null, agentHref(ws, agent.id), agent.id, true)}>
-                    <PendingButton confirm={agent.webhookChannel ? 'Yes, revoke' : 'Yes, archive'} className="btn-ghost text-[var(--bad-fg)]">{agent.webhookChannel ? 'Revoke' : 'Archive'}</PendingButton>
+                    <PendingButton
+                      confirm={agent.webhookChannel ? 'Yes, revoke' : 'Yes, archive'}
+                      className={`btn-ghost ${iconBtn} text-[var(--bad-fg)]`}
+                      aria-label={agent.webhookChannel ? 'Revoke' : 'Archive'}
+                      title={agent.webhookChannel ? 'Revoke' : 'Archive'}
+                    >
+                      <Icon name="archive" size={18} />
+                    </PendingButton>
                   </form>
                 )}
               </div>

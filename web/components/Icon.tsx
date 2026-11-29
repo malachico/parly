@@ -113,11 +113,27 @@ const PATHS = {
       <path d="M12 17v4" />
     </>
   ),
+  archive: (
+    <>
+      <rect x="3" y="4" width="18" height="4" rx="1" />
+      <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" />
+    </>
+  ),
   'person-plus': (
     <>
       <circle cx="10" cy="8" r="3.5" />
       <path d="M3 20c.9-3.6 3.8-5.6 7-5.6 1.4 0 2.7.4 3.8 1.1" />
       <path d="M19 14v6M16 17h6" />
+    </>
+  ),
+  /** Add an agent: a small bot with a plus. */
+  'bot-plus': (
+    <>
+      <rect x="1.5" y="9" width="13" height="11" rx="2.5" />
+      <path d="M8 9V5.5M6.5 5.5h3M5.5 16.5h5" />
+      <circle cx="5.5" cy="13" r="1" />
+      <circle cx="10.5" cy="13" r="1" />
+      <path d="M19.5 3v6M16.5 6h6" />
     </>
   ),
   /** An agent's log: lines with a clock-ish bullet. */

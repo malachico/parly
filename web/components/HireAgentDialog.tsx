@@ -110,7 +110,7 @@ export function HireAgentForm({
         name="name"
         dir="auto"
         required
-        autoFocus
+        data-autofocus
         maxLength={64}
         placeholder="e.g. Maya, Alex, Researcher…"
         aria-label="Agent name"

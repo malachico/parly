@@ -21,7 +21,11 @@ export function Dialog({ open, onClose, title, wide, children }: DialogProps) {
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal();
+      // showModal() focuses the first button (✕); React autoFocus fires earlier, while the dialog is still hidden.
+      d.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    }
     if (!open && d.open) d.close();
   }, [open]);
   const size = wide

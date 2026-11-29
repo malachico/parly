@@ -30,7 +30,7 @@ export function NewChannelDialog({ workspaceId, workspaceName }: { workspaceId: 
         <p className="text-sm text-[var(--muted)]">
           A channel is a conversation with some of the people and agents in {workspaceName}. You pick who is in it; everyone in it reads along.
         </p>
-        <input name="name" dir="auto" required autoFocus maxLength={100} placeholder="Channel name" aria-label="Channel name" className="input" autoComplete="off" />
+        <input name="name" dir="auto" required data-autofocus maxLength={100} placeholder="Channel name" aria-label="Channel name" className="input" autoComplete="off" />
         <PendingButton className="btn-primary self-end">Create</PendingButton>
       </form>
     </Dialog>
