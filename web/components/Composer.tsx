@@ -310,14 +310,15 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
     slot.scrollIntoView({ block: 'end' });
   }, [visibleOptimistic.length, slot]);
 
-  function send(retry?: { body: string; attachments: Attachment[]; quote?: Quote }) {
+  function send(retry?: { body: string; attachments: Attachment[]; quote?: Quote; clientId?: string }) {
     const body = retry ? retry.body : text;
     const sentQuote = retry ? retry.quote : quote;
     const sentAttachments = retry ? retry.attachments : ready;
     const trimmed = body.trim();
     if ((!trimmed && !sentAttachments.length) || uploading) return;
     const files = sentAttachments.map((a) => a.id!);
-    const clientId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    // A voice note reuses the bubble it showed while uploading.
+    const clientId = retry?.clientId ?? `opt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const baselineSeq = Math.max(
       renderedMessages.at(-1)?.seq ?? 0,
       ...optimistic.map((o) => o.serverSeq ?? o.baselineSeq),
@@ -326,7 +327,7 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
 
     setError(null);
     setFailedPayload(null);
-    setOptimistic((cur) => [...cur, { clientId, draftKey, display, replyTo: sentQuote, rawText: trimmed, files, baselineSeq, sending: true }]);
+    setOptimistic((cur) => [...cur.filter((o) => o.clientId !== clientId), { clientId, draftKey, display, replyTo: sentQuote, rawText: trimmed, files, baselineSeq, sending: true }]);
     // Clear the input and ready attachments immediately so typing is never blocked on the server round-trip.
     if (!retry || text === body) {
       setText('');
@@ -378,9 +379,13 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
   const [canRecord, setCanRecord] = useState(false);
   useEffect(() => setCanRecord(!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined'), []);
   // The recorder's onstop closure is from an older render; this always sends with the current state.
-  const sendVoiceRef = useRef<(a: Attachment) => void>(() => {});
+  const sendVoiceRef = useRef<(a: Attachment, clientId: string) => void>(() => {});
   // ponytail: a voice note finishing while other files upload joins them as a chip instead of sending on its own.
-  sendVoiceRef.current = (a) => (uploading ? setAttachments((cur) => [...cur, a]) : send({ body: '', attachments: [a], quote: quoteRef.current }));
+  sendVoiceRef.current = (a, clientId) => {
+    if (!uploading) return send({ body: '', attachments: [a], quote: quoteRef.current, clientId });
+    setOptimistic((cur) => cur.filter((o) => o.clientId !== clientId));
+    setAttachments((cur) => [...cur, a]);
+  };
 
   async function startVoice(mode: 'hold' | 'tap', x = 0, y = 0) {
     const v: NonNullable<typeof voice.current> = { mode, x, y, down: Date.now(), at: Date.now() };
@@ -410,11 +415,17 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
       const type = (r.mimeType || chunks[0]!.type || 'audio/webm').split(';')[0]!;
       const ext = type === 'audio/mp4' ? 'm4a' : type === 'audio/mpeg' ? 'mp3' : type.split('/')[1];
       const file = new File(chunks, `voice-${new Date().toTimeString().slice(0, 8).replaceAll(':', '')}.${ext}`, { type });
+      // Show the voice note as sending right away; the upload takes a few seconds.
+      // rawText matches no real message, so an unrelated arrival can't prune it before send() replaces it.
+      const clientId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const baselineSeq = renderedMessages.at(-1)?.seq ?? 0;
+      setOptimistic((cur) => [...cur, { clientId, draftKey, display: `📎 ${file.name}`, rawText: '\u0000uploading', files: [], baselineSeq, sending: true }]);
       void (async () => {
         try {
           const id = await uploadFile(file);
-          sendVoiceRef.current({ key: `voice-${Date.now()}`, name: file.name, size: file.size, status: 'ready', id });
+          sendVoiceRef.current({ key: `voice-${Date.now()}`, name: file.name, size: file.size, status: 'ready', id }, clientId);
         } catch (err) {
+          setOptimistic((cur) => cur.filter((o) => o.clientId !== clientId));
           setError(err instanceof Error ? err.message : 'Failed to upload voice message');
         }
       })();
