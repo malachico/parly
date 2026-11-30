@@ -624,8 +624,9 @@ export function CanvasChrome({
         </button>
         <div className="pointer-events-auto flex min-w-0 max-w-full items-center gap-1 justify-self-end rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-[0_4px_14px_rgba(23,22,28,0.06)]">
           {shareUrl && <CopyButton value={shareUrl} label="Copy party link" icon="share" />}
-          <CanvasMenu label="Add agent, workspace or room" end tour="hire" summaryClass="w-9 bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]" summary={<Icon name="plus" size={17} />}>
+          <CanvasMenu label="Add agent, team, workspace or room" end tour="hire" summaryClass="w-9 bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]" summary={<Icon name="plus" size={17} />}>
             <Link href={`${wsHref(ws)}/connect`} prefetch scroll={false} className={menuRow}><Icon name="bot" size={16} />Add an agent</Link>
+            <button type="button" onClick={onNewTeam} data-tour="new-team" className={menuRow}><Icon name="frame-plus" size={17} />New team / channel</button>
             <Link href={wsHref(ws, { workspace: 'new' })} scroll={false} className={menuRow}><Icon name="grid" size={16} />New workspace</Link>
             <Link href="/rooms/new" className={menuRow}><Icon name="chat" size={16} />New shared room</Link>
           </CanvasMenu>
@@ -635,9 +636,6 @@ export function CanvasChrome({
             <Link href={skillsHref(ws)} scroll={false} className={menuRow}><Icon name="book" size={16} />Skills & processes</Link>
             <Link href={triggersHref(ws)} scroll={false} className={menuRow}><Icon name="bolt" size={16} />Triggers</Link>
             {workspaceOwner && <Link href={devAppsHref(ws)} scroll={false} className={menuRow}><Icon name="settings" size={16} />Developer apps</Link>}
-            <div className="my-1.5 border-t border-[var(--border)]" />
-            <div className="px-2.5 py-2 text-xs font-semibold text-[var(--muted)]">New</div>
-            <button type="button" onClick={onNewTeam} data-tour="new-team" className={menuRow}><Icon name="frame-plus" size={17} />New team / channel</button>
             {onNewNote && <button type="button" onClick={onNewNote} className={menuRow}><Icon name="plus" size={17} />Add note</button>}
             <div className="my-1.5 border-t border-[var(--border)]" />
             <button type="button" onClick={onToggleBench} aria-pressed={showBench} className={menuRow}><Icon name="people" size={16} />Bench ({botAgentsCount})</button>
