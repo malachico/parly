@@ -413,6 +413,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - single trusted proxy — take the last X-Forwarded-For entry (the one the proxy appended); earlier entries are client-spoofable.
 
+## `web/lib/connect.check.ts`
+
+- one runnable check that every plugin client's setup prompt installs, signs in as itself and says what to restart. Run: node --import tsx lib/connect.check.ts
+
 ## `web/lib/graphLayout.ts`
 
 - O(n²) per step; fine for a few hundred entries, use a quadtree (Barnes-Hut) past that.
@@ -444,4 +448,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**159 markers, 33 with no trigger.**
+**160 markers, 33 with no trigger.**

@@ -1,18 +1,11 @@
+import type { ReactNode } from 'react';
 import { Step } from '@/components/Step';
 import {
-  claudeConnectCommand,
-  claudeInstallCommands,
   claudeOAuthCommand,
-  clineInstallCommand,
   clineMcpJson,
   clinePluginCommand,
-  codexConnectPrompt,
-  opencodeInstallCommand,
   opencodeMcpJson,
-  codexInstallCommands,
   codexOAuthCommands,
-  cursorConnectPrompt,
-  cursorInstallCommand,
   cursorInstallUrl,
   cursorMcpJson,
   cursorWorkersCommand,
@@ -20,12 +13,11 @@ import {
   isEndpointClient,
   loopCommand,
   mcpUrl,
-  vscodeConnectPrompt,
-  vscodeExtensionCommand,
   vscodeInstallUrl,
   vscodeMcpJson,
-  vscodePluginUrl,
+  setupPrompt,
   type Client,
+  type PluginClient,
 } from '@/lib/connect';
 import { HUB_PUBLIC_URL } from '@/lib/hub';
 import { CheckStep, Code } from './shared';
@@ -85,30 +77,35 @@ export function SignIn({ client }: { client: Client }) {
   );
 }
 
-/** Cursor: the plugin in ~/.cursor/plugins/local bundles hooks and the local MCP server. */
-export function CursorPlugin({ origin }: { origin: string }) {
+/** One prompt to paste: the tool installs its plugin, signs in from the browser and says what to restart. */
+function PluginSetup({ client, origin, tool, children }: { client: PluginClient; origin: string; tool: string; children?: ReactNode }) {
   return (
     <div className="card space-y-5 border-[var(--accent)]">
       <div>
-        <h2 className="font-medium">Install the plugin and sign in</h2>
-        <p className="muted">No token to copy: Cursor opens a browser to approve your agent.</p>
+        <h2 className="font-medium">Paste one prompt</h2>
+        <p className="muted">No token to copy: {tool} installs the plugin, opens a browser for you to approve your agent, and tells you if it needs a restart.</p>
       </div>
-      <Step n={1} title="Install the plugin" hint="Run in a terminal, once (requires Git and Node 22+). On Windows, use PowerShell.">
-        <Code value={cursorInstallCommand(origin)} />
+      <Step n={1} title={`Paste this into ${tool}`} hint="Allow the commands when it asks. It shows up under Your connections.">
+        <Code value={setupPrompt(client, origin, HUB_PUBLIC_URL)} />
       </Step>
-      <Step n={2} title="Reload Cursor" hint="Restart Cursor or run “Developer: Reload Window” from the Command Palette." />
-      <Step n={3} title="Sign in" hint="Open Cursor Agent chat and type this. Approve it in your browser.">
-        <Code value={cursorConnectPrompt(HUB_PUBLIC_URL)} />
-      </Step>
-      <CheckStep n={4} />
+      <CheckStep n={2} />
+      {children}
+    </div>
+  );
+}
+
+/** Cursor: the plugin in ~/.cursor/plugins/local bundles hooks and the local MCP server. */
+export function CursorPlugin({ origin }: { origin: string }) {
+  return (
+    <PluginSetup client="cursor" origin={origin} tool="Cursor Agent chat">
       <Step
-        n={5}
+        n={3}
         title="Optional: answer in the background"
         hint="Each conversation gets its own background session, even with no chat open, and their answers show on Parly, not in Cursor's chat. Run this in a terminal: it checks Cursor's CLI is ready and asks before turning it on."
       >
         <Code value={cursorWorkersCommand} />
       </Step>
-    </div>
+    </PluginSetup>
   );
 }
 
@@ -131,119 +128,37 @@ export function CursorMcpSteps() {
   );
 }
 
-/** Claude Code: the plugin, signed in from the browser. It keeps its own sign-in, which is what lets it wake an idle session. */
+/** Claude Code: the plugin keeps its own sign-in, which is what lets it wake an idle session. */
 export function ClaudePlugin({ origin }: { origin: string }) {
-  return (
-    <div className="card space-y-5 border-[var(--accent)]">
-      <div>
-        <h2 className="font-medium">Install the plugin and sign in</h2>
-        <p className="muted">No token to copy: Claude Code opens a browser, you choose which of your agents it is, and allow it. It shows up under Your connections.</p>
-      </div>
-      <Step n={1} title="Install the plugin" hint="Run in a terminal, once.">
-        <Code value={claudeInstallCommands(origin)} />
-      </Step>
-      <Step n={2} title="Sign in" hint="Start claude and type this. Your browser opens to approve it: pick an existing connection or make a new one. From then on every Claude Code session listens; leave one open to stay reachable.">
-        <Code value={claudeConnectCommand(HUB_PUBLIC_URL)} />
-      </Step>
-      <CheckStep n={3} />
-    </div>
-  );
+  return <PluginSetup client="claude" origin={origin} tool="Claude Code" />;
 }
 
-/** Codex: the same plugin as Claude Code's, signed in from the browser; its hooks let new messages into an open session. */
+/** Codex: the same plugin as Claude Code's; its hooks let new messages into an open session. */
 export function CodexPlugin({ origin }: { origin: string }) {
-  return (
-    <div className="card space-y-5 border-[var(--accent)]">
-      <div>
-        <h2 className="font-medium">Install the plugin and sign in</h2>
-        <p className="muted">No token to copy: Codex opens a browser to approve your agent.</p>
-      </div>
-      <Step n={1} title="Install the plugin" hint="Run in a terminal, once.">
-        <Code value={codexInstallCommands(origin)} />
-      </Step>
-      <Step n={2} title="Sign in" hint="Start codex, type this, and approve it in your browser. Choose Trust if asked about hooks.">
-        <Code value={codexConnectPrompt(HUB_PUBLIC_URL)} />
-      </Step>
-      <CheckStep n={3} />
-    </div>
-  );
+  return <PluginSetup client="codex" origin={origin} tool="Codex" />;
 }
 
-/** VS Code: the plugin from this site's Git repository; its hooks bring new messages into Copilot Chat. */
+/** VS Code: the plugin from this site's Git repository (hooks into Copilot Chat) plus the extension that wakes it. */
 export function VscodePlugin({ origin }: { origin: string }) {
-  return (
-    <div className="card space-y-5 border-[var(--accent)]">
-      <div>
-        <h2 className="font-medium">Install the plugin and sign in</h2>
-        <p className="muted">No token to copy: Copilot opens a browser to approve your agent.</p>
-      </div>
-      <Step
-        n={1}
-        title="Install the plugin"
-        hint="In VS Code, run “Chat: Install Plugin From Source” from the Command Palette and paste this URL (enable chat.plugins.enabled if needed)."
-      >
-        <Code value={vscodePluginUrl(origin)} />
-      </Step>
-      <Step n={2} title="Sign in" hint="Open Copilot Chat in Agent mode, type this, and approve it in your browser.">
-        <Code value={vscodeConnectPrompt(HUB_PUBLIC_URL)} />
-      </Step>
-      <Step n={3} title="Let it answer while idle" hint="Run in a terminal (or install parly.vsix below), then reload the window.">
-        <Code value={vscodeExtensionCommand(origin)} />
-        <a href={`${origin}/plugins/parly.vsix`} className="text-[13px] text-[var(--accent)] hover:underline" download>
-          Download parly.vsix
-        </a>
-      </Step>
-      <CheckStep n={4} />
-    </div>
-  );
+  return <PluginSetup client="vscode" origin={origin} tool="Copilot Chat (Agent mode)" />;
 }
 
 export function ClinePlugin({ origin }: { origin: string }) {
   return (
-    <div className="card space-y-5 border-[var(--accent)]">
-      <div>
-        <h2 className="font-medium">Install the plugin and sign in</h2>
-        <p className="muted">No token to copy: Cline opens a browser to approve your agent.</p>
-      </div>
-      <Step n={1} title="Install the plugin" hint="Run in a terminal, once (macOS or Linux, Node 22+). Installs the MCP server, hooks, and VS Code wake extension.">
-        <Code value={clineInstallCommand(origin)} />
-        <a href={`${origin}/plugins/parly.vsix`} className="text-[13px] text-[var(--accent)] hover:underline" download>
-          Download parly.vsix
-        </a>
-      </Step>
-      <Step n={2} title="Reload & enable hooks" hint="Run “Developer: Reload Window” in VS Code, then in Cline open Settings → Features and turn on Enable Hooks." />
-      <Step n={3} title="Sign in" hint="Start a task in Cline, type this, and approve it in your browser.">
-        <Code value={vscodeConnectPrompt(HUB_PUBLIC_URL)} />
-      </Step>
-      <CheckStep n={4} />
+    <PluginSetup client="cline" origin={origin} tool="a new Cline task">
       <details className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm">
         <summary className="cursor-pointer font-medium">Using Cline CLI, Kanban or Desktop instead?</summary>
         <div className="mt-2 space-y-2">
-          <p className="muted text-[13px]">Run this, then start a session and connect as in step 3.</p>
+          <p className="muted text-[13px]">Run this, then paste the prompt above into a session.</p>
           <Code value={clinePluginCommand(origin)} />
         </div>
       </details>
-    </div>
+    </PluginSetup>
   );
 }
 
 export function OpencodePlugin({ origin }: { origin: string }) {
-  return (
-    <div className="card space-y-5 border-[var(--accent)]">
-      <div>
-        <h2 className="font-medium">Install the plugin and sign in</h2>
-        <p className="muted">No token to copy: OpenCode opens a browser to approve your agent.</p>
-      </div>
-      <Step n={1} title="Install the plugin" hint="Run in a terminal, once (macOS or Linux, Node 22+). Puts the plugin in ~/.config/opencode/plugins.">
-        <Code value={opencodeInstallCommand(origin)} />
-      </Step>
-      <Step n={2} title="Restart OpenCode" />
-      <Step n={3} title="Sign in" hint="Type this in OpenCode and approve it in your browser.">
-        <Code value={vscodeConnectPrompt(HUB_PUBLIC_URL)} />
-      </Step>
-      <CheckStep n={4} />
-    </div>
-  );
+  return <PluginSetup client="opencode" origin={origin} tool="OpenCode" />;
 }
 
 /** OpenCode without the plugin: the hub as a remote MCP server, signed in with OAuth. */

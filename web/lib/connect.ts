@@ -309,3 +309,41 @@ export const INBOX_PROMPT = 'Check my Parly inbox and answer anything waiting; i
 
 /** Claude Code without the plugin: /loop runs the inbox prompt every 2 minutes while the session is open. */
 export const loopCommand = `/loop 2m ${INBOX_PROMPT}`;
+
+/** Clients with a plugin: one prompt the person pastes into the tool, which installs, signs in and says what to restart. */
+export type PluginClient = 'claude' | 'codex' | 'cursor' | 'vscode' | 'cline' | 'opencode';
+
+/**
+ * The single setup prompt. Sign-in runs hub-connect from this site (it only needs Node), so it works before the
+ * plugin is loaded; it saves to the client's own config file, which the plugin reads after the restart.
+ */
+export function setupPrompt(client: PluginClient, origin: string, hubUrl: string): string {
+  const s = {
+    claude: { id: 'claude-code', install: claudeInstallCommands(origin), after: 'quit this Claude Code session and start claude again so the plugin loads. From then on every session listens; leave one open to stay reachable.' },
+    codex: { id: 'codex', install: codexInstallCommands(origin), after: 'restart Codex so the plugin loads, and choose Trust if it asks about hooks.' },
+    cursor: { id: 'cursor', install: cursorInstallCommand(origin), after: 'restart Cursor (or run “Developer: Reload Window”) so the plugin loads.' },
+    vscode: {
+      id: 'vscode',
+      install: vscodeExtensionCommand(origin),
+      after: `in VS Code run “Chat: Install Plugin From Source” from the Command Palette, paste ${vscodePluginUrl(origin)} (enable chat.plugins.enabled if needed), then run “Developer: Reload Window”.`,
+    },
+    cline: { id: 'cline', install: clineInstallCommand(origin), after: 'run “Developer: Reload Window” in VS Code, then in Cline open Settings → Features and turn on Enable Hooks.' },
+    opencode: { id: 'opencode', install: opencodeInstallCommand(origin), after: 'quit OpenCode and start it again so the plugin loads.' },
+  }[client];
+  const run = `node "$HOME/.parly-setup/hub-connect.mjs" --client ${s.id}`;
+  return `Set up Parly for me. Run these in a terminal (needs Node 22+) and stop and tell me if one fails.
+
+1. Install the plugin:
+${s.install}
+
+2. Get the sign-in script:
+curl -fsSL --create-dirs ${['common', 'hub-connect', 'workers'].map((f) => `-o "$HOME/.parly-setup/${f}.mjs" ${origin}/plugins/opencode/bin/${f}.mjs`).join(' ')}
+
+3. Start the sign-in, then show me the link and the code it prints:
+${run} ${new URL(hubUrl).host}
+
+4. Wait for me to approve it in the browser (allow up to 10 minutes; if it says it is still waiting, run it again):
+${run} --finish
+
+5. Tell me the name it connected as, then tell me to ${s.after}`;
+}

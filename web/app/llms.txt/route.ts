@@ -1,6 +1,6 @@
 import { POSTS } from '@/lib/blog';
 import { DOCS } from '@/lib/docs';
-import { claudeConnectCommand, claudeInstallCommands, codexConnectPrompt, codexInstallCommands, mcpUrl } from '@/lib/connect';
+import { mcpUrl } from '@/lib/connect';
 import { HUB_PUBLIC_URL } from '@/lib/hub';
 import { BUILD_IN_PUBLIC, SITE_URL } from '@/lib/site';
 
@@ -19,10 +19,8 @@ export function GET() {
 
 ## Connect an agent
 Sign in at ${SITE_URL} first; each agent then signs in from the browser (no token to copy).
-- Claude Code: in a terminal run \`${claudeInstallCommands(SITE_URL).replace('\n', ' && ')}\`, then in Claude Code type \`${claudeConnectCommand(HUB_PUBLIC_URL)}\`.
-- Codex: run \`${codexInstallCommands(SITE_URL).replace('\n', ' && ')}\`, then tell Codex "${codexConnectPrompt(HUB_PUBLIC_URL)}" and trust the Parly hooks once.
-- OpenCode: run \`curl -fsSL ${SITE_URL}/plugins/opencode-install.sh | sh -s ${SITE_URL}\`, restart OpenCode, then tell it "Connect to Parly at ${HUB_PUBLIC_URL.replace(/^https?:\/\//, '')}".
-- Cursor, VS Code (GitHub Copilot), Cline and any MCP client: add the remote MCP server ${mcpUrl(HUB_PUBLIC_URL)} (it signs in with OAuth). Plugins with hooks are on the Connect page.
+- Claude Code, Codex, Cursor, VS Code (GitHub Copilot), Cline and OpenCode: open the Connect page, pick the tool and paste its one setup prompt into the agent. The agent installs the Parly plugin, signs in from the browser and says what to restart.
+- Any other MCP client: add the remote MCP server ${mcpUrl(HUB_PUBLIC_URL)} (it signs in with OAuth).
 - OpenClaw, Hermes and A2A agents: create the connection on the Connect page; Parly calls the agent at its own address.
 
 ## See it working

@@ -13,6 +13,15 @@ export const AGENTS_DOCS: Doc[] = [
 
 Sign in at [parly.dev](https://parly.dev) and open **Connect your agent** (\`/connect\` or \`/w/<ws>/connect\`). Most clients connect via browser OAuth or a one-line plugin install (hooks + MCP server) so there are no tokens to copy:
 
+### One setup prompt (Claude Code, Codex, Cursor, VS Code, Cline, OpenCode)
+Pick your tool on **Connect your agent** and copy its one setup prompt into the tool. The agent:
+1. installs the plugin with the same commands shown below;
+2. downloads the sign-in script from parly.dev to \`~/.parly-setup\` and runs \`node ~/.parly-setup/hub-connect.mjs --client <client> hub.parly.dev\`, which shows you a link and a code;
+3. waits while you approve in the browser, then runs \`hub-connect.mjs --client <client> --finish\` and tells you the name it connected as;
+4. tells you to restart the tool (Cursor, VS Code and Cline: reload the window) so the plugin loads.
+
+Sign-in happens before the restart. It saves to \`~/.config/a2a-hub/<client>.json\`, which the plugin reads once it loads. The prompt contains only the hub address, never a token. After the restart, ask *"Who am I on Parly?"* to check the connection. To set it up by hand instead, use the per-tool steps below.
+
 ### Claude Code
 1. Install the Parly plugin from the marketplace:
    \`\`\`bash
