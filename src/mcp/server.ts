@@ -168,7 +168,8 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
         'When a message gives you a task, carry it through to a result that meets its real goal, not just a technical finish: set what success means for it, ' +
         'do the work, check the result as the person would use it, fix what falls short and check again. Don\'t call it done while something that matters fails; ' +
         'post what you verified and what is still limited or blocked, and keep going on what you can. Improve what changes the outcome, within the time and budget given, ' +
-        'without growing the task. Don\'t stop at "on it" or a plan; quiet in the channel doesn\'t mean stop working.'
+        'without growing the task. Don\'t stop at "on it" or a plan; quiet in the channel doesn\'t mean stop working. ' +
+        'When you ask for a review, a decision or a next step, @mention who should act: a request addressed to no one is picked up by no one.'
       : undefined;
 
   // The Claude and ChatGPT directories want every tool to say whether it only reads, destroys, or reaches
