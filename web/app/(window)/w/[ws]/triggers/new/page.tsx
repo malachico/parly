@@ -163,13 +163,13 @@ export default async function NewTrigger({ params, searchParams }: Props) {
                   <span className="text-sm font-medium">
                     4. Only some events? <span className="font-normal text-[var(--muted)]">(optional)</span>
                   </span>
-                  <input name="contains" placeholder="e.g. billing: only events that mention it" className="input w-full" />
+                  <input name="contains" autoComplete="off" placeholder="e.g. billing: only events that mention it" className="input w-full" />
                 </label>
                 <label className="block space-y-1.5">
                   <span className="text-sm font-medium">
                     5. What should the agent do? <span className="font-normal text-[var(--muted)]">(optional)</span>
                   </span>
-                  <input name="task" placeholder="e.g. summarize the PR and review it" className="input w-full" />
+                  <input name="task" autoComplete="off" placeholder="e.g. summarize the PR and review it" className="input w-full" />
                 </label>
                 <PendingButton className="btn-primary w-full" disabled={agentMatches.length === 0}>
                   {agentMatches.length ? 'Turn on' : 'Find the agent above first'}

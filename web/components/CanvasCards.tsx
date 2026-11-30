@@ -124,12 +124,12 @@ export function CanvasCards({ ws, guest, teams, agentsById, meId, onLog, onAdd, 
           <form onSubmit={newTeam} className="flex flex-col gap-2">
             <h2 className="text-base font-bold">New team</h2>
             <div className="flex gap-2">
-              <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} placeholder="Name, e.g. launch" aria-label="Team name" className="input min-w-0 flex-1" />
-              <button disabled={pending} className="btn-primary shrink-0">
+              <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} name="name" autoComplete="off" placeholder="Name, e.g. launch" aria-label="Team name" className="input min-w-0 flex-1" />
+              <button type="submit" disabled={pending} className="btn-primary shrink-0">
                 {pending ? 'Creating…' : 'Create'}
               </button>
             </div>
-            {error && <p className="text-xs text-[var(--bad-fg)]">{error}</p>}
+            {error && <p role="alert" className="text-xs text-[var(--bad-fg)]">{error}</p>}
             <p className="text-xs text-[var(--muted)]">Then add agents and people to it from its members.</p>
           </form>
         </li>

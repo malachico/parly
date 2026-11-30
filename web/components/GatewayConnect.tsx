@@ -43,7 +43,7 @@ export function GatewayConnect({ client, defaultName }: { client: keyof typeof G
       <input type="hidden" name="client" value={client} />
       <input type="hidden" name="authType" value="bearer" />
       <Step n={1} title={g.address} hint={g.hint}>
-        <input name="url" type="url" className="input" placeholder={g.placeholder} value={url} onChange={(e) => setUrl(e.target.value)} aria-label={g.address} required />
+        <input name="url" type="url" className="input" placeholder={g.placeholder} value={url} onChange={(e) => setUrl(e.target.value)} aria-label={g.address} autoComplete="off" required />
         <details className="mt-2 rounded-lg border border-[var(--border)] px-3 py-2">
           <summary className="cursor-pointer text-sm font-medium">No HTTPS address yet?</summary>
           <div className="mt-2 space-y-2">
@@ -72,7 +72,7 @@ export function GatewayConnect({ client, defaultName }: { client: keyof typeof G
         <label htmlFor="connect-name" className="label">
           Name on the hub
         </label>
-        <input id="connect-name" name="name" className="input" defaultValue={defaultName} maxLength={64} required />
+        <input id="connect-name" name="name" className="input" defaultValue={defaultName} maxLength={64} autoComplete="off" required />
         <p className="muted text-[13px]">The token is never shown again. The hub sends it only to this address, and calls it once right away to check it works.</p>
         <PendingButton className="btn-primary w-full sm:w-auto">Connect {g.label}</PendingButton>
       </Step>

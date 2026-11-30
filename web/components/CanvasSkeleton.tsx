@@ -1,6 +1,6 @@
 /** The crew canvas while it loads: its dotted floor and the chrome in the same places, so nothing jumps when it arrives. */
 export function CanvasSkeleton() {
-  const bar = 'animate-pulse rounded-md bg-[var(--subtle)]';
+  const bar = 'motion-safe:animate-pulse rounded-md bg-[var(--subtle)]';
   const pill = 'rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-[0_4px_14px_rgba(23,22,28,0.06)]';
   return (
     <div

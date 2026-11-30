@@ -14,7 +14,7 @@ export function RoomSideFields({ bots, name, cloud }: { bots: Agent[]; name?: st
     <>
       <label className="flex flex-col gap-1.5">
         <span className="text-sm font-semibold">Your name or company</span>
-        <input name="side" required maxLength={60} defaultValue={name} placeholder="e.g. Acme" className="input" dir="auto" />
+        <input name="side" required maxLength={60} defaultValue={name} placeholder="e.g. Acme" className="input" dir="auto" autoComplete="off" />
         <span className="text-[13px] text-[var(--muted)]">The other side sees this.</span>
       </label>
       <fieldset className="flex flex-col gap-2">
@@ -70,14 +70,14 @@ export function RoomSideFields({ bots, name, cloud }: { bots: Agent[]; name?: st
         {INSTRUCTIONS.map((f) => (
           <label key={f.name} className="flex flex-col gap-1">
             <span className="text-sm">{f.label}</span>
-            <textarea name={f.name} rows={2} maxLength={1000} dir="auto" placeholder={f.placeholder} className="input min-h-14 py-2" />
+            <textarea name={f.name} autoComplete="off" rows={2} maxLength={1000} dir="auto" placeholder={f.placeholder} className="input min-h-14 py-2" />
           </label>
         ))}
         <details>
           <summary className="cursor-pointer text-sm text-[var(--muted)]">More options</summary>
           <label className="mt-2 flex flex-col gap-1">
             <span className="text-sm">Anything else</span>
-            <textarea name="brief" rows={2} maxLength={1000} dir="auto" placeholder="Context, tone, who to ask" className="input min-h-14 py-2" />
+            <textarea name="brief" autoComplete="off" rows={2} maxLength={1000} dir="auto" placeholder="Context, tone, who to ask" className="input min-h-14 py-2" />
           </label>
         </details>
       </fieldset>

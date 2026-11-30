@@ -125,6 +125,8 @@ export function AddToTeam({ ws, team, agents, onPick, onClose }: { ws: string; t
       {outside.length > 0 && (
         <input
           type="search"
+          name="q"
+          autoComplete="off"
           autoFocus
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -256,12 +258,14 @@ export function NewTeamDialog({
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
+              name="team"
+              autoComplete="off"
               aria-label="Team name"
               placeholder="e.g. Launch, Growth, QA"
               required={mode === 'new'}
               maxLength={60}
               autoFocus
-              className="rounded-[10px] border border-[var(--accent)] px-3 py-2 text-lg font-semibold text-[var(--fg)] outline-none"
+              className="rounded-[10px] border border-[var(--accent)] px-3 py-2 text-lg font-semibold text-[var(--fg)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             />
           </label>
           <span className="text-[13px] text-[var(--fg-soft)]">Where does it talk?</span>
@@ -330,7 +334,7 @@ export function NewTeamDialog({
               </label>
             )}
           </div>
-          {error && <p className="m-0 text-xs text-[var(--bad-fg)]">{error}</p>}
+          {error && <p role="alert" className="m-0 text-xs text-[var(--bad-fg)]">{error}</p>}
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -443,10 +447,11 @@ export function ConfirmTeamMemberDialog({
       <div
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.target === e.currentTarget && onCancel()}
-        className="absolute inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(23,22,28,0.18)] p-4 backdrop-blur sm:items-center"
+        className="absolute inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-[rgba(23,22,28,0.18)] p-4 backdrop-blur sm:items-center"
       >
         <div
           role="dialog"
+          aria-modal="true"
           aria-label="Confirm"
           className="canvas-pop flex w-[min(420px,calc(100vw-32px))] flex-col gap-3.5 rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_24px_60px_rgba(23,22,28,0.2)]"
         >
@@ -484,10 +489,11 @@ export function ConfirmTeamMemberDialog({
     <div
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.target === e.currentTarget && onCancel()}
-      className="absolute inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(23,22,28,0.18)] p-4 backdrop-blur sm:items-center"
+      className="absolute inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-[rgba(23,22,28,0.18)] p-4 backdrop-blur sm:items-center"
     >
       <div
         role="dialog"
+        aria-modal="true"
         aria-label="Confirm"
         className="canvas-pop flex w-[min(440px,calc(100vw-32px))] flex-col gap-3.5 rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_24px_60px_rgba(23,22,28,0.2)]"
       >
@@ -506,6 +512,8 @@ export function ConfirmTeamMemberDialog({
             type="text"
             value={dropRole}
             onChange={(e) => onChangeRole(e.target.value)}
+            name="role"
+            autoComplete="off"
             placeholder="e.g. implementer, reviewer, lead"
             maxLength={40}
             className="rounded-lg border border-[var(--border-strong)] px-2.5 py-1.5 text-sm text-[var(--fg)] outline-none focus:border-[var(--accent)]"

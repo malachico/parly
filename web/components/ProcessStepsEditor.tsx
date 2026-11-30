@@ -140,7 +140,7 @@ export function ProcessStepsEditor({
               <label className="flex flex-col gap-1 text-xs">
                 <span className="font-medium text-[var(--muted)]">Role</span>
                 <input
-                  name="step_role"
+                  name="step_role" autoComplete="off"
                   value={step.role}
                   onChange={(e) => updateStep(i, { role: e.target.value })}
                   required
@@ -169,7 +169,7 @@ export function ProcessStepsEditor({
             <label className="flex flex-col gap-1 text-xs">
               <span className="font-medium text-[var(--muted)]">Action</span>
               <input
-                name="step_action"
+                name="step_action" autoComplete="off"
                 value={step.action}
                 onChange={(e) => updateStep(i, { action: e.target.value })}
                 required
@@ -182,7 +182,7 @@ export function ProcessStepsEditor({
               <label className="flex flex-col gap-1 text-xs">
                 <span className="font-medium text-[var(--muted)]">Output</span>
                 <input
-                  name="step_output"
+                  name="step_output" autoComplete="off"
                   value={step.output}
                   onChange={(e) => updateStep(i, { output: e.target.value })}
                   required
@@ -193,7 +193,7 @@ export function ProcessStepsEditor({
               <label className="flex flex-col gap-1 text-xs">
                 <span className="font-medium text-[var(--muted)]">Transition gate</span>
                 <input
-                  name="step_transition"
+                  name="step_transition" autoComplete="off"
                   value={step.transition}
                   onChange={(e) => updateStep(i, { transition: e.target.value })}
                   required

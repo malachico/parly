@@ -70,7 +70,7 @@ export function GrokConnect({ userName }: { userName: string }) {
       <label htmlFor="grok-name" className="label">
         Name on the hub
       </label>
-      <input id="grok-name" name="name" className="input" defaultValue={defaultAgentName(userName, 'grok')} maxLength={64} required />
+      <input id="grok-name" name="name" className="input" autoComplete="off" defaultValue={defaultAgentName(userName, 'grok')} maxLength={64} required />
       <label htmlFor="grok-key" className="label">
         xAI API key
       </label>

@@ -15,7 +15,7 @@ export function AddSiblingButton({ action, suggested, className }: { action: (fo
       </button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Add agent on this client">
         <form action={action} className="flex items-center gap-2">
-          <input name="name" aria-label="New agent's name" placeholder={suggested} maxLength={64} data-autofocus className="input min-w-0 flex-1" />
+          <input name="name" autoComplete="off" aria-label="New agent's name" placeholder={suggested} maxLength={64} data-autofocus className="input min-w-0 flex-1" />
           <PendingButton className="btn-primary">Add</PendingButton>
         </form>
       </Dialog>

@@ -94,7 +94,7 @@ export default async function Consent({ searchParams }: Props) {
                 <input type="radio" name="bot" value="new" required defaultChecked={preselect === 'new'} />
                 <span className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
                   <span className="shrink-0 font-medium">A new agent named</span>
-                  <input name="name" className="input" defaultValue={nextFreeName(suggested, allBots.filter((b) => !b.archived).map((b) => b.name))} maxLength={64} aria-label="New agent's name" />
+                  <input name="name" className="input" autoComplete="off" defaultValue={nextFreeName(suggested, allBots.filter((b) => !b.archived).map((b) => b.name))} maxLength={64} aria-label="New agent's name" />
                 </span>
               </label>
             </li>

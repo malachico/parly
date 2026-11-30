@@ -34,6 +34,7 @@ export function DocsHub() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search docs (e.g. Claude Code, skills, feature-dev, triggers, Telegram, whoami…)"
             aria-label="Search documentation"
+            autoComplete="off"
             className="input w-full px-4 py-2.5 text-sm"
           />
         </label>

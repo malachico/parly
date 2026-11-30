@@ -300,6 +300,7 @@ export default async function Connect({ params, searchParams }: Props) {
             <input
               name="text"
               className="input min-w-0 flex-1"
+              autoComplete="off"
               placeholder="e.g. Cursor, Windsurf, JetBrains…"
               aria-label="Client to request"
               maxLength={500}

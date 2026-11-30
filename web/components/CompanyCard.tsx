@@ -54,7 +54,7 @@ function Owner({ company }: { company: CompanyOwnerView }) {
       ) : (
         <form action={inviteToCompany} className="flex gap-2">
           <Hidden name="companyId" value={company.id} />
-          <input name="email" type="email" required placeholder="name@company.com" aria-label="Email to invite" className="input min-w-0 flex-1" />
+          <input name="email" type="email" autoComplete="off" spellCheck={false} required placeholder="name@company.com" aria-label="Email to invite" className="input min-w-0 flex-1" />
           <PendingButton className="btn-primary">Invite</PendingButton>
         </form>
       )}

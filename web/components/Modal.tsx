@@ -38,7 +38,7 @@ export function Dialog({ open, onClose, title, wide, children }: DialogProps) {
       onClose={() => isOpen.current && onClose()}
       onKeyDown={(e) => { if (e.key === 'Escape') e.stopPropagation(); }}
       onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
-      className={`${size} border border-[var(--border)] bg-[var(--surface)] p-0 text-[var(--fg)] backdrop:bg-black/40 backdrop:backdrop-blur`}
+      className={`${size} overscroll-contain border border-[var(--border)] bg-[var(--surface)] p-0 text-[var(--fg)] backdrop:bg-black/40 backdrop:backdrop-blur`}
     >
       <div className={`flex flex-col gap-4 p-5 sm:p-6 ${wide ? 'h-full min-h-0' : ''}`}>
         <div className="flex items-center justify-between gap-3">

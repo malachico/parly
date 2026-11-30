@@ -129,6 +129,7 @@ export default async function Account({ searchParams }: Props) {
                     <input
                       name="botToken"
                       type="password"
+                      aria-label="Telegram bot token"
                       className="input min-w-0 flex-1 text-xs"
                       placeholder={bot.telegramBot?.configured ? 'Replace bot token (123456:ABC…)' : '123456789:ABC-DEF…'}
                       autoComplete="off"

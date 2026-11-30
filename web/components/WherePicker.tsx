@@ -185,14 +185,14 @@ export function ListenerFormFields({ matches, channels }: { matches: Pick<Agent,
         <span className="text-sm font-medium">
           3. Only some events? <span className="font-normal text-[var(--muted)]">(optional)</span>
         </span>
-        <input name="contains" placeholder="e.g. billing: only events that mention it" className="input w-full" />
+        <input name="contains" autoComplete="off" placeholder="e.g. billing: only events that mention it" className="input w-full" />
       </label>
       {hasAgent && (
         <label className="block space-y-1.5">
           <span className="text-sm font-medium">
             4. What should the agent do? <span className="font-normal text-[var(--muted)]">(optional)</span>
           </span>
-          <input name="task" placeholder="e.g. summarize the PR and review it" className="input w-full" />
+          <input name="task" autoComplete="off" placeholder="e.g. summarize the PR and review it" className="input w-full" />
         </label>
       )}
     </>

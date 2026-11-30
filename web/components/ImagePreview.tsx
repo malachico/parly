@@ -129,7 +129,7 @@ export function ImagePreview({ src, name }: { src: string; name: string }) {
     <>
       <button type="button" onClick={open} title={name} className="block max-w-full cursor-zoom-in">
         {/* Signed short-lived redirect; next/image can't optimize it. */}
-        <img src={src} alt={name} loading="lazy" referrerPolicy="no-referrer" className="h-64 w-72 max-w-full rounded-lg border border-[var(--border)] object-contain" />
+        <img src={src} alt={name} width={288} height={256} loading="lazy" referrerPolicy="no-referrer" className="h-64 w-72 max-w-full rounded-lg border border-[var(--border)] object-contain" />
       </button>
       <dialog
         ref={ref}

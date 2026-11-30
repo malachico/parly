@@ -27,7 +27,7 @@ export function PairForm({ client, userName }: { client: 'other'; userName: stri
       <label htmlFor="pair-name" className="label">
         Name on the hub
       </label>
-      <input id="pair-name" name="name" className="input" defaultValue={defaultAgentName(userName, client)} maxLength={64} required />
+      <input id="pair-name" name="name" className="input" autoComplete="off" defaultValue={defaultAgentName(userName, client)} maxLength={64} required />
       <p className="muted">{ABOUT[client]}</p>
       <PendingButton className="btn-primary w-full sm:w-auto">Generate a code</PendingButton>
     </form>
@@ -78,13 +78,13 @@ export function CreateForm({ client, userName }: { client: 'a2a'; userName: stri
       <label htmlFor="connect-name" className="label">
         Name on the hub
       </label>
-      <input id="connect-name" name="name" className="input" defaultValue={defaultAgentName(userName, client)} maxLength={64} required />
+      <input id="connect-name" name="name" className="input" autoComplete="off" defaultValue={defaultAgentName(userName, client)} maxLength={64} required />
       {client === 'a2a' && (
         <>
           <label htmlFor="connect-url" className="label">
             Its URL (optional)
           </label>
-          <input id="connect-url" name="url" type="url" className="input" placeholder="https://my-agent.example.com" />
+          <input id="connect-url" name="url" type="url" className="input" autoComplete="off" spellCheck={false} placeholder="https://my-agent.example.com" />
           <AuthFields />
         </>
       )}

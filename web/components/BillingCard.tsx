@@ -214,7 +214,7 @@ function useTeamCheckout(billing: BillingView, me: { id: string; email?: string 
   const seatsField = (
     <label className="text-sm">
       Seats{' '}
-      <input type="number" min={3} value={seatsInput} onChange={(e) => setSeatsInput(e.target.value)} onBlur={() => setSeatsInput(String(seats))} className="input w-20" />
+      <input type="number" name="seats" autoComplete="off" min={3} value={seatsInput} onChange={(e) => setSeatsInput(e.target.value)} onBlur={() => setSeatsInput(String(seats))} className="input w-20" />
     </label>
   );
   return { paddle, seats, buy, seatsField };
@@ -243,7 +243,7 @@ export function StartTeam({ billing, me }: { billing: BillingView; me: { id: str
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-sm">
             Company{' '}
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="input w-48" />
+            <input name="company" autoComplete="organization" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="input w-48" />
           </label>
           {seatsField}
           <button type="button" disabled={!paddle || !name.trim() || pending} title={!paddle ? PADDLE_LOADING : !name.trim() ? 'Enter a company name' : undefined} onClick={start} className="btn-primary">
@@ -353,7 +353,7 @@ function PoolBudget({ company: pool }: { company: CompanyOwnerView }) {
           <div className="flex flex-wrap items-center gap-2">
             <label className="text-sm">
               Credits a month{' '}
-              <input name="credits" type="number" min={0} step={1} required value={input} onChange={(e) => setInput(e.target.value)} className="input w-28" />
+              <input name="credits" autoComplete="off" type="number" min={0} step={1} required value={input} onChange={(e) => setInput(e.target.value)} className="input w-28" />
             </label>
             <PendingButton className="btn-primary">Save</PendingButton>
             <button type="button" onClick={() => { setEditing(false); setInput(budget === null ? '' : String(budget)); }} className="btn">Cancel</button>

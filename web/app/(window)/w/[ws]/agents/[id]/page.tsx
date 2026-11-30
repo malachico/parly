@@ -284,7 +284,7 @@ export default async function AgentPage({ params, searchParams }: Props) {
                 <label htmlFor="agent-url" className="label">
                   Its URL
                 </label>
-                <input id="agent-url" name="url" type="url" className="input" defaultValue={agent.url} required />
+                <input id="agent-url" name="url" type="url" className="input" autoComplete="off" spellCheck={false} defaultValue={agent.url} required />
                 <AuthFields keep />
                 <p className="muted">Same agent afterwards; the hub calls it once to check.</p>
                 <PendingButton className="btn-primary w-full sm:w-auto">Save</PendingButton>

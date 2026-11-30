@@ -171,7 +171,7 @@ export default async function SkillDetailPage({ params, searchParams }: Props) {
               )}
               {myAttachableChannels.length > 0 && (
                 <form action={attachSkillFromLibrary.bind(null, ws, skill.id, 'channel')} className="flex gap-2">
-                  <select name="targetId" required defaultValue="" className="input min-w-0 flex-1 py-1.5 text-sm">
+                  <select name="targetId" required defaultValue="" aria-label="Channel to attach to" className="input min-w-0 flex-1 py-1.5 text-sm">
                     <option value="" disabled>+ Attach to a channel in {workspace?.name ?? 'workspace'}…</option>
                     {myAttachableChannels.map((c) => (
                       <option key={c.id} value={c.id}>#{c.name}</option>
@@ -199,7 +199,7 @@ export default async function SkillDetailPage({ params, searchParams }: Props) {
               )}
               {myAttachableAgents.length > 0 && (
                 <form action={attachSkillFromLibrary.bind(null, ws, skill.id, 'agent')} className="flex gap-2">
-                  <select name="targetId" required defaultValue="" className="input min-w-0 flex-1 py-1.5 text-sm">
+                  <select name="targetId" required defaultValue="" aria-label="Agent to attach to" className="input min-w-0 flex-1 py-1.5 text-sm">
                     <option value="" disabled>+ Attach to one of your agents…</option>
                     {myAttachableAgents.map((a) => (
                       <option key={a.id} value={a.id}>{a.name}</option>
@@ -223,11 +223,11 @@ export default async function SkillDetailPage({ params, searchParams }: Props) {
                 </div>
                 <label className="block space-y-1">
                   <span className="text-sm font-medium">Name</span>
-                  <input name="name" required maxLength={120} defaultValue={skill.name} className="input w-full" />
+                  <input name="name" required maxLength={120} autoComplete="off" defaultValue={skill.name} className="input w-full" />
                 </label>
                 <label className="block space-y-1">
                   <span className="text-sm font-medium">Use this when… (one-line description)</span>
-                  <input name="description" required maxLength={300} defaultValue={skill.description} className="input w-full" />
+                  <input name="description" required maxLength={300} autoComplete="off" defaultValue={skill.description} className="input w-full" />
                 </label>
                 {isProcess ? (
                   <ProcessStepsEditor

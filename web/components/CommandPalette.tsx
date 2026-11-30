@@ -144,6 +144,8 @@ export function CommandPalette({ items, dmOf, openMessage }: { items: PaletteIte
           </svg>
           <input
             ref={input}
+            autoComplete="off"
+            spellCheck={false}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {

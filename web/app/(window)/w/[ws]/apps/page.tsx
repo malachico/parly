@@ -45,7 +45,7 @@ export default async function Apps({ params, searchParams }: Props) {
               <li key={app.toolkit} className="flex items-center gap-3 px-4 py-3 hover:bg-[var(--subtle)]">
                 <Link href={appsHref(ws, app.toolkit)} className="flex min-w-0 flex-1 items-center gap-3">
                   {app.logo ? (
-                    <img src={app.logo} alt="" className="size-8 rounded-md" loading="lazy" referrerPolicy="no-referrer" />
+                    <img src={app.logo} alt="" width={32} height={32} className="size-8 rounded-md" loading="lazy" referrerPolicy="no-referrer" />
                   ) : (
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-[var(--subtle)] text-xs font-bold uppercase">{app.name.slice(0, 1)}</span>
                   )}
@@ -87,7 +87,7 @@ export default async function Apps({ params, searchParams }: Props) {
           <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {toAdd.slice(0, 12).map((t) => (
               <li key={t.slug} className="flex min-w-0 items-center gap-2.5 rounded-xl border border-[var(--border)] p-2.5">
-                {t.logo ? <img src={t.logo} alt="" className="size-7 rounded-md" loading="lazy" referrerPolicy="no-referrer" /> : <span className="size-7 rounded-md bg-[var(--subtle)]" />}
+                {t.logo ? <img src={t.logo} alt="" width={28} height={28} className="size-7 rounded-md" loading="lazy" referrerPolicy="no-referrer" /> : <span className="size-7 rounded-md bg-[var(--subtle)]" />}
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-sm font-medium">{t.name}</span>
                   {t.description && <span className="truncate text-xs text-[var(--muted)]">{t.description}</span>}

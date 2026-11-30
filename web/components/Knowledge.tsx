@@ -108,6 +108,7 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && setQ('')}
               placeholder="Search decisions, people, topics, docs"
+              autoComplete="off"
             />
             {q && (
               <button type="button" aria-label="Clear search" className="absolute top-1/2 right-0 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-[8px] text-[var(--muted)] hover:bg-[var(--subtle)] hover:text-[var(--fg)]" onClick={() => setQ('')}>

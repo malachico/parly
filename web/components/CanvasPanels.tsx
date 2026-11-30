@@ -115,12 +115,14 @@ export function NeedsYouPopover({
           e.preventDefault();
           sendAnswer(text);
         }}
-        className="flex items-center gap-2 rounded-[14px] border border-[var(--border-strong)] px-3 py-2"
+        className="flex items-center gap-2 rounded-[14px] border border-[var(--border-strong)] px-3 py-2 focus-within:border-[var(--accent)]"
       >
         <input
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
+          name="answer"
+          autoComplete="off"
           placeholder="Write your answer… (goes to the thread, and to Slack)"
           aria-label={`Answer ${item.from}`}
           className="min-w-0 flex-1 bg-transparent text-sm outline-none"
@@ -133,7 +135,7 @@ export function NeedsYouPopover({
           {pending ? 'Sending…' : 'Answer'}
         </button>
       </form>
-      {error && <p className="m-0 text-xs text-[var(--bad-fg)]">{error}</p>}
+      {error && <p role="alert" className="m-0 text-xs text-[var(--bad-fg)]">{error}</p>}
       <span className="text-xs text-[var(--muted)]">
         Answering clears “needs you” and flies to the next one.
       </span>

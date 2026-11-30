@@ -33,6 +33,8 @@ export function AppSearch({ param = 'tq', placeholder = 'Search apps: Jira, HubS
     <div className="relative">
       <input
         type="search"
+        name="q"
+        autoComplete="off"
         value={value}
         onChange={(e) => setValue(e.target.value)}
         placeholder={placeholder}

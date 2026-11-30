@@ -9,7 +9,7 @@ import { PendingButton } from '@/components/PendingButton';
 /** An app's face: its logo, or its first letter. */
 function AppLogo({ app }: { app: MyApp }) {
   return app.logo ? (
-    <img src={app.logo} alt="" className="size-7 shrink-0 rounded-md object-contain" loading="lazy" referrerPolicy="no-referrer" />
+    <img src={app.logo} alt="" width={28} height={28} className="size-7 shrink-0 rounded-md object-contain" loading="lazy" referrerPolicy="no-referrer" />
   ) : (
     <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-[var(--subtle)] text-xs font-bold uppercase">{app.name.slice(0, 1)}</span>
   );

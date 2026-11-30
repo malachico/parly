@@ -73,11 +73,11 @@ export default async function DeveloperApps({ params, searchParams }: Props) {
             <h2 className="font-medium">New app</h2>
             <label className="block space-y-1 text-sm">
               <span>Name</span>
-              <input name="name" required maxLength={80} className="input w-full" placeholder="Talent" />
+              <input name="name" required maxLength={80} autoComplete="off" className="input w-full" placeholder="Talent" />
             </label>
             <label className="block space-y-1 text-sm">
               <span>Webhook URL <span className="text-[var(--muted)]">(optional, https)</span></span>
-              <input name="webhookUrl" type="url" pattern="https://.*" className="input w-full" placeholder="https://example.com/api/parly/webhook" />
+              <input name="webhookUrl" type="url" autoComplete="off" spellCheck={false} pattern="https://.*" className="input w-full" placeholder="https://example.com/api/parly/webhook" />
             </label>
             <PendingButton className="btn-primary">Create app</PendingButton>
           </form>

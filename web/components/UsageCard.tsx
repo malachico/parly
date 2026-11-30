@@ -43,7 +43,7 @@ export function UsageCard({ usage }: { usage: UsageAllowance }) {
           className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--subtle)]"
         >
           <div
-            className={`h-full rounded-full transition-all ${
+            className={`h-full rounded-full transition-[width,background-color] ${
               atLimit
                 ? 'bg-[var(--bad-fg)]'
                 : warning

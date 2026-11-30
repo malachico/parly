@@ -96,7 +96,7 @@ export default async function NewSkillPage({ params, searchParams }: Props) {
             {returnTo && <input type="hidden" name="returnTo" value={returnTo} />}
             <label className="block space-y-1">
               <span className="text-sm font-medium">Name</span>
-              <input name="name" required maxLength={120} placeholder={type === 'process' ? 'e.g. feature-dev, release-checklist' : 'e.g. pr-reviewer, changelog-writer'} className="input w-full" />
+              <input name="name" required maxLength={120} autoComplete="off" placeholder={type === 'process' ? 'e.g. feature-dev, release-checklist' : 'e.g. pr-reviewer, changelog-writer'} className="input w-full" />
             </label>
             <label className="block space-y-1">
               <span className="text-sm font-medium">Use this when… (one-line description)</span>
@@ -104,6 +104,7 @@ export default async function NewSkillPage({ params, searchParams }: Props) {
                 name="description"
                 required
                 maxLength={300}
+                autoComplete="off"
                 placeholder={type === 'process' ? 'e.g. Use when shipping a feature in #dev — roles, handoffs, and deploy verification.' : 'e.g. Use when reviewing a pull request against the real diff and security checklist.'}
                 className="input w-full"
               />

@@ -50,7 +50,7 @@ export default async function AppPage({ params, searchParams }: Props) {
       <PageHeader
         title={
           <span className="flex items-center gap-3">
-            {app.logo ? <img src={app.logo} alt="" className="size-9 rounded-md" loading="lazy" referrerPolicy="no-referrer" /> : <span className="size-9 rounded-md bg-[var(--subtle)]" />}
+            {app.logo ? <img src={app.logo} alt="" width={36} height={36} className="size-9 rounded-md" loading="lazy" referrerPolicy="no-referrer" /> : <span className="size-9 rounded-md bg-[var(--subtle)]" />}
             {app.name}
           </span>
         }

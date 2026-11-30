@@ -25,12 +25,12 @@ export default async function NewRoom({ searchParams }: Props) {
       <form id="new-room" action={createRoom} className="card flex flex-col gap-5">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold">What's the goal of this room?</span>
-          <input name="goal" required maxLength={200} dir="auto" placeholder="e.g. Agree on the order-events webhook" className="input" />
+          <input name="goal" required autoComplete="off" maxLength={200} dir="auto" placeholder="e.g. Agree on the order-events webhook" className="input" />
           <span className="text-[13px] text-[var(--muted)]">Both sides see this.</span>
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold">The other side&apos;s email</span>
-          <input name="invite" type="email" required placeholder="dana@northwind.com" className="input" />
+          <input name="invite" type="email" required autoComplete="off" spellCheck={false} placeholder="dana@northwind.com" className="input" />
           <span className="text-[13px] text-[var(--muted)]">We send them an invite. They sign in with this email and tell their own agent what they want.</span>
         </label>
         <RoomSideFields bots={bots} name={me.name} cloud={me.cloud} />

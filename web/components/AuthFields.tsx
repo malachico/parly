@@ -34,17 +34,17 @@ export function AuthFields({ keep = false }: { keep?: boolean }) {
         <input name="bearerToken" type="password" className="input" autoComplete="off" aria-label="Bearer token" placeholder="Token, sent as Authorization: Bearer …" />
       </div>
       <div className={`hidden flex-col gap-2 ${show('apiKey')}`}>
-        <input name="apiKeyHeader" className="input" autoComplete="off" aria-label="Header name" placeholder="Header name, e.g. X-API-Key (optional if its card names it)" />
+        <input name="apiKeyHeader" className="input" autoComplete="off" spellCheck={false} aria-label="Header name" placeholder="Header name, e.g. X-API-Key (optional if its card names it)" />
         <input name="apiKeyValue" type="password" className="input" autoComplete="off" aria-label="API key" placeholder="API key" />
       </div>
       <div className={`hidden flex-col gap-2 ${show('basic')}`}>
-        <input name="basicUser" className="input" autoComplete="off" aria-label="Username" placeholder="Username" />
+        <input name="basicUser" className="input" autoComplete="off" spellCheck={false} aria-label="Username" placeholder="Username" />
         <input name="basicPassword" type="password" className="input" autoComplete="off" aria-label="Password" placeholder="Password" />
       </div>
       <div className={`hidden flex-col gap-2 ${show('oauth2')}`}>
-        <input name="oauthClientId" className="input" autoComplete="off" aria-label="Client ID" placeholder="Client ID" />
+        <input name="oauthClientId" className="input" autoComplete="off" spellCheck={false} aria-label="Client ID" placeholder="Client ID" />
         <input name="oauthClientSecret" type="password" className="input" autoComplete="off" aria-label="Client secret" placeholder="Client secret" />
-        <input name="oauthScopes" className="input" autoComplete="off" aria-label="Scopes" placeholder="Scopes you grant, space-separated (optional)" />
+        <input name="oauthScopes" className="input" autoComplete="off" spellCheck={false} aria-label="Scopes" placeholder="Scopes you grant, space-separated (optional)" />
         <p className="muted text-[13px]">The token URL comes from the agent&apos;s card.</p>
       </div>
       <p className="muted text-[13px]">Most A2A servers want one. Never shown again; the hub sends it only to this URL, and calls it once right away to check it works.</p>
