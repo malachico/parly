@@ -4,8 +4,6 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { liveState } from '@/lib/live';
 
-export const LIVE_REFRESH_EVENT = 'parly:live-refresh';
-
 /**
  * Re-renders the server page when a hidden tab is shown again (after more than 30s hidden, or if the live stream
  * dropped or isn't open meanwhile), the one resync for what the live stream doesn't
