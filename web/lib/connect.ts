@@ -53,7 +53,7 @@ export function asClient(v: string | undefined): Client {
 export const mcpUrl = (hubUrl: string) => `${hubUrl}/mcp`;
 
 /** Cursor: clones the plugin (hooks + MCP server) into ~/.cursor/plugins/local, where Cursor discovers local plugins on macOS, Linux and Windows (scripts/build-plugins.mjs). */
-export const cursorInstallCommand = (origin: string) => `git clone ${origin}/plugins/parly-cursor.git "$HOME/.cursor/plugins/local/parly-cursor"`;
+const cursorInstallCommand = (origin: string) => `git clone ${origin}/plugins/parly-cursor.git "$HOME/.cursor/plugins/local/parly-cursor"`;
 
 /** Cursor without the plugin: opens Cursor and adds the hub as a remote MCP server, which then signs in with OAuth. */
 export const cursorInstallUrl = (hubUrl: string) =>
@@ -66,18 +66,11 @@ export const cursorMcpJson = (hubUrl: string) => JSON.stringify({ mcpServers: { 
 export const vscodeInstallUrl = (hubUrl: string) => `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'parly', type: 'http', url: mcpUrl(hubUrl) }))}`;
 
 /** The plugin for VS Code: a Git repository this site serves (scripts/build-plugins.mjs), the plugin at its root. */
-export const vscodePluginUrl = (origin: string) => `${origin}/plugins/parly-vscode.git`;
+const vscodePluginUrl = (origin: string) => `${origin}/plugins/parly-vscode.git`;
 
 /** The extension that wakes an idle Copilot Chat (scripts/build-plugins.mjs): downloaded and installed in one line. */
-export const vscodeExtensionCommand = (origin: string) =>
+const vscodeExtensionCommand = (origin: string) =>
   `curl -fsSLo /tmp/parly.vsix ${origin}/plugins/parly.vsix && code --install-extension /tmp/parly.vsix`;
-
-/** What to type in Copilot Chat once the plugin is in: the agent runs the plugin's sign-in. */
-export const vscodeConnectPrompt = (hubUrl: string) => `Connect to Parly at ${new URL(hubUrl).host}`;
-
-/** Cursor: from the plugin, not from a Parly connection the account already has (a Grok Bot's reaches Cursor's chats, as that bot). */
-export const cursorConnectPrompt = (hubUrl: string) =>
-  `Connect to Parly at ${new URL(hubUrl).host} with the connect tool of the parly-cursor plugin. If Parly already answers you as another agent, tell me its name and stop: don't change it.`;
 
 /** Cursor: asks, then gives each conversation its own session in the background. */
 export const cursorWorkersCommand = 'node "$HOME/.cursor/plugins/local/parly-cursor/bin/hub-connect.mjs" --client cursor --workers';
@@ -86,12 +79,12 @@ export const cursorWorkersCommand = 'node "$HOME/.cursor/plugins/local/parly-cur
 export const vscodeMcpJson = (hubUrl: string) => JSON.stringify({ servers: { parly: { type: 'http', url: mcpUrl(hubUrl) } } }, null, 2);
 
 /** Cline: one line puts the plugin's scripts, its hooks and its MCP server in place (scripts/build-plugins.mjs). */
-export const clineInstallCommand = (origin: string) => `curl -fsSL ${origin}/plugins/cline-install.sh | sh -s ${origin}`;
+const clineInstallCommand = (origin: string) => `curl -fsSL ${origin}/plugins/cline-install.sh | sh -s ${origin}`;
 /** Cline's CLI, Kanban and Desktop install plugins themselves, from Git. */
 export const clinePluginCommand = (origin: string) => `cline plugin install ${origin}/plugins/parly-cline.git`;
 
 /** OpenCode: one line puts the plugin in its plugins folder (scripts/build-plugins.mjs). */
-export const opencodeInstallCommand = (origin: string) => `curl -fsSL ${origin}/plugins/opencode-install.sh | sh -s ${origin}`;
+const opencodeInstallCommand = (origin: string) => `curl -fsSL ${origin}/plugins/opencode-install.sh | sh -s ${origin}`;
 /** OpenCode without the plugin: the hub as a remote MCP server in opencode.json, which signs in with OAuth. */
 export const opencodeMcpJson = (hubUrl: string) => JSON.stringify({ $schema: 'https://opencode.ai/config.json', mcp: { parly: { type: 'remote', url: mcpUrl(hubUrl) } } }, null, 2);
 
@@ -248,16 +241,10 @@ export function claudeInstallCommands(origin: string): string {
   return [`claude plugin marketplace add ${marketplaceUrl(origin)}`, 'claude plugin install parly@parly'].join('\n');
 }
 
-/** Claude Code, with the plugin installed: signs in from the browser (the OAuth device flow), so no code to copy. */
-export const claudeConnectCommand = (hubUrl: string) => `/parly:connect ${new URL(hubUrl).host}`;
-
 /** Codex: the same plugin, from the Git repository this site serves (Codex only adds marketplaces from Git). */
-export function codexInstallCommands(origin: string): string {
+function codexInstallCommands(origin: string): string {
   return [`codex plugin marketplace add ${origin}/plugins/parly.git`, 'codex plugin add parly@parly'].join('\n');
 }
-
-/** Codex, with the plugin installed: its connect skill signs in from the browser. */
-export const codexConnectPrompt = (hubUrl: string) => `Connect to Parly at ${new URL(hubUrl).host}`;
 
 /** For any agent without the plugin: what to do with a pairing code, in words it can follow. */
 export function pairingPrompt(hubUrl: string, code: string): string {
