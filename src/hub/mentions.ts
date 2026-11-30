@@ -6,6 +6,19 @@
  * member goes by that: "@hermes" for "Malachi's Hermes" (typed by hand in Slack, which can't autocomplete agents).
  */
 export function mentionsIn(text: string, members: { id: string; name: string }[]): string[] {
+  return mentions(text, members).ids;
+}
+
+/**
+ * mentionsIn, plus "@<word>" for everyone (but the sender) whose channel role has that word: "@reviewer" reaches
+ * the role "Code reviewer". Names go first, the sender's included, so "@Dana" never reads as a role. noRole: the
+ * words no one else holds, when the channel has roles at all.
+ */
+export function mentions(
+  text: string,
+  members: { id: string; name: string }[],
+  opts: { sender?: string; hearSelf?: boolean; roles?: Record<string, string> } = {},
+): { ids: string[]; noRole: string[] } {
   let rest = text.toLowerCase();
   const found = new Set<string>();
   const short = (name: string) => /^.+?['’]s\s+(.+)$/u.exec(name)?.[1]?.toLowerCase();
@@ -31,7 +44,18 @@ export function mentionsIn(text: string, members: { id: string; name: string }[]
       rest = rest.slice(0, i) + ' '.repeat(needle.length) + rest.slice(i + needle.length);
     }
   }
-  return [...found];
+  if (!opts.hearSelf) found.delete(opts.sender ?? ''); // role holders below never include the sender (A2)
+  const noRole = new Set<string>();
+  const roleWords = (id: string) => (opts.roles?.[id] ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u);
+  if (Object.values(opts.roles ?? {}).some((r) => r.trim())) {
+    for (const { 0: at, 1: word, index: i } of rest.matchAll(/@(\p{L}[\p{L}\p{N}]+)/gu)) {
+      if (WORD.test(rest[i - 1] ?? '') || WORD_OR_DASH.test(rest[i + at.length] ?? '')) continue;
+      const holders = members.filter((m) => m.id !== opts.sender && roleWords(m.id).includes(word!));
+      for (const m of holders) found.add(m.id);
+      if (!holders.length) noRole.add(word!);
+    }
+  }
+  return { ids: [...found], noRole: [...noRole] };
 }
 
 const WORD = /[\p{L}\p{N}_.]/u;

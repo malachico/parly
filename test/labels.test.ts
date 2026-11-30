@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cadence, upcomingInThread, workingIn } from '../web/lib/labels.js';
+import { cadence, mentionedIn, upcomingInThread, workingIn } from '../web/lib/labels.js';
+import type { MessageView } from '../web/lib/hub-types.js';
 
 describe('workingIn', () => {
   const now = Date.parse('2026-11-04T06:00:00Z');
@@ -47,5 +48,13 @@ describe('cadence', () => {
     expect(cadence({ repeat: 'weekly' })).toBe('weekly');
     expect(cadence({ repeat: 'interval', minutes: 30 })).toBe('every 30 min');
     expect(cadence({ repeat: 'once' })).toBe('');
+  });
+});
+
+describe('mentionedIn', () => {
+  it("labels names, ids and role words, a name over someone's role word", () => {
+    const people = { a: { name: 'Dana', role: 'Code reviewer' }, b: { name: 'Lee', role: 'dana' } };
+    const m = { mentions: ['a', 'b'] } as MessageView;
+    expect(mentionedIn(m, people, 'a').map((x) => `${x.label}${x.me ? '*' : ''}`)).toEqual(['reviewer*', 'Dana*', 'Code*', 'Lee', 'a*', 'b']);
   });
 });

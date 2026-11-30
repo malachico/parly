@@ -1,6 +1,6 @@
 import { HubError } from '../lib/errors.js';
 import { newId, nowIso, textOf, type WirePart } from '../lib/wire.js';
-import { mentionsIn } from '../hub/mentions.js';
+import { mentions as mentionsOf } from '../hub/mentions.js';
 import type { RateLimiter } from '../lib/rateLimit.js';
 import { isListening, sharesWorkspace, type Registry } from '../registry/registry.js';
 import type { Activity } from './activity.js';
@@ -52,6 +52,8 @@ export interface Posted {
   message: MessageDoc;
   /** Everyone else it went to. */
   recipients: AgentRecord[];
+  /** An "@<word>" that is neither a member's name nor anyone else's role here: it notified no one. The post still went. */
+  roleWarnings?: { code: 'no_role_holders'; word: string; text: string }[];
 }
 
 /** What a shared room does with a post (RoomTalks). Set on the service once both exist. */
@@ -227,8 +229,13 @@ export class ChatService {
     // A webhook can @mention (and notify) its maker; anyone else doesn't hear their own post.
     // An agent's trigger wakes that agent: it hears its own ⏰ post.
     const self = input.meta?.scheduled && from.kind !== 'human' ? from : undefined;
-    const others = members.filter((a) => a.id !== senderId || input.meta?.webhook || self);
-    const mentions = mentionsIn(input.parts.map((p) => p.text ?? '').join('\n'), others);
+    const hearsSelf = Boolean(input.meta?.webhook || self);
+    const others = members.filter((a) => a.id !== senderId || hearsSelf);
+    const { ids: mentions, noRole } = mentionsOf(input.parts.map((p) => p.text ?? '').join('\n'), members, {
+      sender: senderId,
+      hearSelf: hearsSelf,
+      roles: channel.roles,
+    });
 
     let conversation: NewConversation;
     let recipients: AgentRecord[];
@@ -332,7 +339,12 @@ export class ChatService {
         void this.foldDigest(stored.conversation).catch((err) => console.error(`digest: fold failed for ${stored.conversation.id}`, err));
       }
     }
-    return { conversation: stored.conversation, message: stored.message, recipients };
+    const roleWarnings = noRole.map((word) => ({
+      code: 'no_role_holders' as const,
+      word,
+      text: `No one in #${channel.name} has the role "${word}". Nobody was notified for @${word}.`,
+    }));
+    return { conversation: stored.conversation, message: stored.message, recipients, ...(roleWarnings.length ? { roleWarnings } : {}) };
   }
 
   /**

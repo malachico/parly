@@ -9,7 +9,7 @@ import { DoneButton } from '@/components/DoneButton';
 import type { ActivityItem, MessageView } from '@/lib/hub';
 import { seenMarks } from '@/lib/receipts';
 import { DayLabel, LocalTime } from '@/components/LocalTime';
-import { continues, dayLabel, shortTime, formatSize } from '@/lib/labels';
+import { continues, dayLabel, mentionedIn, shortTime, formatSize } from '@/lib/labels';
 import { agentHref, dmHref, skillsHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
 
@@ -617,12 +617,6 @@ function Files({ files }: { files: NonNullable<MessageView['files']> }) {
   );
 }
 
-/** What a message's mentions may be written as: each person's display name and id, longest first. */
-function mentionedIn(m: MessageView, people: People, meId: string): Mentioned[] {
-  return (m.mentions ?? [])
-    .flatMap((id) => [people[id]?.name, id].filter((x): x is string => Boolean(x)).map((label) => ({ label, me: id === meId })))
-    .sort((a, b) => b.label.length - a.label.length);
-}
 
 function Json({ value }: { value: unknown }) {
   return <pre className="code mt-1 overflow-x-auto break-normal whitespace-pre">{JSON.stringify(value, null, 2)}</pre>;

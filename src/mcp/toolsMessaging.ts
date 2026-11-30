@@ -82,7 +82,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
         const parts = await hub.parts(caller, args.text, args.data, args.files);
         const sent = await hub.send(caller, { to: args.to, skill: args.skill, channel: args.channel, thread: args.thread, workspace: args.workspace }, parts, { replyTo: args.replyTo });
         const answer = args.wait === false ? undefined : (await hub.chat.waitForReply(caller, sent.message.id, hub.maxWaitMs)).reply;
-        const warnings = hub.listeningWarnings(sent.recipients, sent.message);
+        const warnings = [...hub.listeningWarnings(sent.recipients, sent.message), ...(sent.roleWarnings ?? [])];
         return {
           message: messageView(sent.message),
           ...(answer ? { reply: messageView(answer) } : {}),
@@ -112,7 +112,8 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
       tool(async () => {
         const caller = await me();
         const sent = await hub.send(caller, { replyTo: args.messageId }, await hub.parts(caller, args.text, args.data, args.files), { replyTo: args.replyTo });
-        return { ...messageView(sent.message), ...(await sentNote(sent.message)) };
+        const warnings = [...hub.listeningWarnings(sent.recipients, sent.message), ...(sent.roleWarnings ?? [])];
+        return { ...messageView(sent.message), ...(warnings.length ? { warnings } : {}), ...(await sentNote(sent.message)) };
       }),
   );
 

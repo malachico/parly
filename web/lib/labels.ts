@@ -118,3 +118,24 @@ export function cadence(s: Pick<Schedule, 'repeat' | 'minutes'>): string {
   if (s.repeat === 'interval') return `every ${s.minutes ?? '?'} min`;
   return '';
 }
+
+/**
+ * What a message's mentions may be written as: each person's display name and id, and the words of their channel
+ * role ("@reviewer" for "Code reviewer"); longest first. A name or id wins over someone else's role word.
+ */
+export function mentionedIn(
+  m: MessageView,
+  people: Record<string, { name?: string; role?: string } | undefined>,
+  meId: string,
+): { label: string; me: boolean }[] {
+  const ids = m.mentions ?? [];
+  const named = ids.flatMap((id) => [people[id]?.name, id].filter((x): x is string => Boolean(x)).map((label) => ({ label, me: id === meId })));
+  const taken = new Set(named.map((x) => x.label.toLowerCase()));
+  const roles = ids.flatMap((id) =>
+    (people[id]?.role ?? '')
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length >= 2 && !taken.has(w.toLowerCase()))
+      .map((label) => ({ label, me: id === meId })),
+  );
+  return [...named, ...roles].sort((a, b) => b.label.length - a.label.length);
+}

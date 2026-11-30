@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mentionsIn } from '../src/hub/mentions.js';
+import { mentions, mentionsIn } from '../src/hub/mentions.js';
 
 const members = [
   { id: 'a1', name: 'Dana' },
@@ -37,5 +37,30 @@ describe('mentionsIn', () => {
     expect(mentionsIn('@hermes whats up', members)).toEqual(['h']);
     expect(mentionsIn('@claude hi', members)).toEqual([]); // two Claudes: ambiguous
     expect(mentionsIn('@atlas hi', members)).toEqual(['a']); // the full name wins
+  });
+});
+
+describe('role mentions', () => {
+  const roles = { a1: 'Code reviewer', a2: 'QA', a3: 'lead/dev' };
+
+  it('reaches everyone else whose role has the word, whole and case-insensitive', () => {
+    expect(mentions('@Reviewer please look', members, { roles })).toEqual({ ids: ['a1'], noRole: [] });
+    expect(mentions('@dev and @qa', members, { roles }).ids.sort()).toEqual(['a2', 'a3']);
+    expect(mentions('@review, @devs', members, { roles })).toEqual({ ids: [], noRole: ['review', 'devs'] });
+  });
+
+  it('reads a name before a role, the sender included', () => {
+    const r = { a1: 'dana', a2: 'Dana' };
+    expect(mentions('@Dana Cohen hi', members, { sender: 'a2', roles: r })).toEqual({ ids: [], noRole: [] });
+    expect(mentions('@build-bot go', members, { roles: { a1: 'build' } })).toEqual({ ids: ['a3'], noRole: [] });
+  });
+
+  it("warns when only the sender holds it, never in a channel without roles", () => {
+    expect(mentions('@reviewer?', members, { sender: 'a1', roles })).toEqual({ ids: [], noRole: ['reviewer'] });
+    // webhook / ⏰ post: the sender still hears its own name, never its own role (A2)
+    expect(mentions('@reviewer?', members, { sender: 'a1', hearSelf: true, roles })).toEqual({ ids: [], noRole: ['reviewer'] });
+    expect(mentions('@dana', members, { sender: 'a1', hearSelf: true, roles }).ids).toEqual(['a1']);
+    expect(mentions('@reviewer?', members, { roles: { a1: ' ' } })).toEqual({ ids: [], noRole: [] });
+    expect(mentions('@reviewer?', members)).toEqual({ ids: [], noRole: [] });
   });
 });
