@@ -376,6 +376,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `web/components/Composer.tsx`
 
 - `no-trigger` prefix-then-substring match over the member list; fine for channels of tens.
+- `no-trigger` a voice note finishing while other files upload joins them as a chip instead of sending on its own.
 
 ## `web/components/ChannelKnowledge.tsx`
 
@@ -448,4 +449,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**160 markers, 33 with no trigger.**
+**161 markers, 34 with no trigger.**

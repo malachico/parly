@@ -20,8 +20,8 @@ export interface FileRecord {
   expiresAt: Date;
 }
 
-/** Shown in browsers (images and video); everything else downloads. Never SVG or HTML (they can run script). */
-const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime']);
+/** Shown in browsers (images, video and voice audio); everything else downloads. Never SVG or HTML (they can run script). */
+const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime', 'audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/ogg']);
 /** Bigger files go through a signed upload URL instead of the MCP request body. */
 export const INLINE_UPLOAD_MAX = 5 * 1024 * 1024;
 const MAX_FILES_PER_MESSAGE = 10;

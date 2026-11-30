@@ -371,6 +371,86 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
     })();
   }
 
+  // Voice messages: hold the mic to record and release to send, or tap for hands-free with ✓/✕. Sent as a plain audio file; agents transcribe it themselves.
+  const voice = useRef<{ mode: 'hold' | 'tap' | 'done'; x: number; y: number; down: number; at: number; r?: MediaRecorder; send?: boolean } | null>(null);
+  const [recMode, setRecMode] = useState<'hold' | 'tap' | null>(null);
+  const [recSecs, setRecSecs] = useState(0);
+  const [canRecord, setCanRecord] = useState(false);
+  useEffect(() => setCanRecord(!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined'), []);
+  // The recorder's onstop closure is from an older render; this always sends with the current state.
+  const sendVoiceRef = useRef<(a: Attachment) => void>(() => {});
+  // ponytail: a voice note finishing while other files upload joins them as a chip instead of sending on its own.
+  sendVoiceRef.current = (a) => (uploading ? setAttachments((cur) => [...cur, a]) : send({ body: '', attachments: [a], quote: quoteRef.current }));
+
+  async function startVoice(mode: 'hold' | 'tap', x = 0, y = 0) {
+    const v: NonNullable<typeof voice.current> = { mode, x, y, down: Date.now(), at: Date.now() };
+    voice.current = v;
+    setRecMode(mode);
+    setRecSecs(0);
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      if (voice.current === v) stopVoice(false);
+      setError('Microphone access is blocked. Allow it in your browser to record voice messages.');
+      return;
+    }
+    // Released, cancelled or replaced while the permission prompt was open.
+    if (voice.current !== v) return stream.getTracks().forEach((t) => t.stop());
+    const r = new MediaRecorder(stream);
+    const chunks: Blob[] = [];
+    r.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data);
+    };
+    r.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      if (!v.send) return;
+      if (!chunks.length) return setError('Recording was empty. Try again.');
+      // The hub rejects codec params ("audio/webm;codecs=opus"), so keep just the type.
+      const type = (r.mimeType || chunks[0]!.type || 'audio/webm').split(';')[0]!;
+      const ext = type === 'audio/mp4' ? 'm4a' : type === 'audio/mpeg' ? 'mp3' : type.split('/')[1];
+      const file = new File(chunks, `voice-${new Date().toTimeString().slice(0, 8).replaceAll(':', '')}.${ext}`, { type });
+      void (async () => {
+        try {
+          const id = await uploadFile(file);
+          sendVoiceRef.current({ key: `voice-${Date.now()}`, name: file.name, size: file.size, status: 'ready', id });
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Failed to upload voice message');
+        }
+      })();
+    };
+    v.r = r;
+    v.at = Date.now();
+    r.start();
+  }
+
+  function stopVoice(sendIt: boolean) {
+    const v = voice.current;
+    if (!v) return;
+    voice.current = null;
+    v.mode = 'done';
+    v.send = sendIt;
+    setRecMode(null);
+    if (sendIt && !v.r) setError('Microphone was not ready yet. Try again.');
+    if (v.r?.state === 'recording') v.r.stop();
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stopVoice only reads the voice ref, so a stale copy behaves the same
+  useEffect(() => {
+    if (!recMode) return;
+    const tick = setInterval(() => setRecSecs(Math.floor((Date.now() - (voice.current?.at ?? Date.now())) / 1000)), 250);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') stopVoice(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      clearInterval(tick);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [recMode]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: unmount-only cleanup; stopVoice only reads the voice ref
+  useEffect(() => () => stopVoice(false), []);
+
   return (
     <div className="@container flex flex-col gap-2">
       {visibleOptimistic.length > 0 && slot && createPortal(<SendingList items={visibleOptimistic} me={me} />, slot)}
@@ -580,6 +660,71 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
           <div className="order-3 flex shrink-0 items-center gap-3 sm:order-none sm:ml-auto">
             {/* Only where the composer itself is wide: in a narrow chat it pushed Send out of the box. */}
             <span className="hidden text-xs text-[var(--muted)] @lg:inline">Enter to send, Shift + Enter for a new line</span>
+            {recMode && (
+              <span role="status" className="flex items-center gap-2 text-xs text-[var(--muted)] tabular-nums">
+                <span className="size-2 animate-pulse rounded-full bg-red-500" aria-hidden />
+                {Math.floor(recSecs / 60)}:{String(recSecs % 60).padStart(2, '0')}
+                {recMode === 'hold' && <span className="hidden sm:inline">Release to send, slide away to cancel</span>}
+              </span>
+            )}
+            {recMode === 'tap' && (
+              <button
+                type="button"
+                onClick={() => stopVoice(false)}
+                aria-label="Cancel recording"
+                title="Cancel (Esc)"
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--subtle)]"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            )}
+            {canRecord && (
+              <button
+                type="button"
+                aria-label={recMode === 'tap' ? 'Send voice message' : 'Record voice message'}
+                title={recMode === 'tap' ? 'Send voice message' : 'Hold to record, release to send. Tap to record hands-free.'}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  if (recMode === 'tap') return stopVoice(true);
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  void startVoice('hold', e.clientX, e.clientY);
+                }}
+                onPointerMove={(e) => {
+                  const v = voice.current;
+                  if (v?.mode === 'hold' && Math.hypot(e.clientX - v.x, e.clientY - v.y) > 80) stopVoice(false);
+                }}
+                onPointerUp={() => {
+                  const v = voice.current;
+                  if (v?.mode !== 'hold') return;
+                  // A quick tap switches to hands-free; a real hold sends on release.
+                  if (Date.now() - v.down < 400) {
+                    v.mode = 'tap';
+                    setRecMode('tap');
+                  } else stopVoice(true);
+                }}
+                onPointerCancel={() => voice.current?.mode === 'hold' && stopVoice(false)}
+                onClick={(e) => {
+                  // Keyboard (Enter/Space) clicks have detail 0; pointer presses are handled above.
+                  if (e.detail === 0) recMode ? stopVoice(true) : void startVoice('tap');
+                }}
+                onContextMenu={(e) => e.preventDefault()}
+                className={`inline-flex size-9 shrink-0 touch-none items-center justify-center rounded-lg select-none hover:bg-[var(--subtle)] ${recMode ? 'text-red-500' : 'text-[var(--muted)]'}`}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  {recMode === 'tap' ? (
+                    <path d="M20 6 9 17l-5-5" />
+                  ) : (
+                    <>
+                      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                      <path d="M12 19v3" />
+                    </>
+                  )}
+                </svg>
+              </button>
+            )}
             <button
               className="btn-primary size-9 px-0 sm:size-auto sm:px-5"
               title={uploading ? 'Waiting for uploads to finish' : 'Enter'}

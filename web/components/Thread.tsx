@@ -551,6 +551,7 @@ function UsedSkills({ skills, ws }: { skills?: MessageView['skills']; ws?: strin
 /** What the hub serves inline (Files' INLINE_TYPES); anything else is a download. */
 export const INLINE_IMAGES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 export const INLINE_VIDEOS = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+export const INLINE_AUDIO = new Set(['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/ogg']);
 
 /** Attachments: uploaded images and videos inline, everything else as a download chip. */
 function Files({ files }: { files: NonNullable<MessageView['files']> }) {
@@ -565,6 +566,13 @@ function Files({ files }: { files: NonNullable<MessageView['files']> }) {
           return (
             <li key={f.id} className="max-w-full">
               <ImagePreview src={href} name={name} />
+            </li>
+          );
+        }
+        if (f.id && f.mediaType && INLINE_AUDIO.has(f.mediaType)) {
+          return (
+            <li key={f.id} className="max-w-full">
+              <audio src={href} controls preload="metadata" title={name} className="h-10 w-72 max-w-full" />
             </li>
           );
         }
