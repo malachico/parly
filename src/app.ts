@@ -33,6 +33,7 @@ import { verifyGitHubSignature } from './hub/triggers.js';
 import { textWithFiles } from './lib/wire.js';
 import { asAttachment, FILE_BYTES_MAX } from './hub/cloudTools.js';
 import { embed, generate } from './lib/vertex.js';
+import { DRAFT_TIMEOUT_MS } from './rest/teams.js';
 import { retryingMemo } from './lib/retryingMemo.js';
 import { parseKey } from './chat/chat.js';
 import { callMcpTool, listMcpTools } from './mcp/inProcess.js';
@@ -264,7 +265,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
     if (config.threadDigest) hub.chat.fold = vertexThreadDigestFolder(flashLite);
     files.transcribe = vertexTranscriber({ ...flashLite, model: 'gemini-3.5-flash' }); // flash-lite misheard short Hebrew clips as Spanish
     hub.draftTeam = async (prompt, schema) => {
-      const r = await generate({ ...flashLite, model: 'gemini-3.5-flash', prompt, schema, timeoutMs: 12_000 });
+      const r = await generate({ ...flashLite, model: 'gemini-3.5-flash', prompt, schema, thinkingLevel: 'low', timeoutMs: DRAFT_TIMEOUT_MS });
       if (!r.ok) throw new Error(`Vertex ${r.status}: ${r.errorText ?? ''}`.slice(0, 300));
       return r.text;
     };

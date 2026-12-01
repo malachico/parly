@@ -198,10 +198,11 @@ export async function fetchTeamDraft(
   const text = description.trim().slice(0, 2000);
   if (!text) return { draft: fallbackTeamDraft('') };
   try {
-    // ponytail: hub may take ~12s; when PR A is missing this throws and we fall back.
+    // The hub gives Gemini up to 25 s, then answers with its own fallback.
     const draft = await hub<TeamDraft>('/teams/draft', {
       method: 'POST',
       body: { workspaceId: ws, description: text },
+      timeoutMs: 30_000,
     });
     if (draft?.name && Array.isArray(draft.roles) && draft.roles.some((r) => r.isLead)) {
       return { draft };

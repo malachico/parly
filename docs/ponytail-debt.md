@@ -420,10 +420,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
 
-## `web/lib/actions/canvas.ts`
-
-- hub may take ~12s; when PR A is missing this throws and we fall back.
-
 ## `web/lib/actions/teams.ts`
 
 - the user posts the kickoff and @mentions the lead; a hub-side "post as lead" can replace it if wanted.
@@ -471,4 +467,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**168 markers, 34 with no trigger.**
+**167 markers, 34 with no trigger.**

@@ -5,8 +5,8 @@ import { HubError } from '../lib/errors.js';
 import { RateLimiter } from '../lib/rateLimit.js';
 import { json } from './helpers.js';
 
-/** Gemini's answer has 12 s; past it the wizard gets the fallback draft. */
-export const DRAFT_TIMEOUT_MS = 12_000;
+/** Gemini's answer has 25 s; past it the wizard gets the fallback draft. Prod drafts were taking >12 s and always fell back to lead + developer. */
+export const DRAFT_TIMEOUT_MS = 25_000;
 // ponytail: in-memory per instance; SharedRateLimiter if drafts get abused across instances
 const limiter = new RateLimiter(20, 60 * 60_000, 'team drafts');
 
@@ -51,8 +51,8 @@ function prompt(description: string, existing: Existing[]): string {
   return [
     'Design a small team of AI agents for the job below. Reply with JSON only.',
     'name ≤40 chars; description ≤200; context ≤1000 (what every agent on the team should know).',
-    'roles: 2-6, exactly one isLead; key is a short slug; title ≤40; fit ≤120 (what this role does).',
-    'skills ≤8 (name ≤60, description ≤200, content ≤4000 markdown instructions) and processes ≤6 (name ≤60, description ≤200, steps ≤10 short lines).',
+    'roles: 2-6, exactly one isLead, chosen for this job (a marketing team gets e.g. a copywriter and an SEO specialist, not a developer); key is a short slug; title ≤40; fit ≤120 (what this role does).',
+    'skills ≤8 (name ≤60, description ≤200, content ≤1500 markdown instructions) and processes ≤6 (name ≤60, description ≤200, steps ≤10 short lines).',
     'Prefer reusing an existing one from the list below: set existingId to its id and leave content/steps out. recommended: whether to turn it on by default.',
     `Existing skills and processes:\n${existing.map((e) => `- ${e.id} [${e.type}] ${e.name}: ${e.description}`).join('\n') || '(none)'}`,
     `The job:\n${description}`,
