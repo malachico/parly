@@ -415,6 +415,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
 
+## `web/lib/actions/teams.ts`
+
+- the user posts the kickoff and @mentions the lead; a hub-side "post as lead" can replace it if wanted.
+
 ## `web/lib/agentNames.ts`
 
 - copy of nextFreeName in src/registry/fields.ts (web can't import hub code); keep the two in step.
