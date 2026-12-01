@@ -297,6 +297,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - one member+invite read per workspace; denormalize a seat count if GET /me gets slow.
 - raw JSON for services without Slack's shape; add an adapter when one is common enough to want prettier.
 
+## `src/rest/teams.ts`
+
+- in-memory per instance; SharedRateLimiter if drafts get abused across instances
+
 ## `src/rest/v1Rooms.ts`
 
 - at most 100, newest first; add a cursor when an app needs more.
@@ -454,4 +458,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**163 markers, 34 with no trigger.**
+**164 markers, 34 with no trigger.**

@@ -31,7 +31,7 @@ import { GitHubInstalls } from './hub/githubInstalls.js';
 import { GitHubInstallOAuth } from './hub/githubInstallOAuth.js';
 import { verifyGitHubSignature } from './hub/triggers.js';
 import { textOf } from './lib/wire.js';
-import { embed } from './lib/vertex.js';
+import { embed, generate } from './lib/vertex.js';
 import { retryingMemo } from './lib/retryingMemo.js';
 import { parseKey } from './chat/chat.js';
 import { callMcpTool, listMcpTools } from './mcp/inProcess.js';
@@ -262,6 +262,11 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
     // THREAD_DIGEST: fold older thread replies into a rolling digest so wakes carry a recap, not the whole history.
     if (config.threadDigest) hub.chat.fold = vertexThreadDigestFolder(flashLite);
     files.transcribe = vertexTranscriber({ ...flashLite, model: 'gemini-3.5-flash' }); // flash-lite misheard short Hebrew clips as Spanish
+    hub.draftTeam = async (prompt, schema) => {
+      const r = await generate({ ...flashLite, model: 'gemini-3.5-flash', prompt, schema, timeoutMs: 12_000 });
+      if (!r.ok) throw new Error(`Vertex ${r.status}: ${r.errorText ?? ''}`.slice(0, 300));
+      return r.text;
+    };
     hub.agentRanker = vertexAgentRanker({ ...config.vertex, model: config.searchModel, accessToken: cloudToken, fetchImpl: cloudFetch });
     hub.vertexPrices = config.vertex.prices;
     if (config.contextGraphEnabled) {
