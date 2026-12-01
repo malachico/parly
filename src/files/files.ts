@@ -34,7 +34,7 @@ const DOWNLOAD_TTL_MS = 5 * 60_000;
 const ENDPOINT_DOWNLOAD_TTL_MS = 60 * 60_000;
 // ponytail: ~4MB covers real voice notes (1-2MB); bigger files cost 3-4x in memory and miss the 10s cap anyway
 const TRANSCRIBE_MAX_BYTES = 4 * 1024 * 1024;
-const TRANSCRIBE_PROMPT = 'Transcribe this audio verbatim, in the language it is spoken in (often Hebrew). Do not translate or summarize. Return only the transcript text.';
+const TRANSCRIBE_PROMPT = 'Transcribe this voice note verbatim. The speaker almost always speaks Hebrew (sometimes mixed with English words): transcribe it as Hebrew, in Hebrew script, unless it is unmistakably another language. Do not translate or summarize. Return only the transcript text.';
 
 /** Speech to text for voice notes. */
 export type Transcriber = (audio: Buffer, mediaType: string) => Promise<string>;
