@@ -31,6 +31,7 @@ import { GitHubInstalls } from './hub/githubInstalls.js';
 import { GitHubInstallOAuth } from './hub/githubInstallOAuth.js';
 import { verifyGitHubSignature } from './hub/triggers.js';
 import { textWithFiles } from './lib/wire.js';
+import { asAttachment, FILE_BYTES_MAX } from './hub/cloudTools.js';
 import { embed, generate } from './lib/vertex.js';
 import { retryingMemo } from './lib/retryingMemo.js';
 import { parseKey } from './chat/chat.js';
@@ -318,7 +319,15 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         return page.messages.map((m) => ({ id: m.id, from: m.from, at: m.at, text: textWithFiles({ parts: m.parts }).slice(0, 6000) }));
       },
       mcpTools,
-      callMcp: async (agentId, name, args, turn) => callMcpTool(hub, await me(agentId), name, args, turn),
+      callMcp: async (agentId, name, args, turn) => {
+        const agent = await me(agentId);
+        const out = (await callMcpTool(hub, agent, name, args, turn)) as { ok?: boolean };
+        // get_file gives a link the model can't open: a picture or PDF goes with the result for it to see.
+        if (name !== 'get_file' || !out.ok) return out;
+        const file = await hub.fileForDownload(agent, String(args.fileId)).catch(() => undefined);
+        const shown = file && file.size <= FILE_BYTES_MAX ? asAttachment(await hub.files.bytes(file).catch(() => new Uint8Array())) : undefined;
+        return shown ? { ...out, files: [shown] } : out;
+      },
       // The person who brought the pitch: the human author of the thread's root post (or the channel post itself on a root turn; never a relaying crew bot).
       humanId: async (id) => activeHumanId(await registry.get(id)),
       name: (id) => payerName(id, { agent: (a) => registry.get(a), workspace: (w) => registry.workspaceDoc(w) }),

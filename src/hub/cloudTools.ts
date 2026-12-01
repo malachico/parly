@@ -154,7 +154,7 @@ export async function useAppTool(
 }
 
 /** A PDF or picture the agent is shown (Gemini reads them), each up to this size; most this many per tool call. */
-const FILE_BYTES_MAX = 5_000_000;
+export const FILE_BYTES_MAX = 5_000_000;
 const FILES_PER_CALL = 3;
 /** What the model is shown alongside a tool's result: a PDF or a picture, as data. */
 export type Attachment = { inlineData: { mimeType: string; data: string } };
@@ -168,6 +168,12 @@ function viewableType(b: Uint8Array): string | undefined {
   if (starts([0x47, 0x49, 0x46, 0x38])) return 'image/gif';
   if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return 'image/webp';
   return undefined;
+}
+
+/** A PDF or a picture as the model is shown it; undefined for any other file or one too big. */
+export function asAttachment(bytes: Uint8Array): Attachment | undefined {
+  const mimeType = bytes.length <= FILE_BYTES_MAX ? viewableType(bytes) : undefined;
+  return mimeType ? { inlineData: { mimeType, data: Buffer.from(bytes).toString('base64') } } : undefined;
 }
 
 /**

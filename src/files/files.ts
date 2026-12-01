@@ -187,6 +187,11 @@ export class Files {
     return this.requireStore().signedGet(f.key, { filename: f.name, inline, ttlMs: linkTtl(f, opts.ttlMs ?? DOWNLOAD_TTL_MS) });
   }
 
+  /** The stored bytes. The caller must already have passed the access check. */
+  bytes(f: FileRecord): Promise<Buffer> {
+    return this.requireStore().read(f.key);
+  }
+
   /** Endpoint agents have no hub token, so their copies of file parts carry a signed link instead. */
   async forEndpoint(parts: WirePart[]): Promise<WirePart[]> {
     if (!this.store || !parts.some((p) => p.metadata?.fileId)) return parts;

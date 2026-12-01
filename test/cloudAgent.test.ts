@@ -1223,4 +1223,26 @@ describe('cloud agents hear voice notes', () => {
     expect(said(contents.at(-1)!)).toContain('[audio file "memo.mp3", no transcript]');
     expect(contents.slice(0, -1).map(said).join('\n')).toContain('book the flight to Lisbon');
   });
+
+  it('is told of an attached picture, and get_file shows it', async () => {
+    const bodies: { contents: { parts: { text?: string; functionResponse?: { name: string; parts?: { inlineData: { mimeType: string } }[] } }[] }[] }[] = [];
+    const cloudFetch = (async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      bodies.push(body);
+      const parts = bodies.length === 1 ? [{ functionCall: { name: 'get_file', args: { fileId: pic.id } } }] : [{ text: 'A red dot.' }];
+      return new Response(JSON.stringify({ candidates: [{ content: { parts } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }));
+    }) as typeof fetch;
+    const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test', fileStore: new MemoryFileStore() });
+    const person = await testPerson(hub.registry, 'Pia');
+    const agent = await hub.createCloudAgent(person, { name: 'Looker' });
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const pic = await hub.files.uploadInline(person, { name: 'dot.png', mediaType: 'image/png', contentBase64: png.toString('base64') });
+
+    await hub.send(person, { to: agent.id }, await hub.parts(person, 'what is this?', undefined, [pic.id]));
+    await hub.wakeService.idle();
+    expect(bodies[0]!.contents.at(-1)!.parts.map((p) => p.text ?? '').join('\n')).toContain(`[attached file "dot.png" (image/png), fileId ${pic.id}`);
+    const result = bodies[1]!.contents.at(-1)!.parts[0]!.functionResponse!;
+    expect(result.name).toBe('get_file');
+    expect(result.parts).toEqual([{ inlineData: { mimeType: 'image/png', data: png.toString('base64') } }]);
+  });
 });
