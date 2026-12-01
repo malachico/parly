@@ -35,6 +35,8 @@ type VertexGenerateOpts = {
   location: string;
   model: string;
   prompt: string;
+  /** Inline bytes (audio, an image…) sent before the prompt; base64 `data`. */
+  media?: { mimeType: string; data: string };
   /** Vertex `responseSchema` (implies `responseMimeType: application/json`). */
   schema?: Record<string, unknown>;
   timeoutMs?: number;
@@ -64,7 +66,7 @@ type VertexGenerateResult = {
 };
 
 /**
- * One-shot Vertex `generateContent`: a single user prompt, optional JSON schema / tools / thinking level.
+ * One-shot Vertex `generateContent`: a single user prompt (optionally with inline media), optional JSON schema / tools / thinking level.
  * Does not throw on HTTP errors — check `ok` / `status`. Network and abort errors still reject.
  */
 export async function generate(opts: VertexGenerateOpts): Promise<VertexGenerateResult> {
@@ -80,7 +82,7 @@ export async function generate(opts: VertexGenerateOpts): Promise<VertexGenerate
     method: 'POST',
     headers: { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: opts.prompt }] }],
+      contents: [{ role: 'user', parts: [...(opts.media ? [{ inlineData: opts.media }] : []), { text: opts.prompt }] }],
       ...(Object.keys(generationConfig).length ? { generationConfig } : {}),
       ...(opts.tools?.length ? { tools: opts.tools } : {}),
     }),

@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
 import type { ForwardResult, Forwarder } from '../src/hub/forward.js';
 import type { HubService } from '../src/hub/hubService.js';
+import { vertexTranscriber } from '../src/files/files.js';
 import { md5Base64, MemoryFileStore } from '../src/files/store.js';
 import { messageView } from '../src/lib/present.js';
 import type { WireMessage } from '../src/lib/wire.js';
@@ -197,5 +198,41 @@ describe('files', () => {
     await expect(bare.files.uploadInline(who, { name: 'a', contentBase64: b64('a') })).rejects.toMatchObject({ code: 'unsupported' });
     // Plain messages still work without a bucket.
     expect(await bare.parts(who, 'hi', undefined, undefined)).toEqual([{ text: 'hi' }]);
+  });
+  it('a voice note waits for its transcript; on error or timeout it is sent without one', async () => {
+    const requests: { url: string; body: { contents: { parts: { inlineData?: { mimeType: string; data: string }; text?: string }[] }[] } }[] = [];
+    let reply: () => Promise<Response> = async () => Response.json({ candidates: [{ content: { parts: [{ text: ' שלום, תתקשר אליי ' }] } }] });
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      requests.push({ url, body: JSON.parse(String(init.body)) });
+      return reply();
+    }) as typeof fetch;
+    hub.files.transcribe = vertexTranscriber({ project: 'p', location: 'global', model: 'gemini-3.5-flash-lite', accessToken: async () => 't', fetchImpl });
+    try {
+      const audio = Buffer.from('fake ogg');
+      const { file } = await hub.files.create(ann, { name: 'voice.ogg', mediaType: 'audio/ogg', size: audio.length, md5: md5Base64(audio) });
+      await store.put(`files/${file.id}`, audio, 'audio/ogg');
+      expect((await hub.files.complete(ann, file.id)).transcript).toBe('שלום, תתקשר אליי');
+      expect(requests[0]?.body.contents[0]?.parts[0]?.inlineData).toEqual({ mimeType: 'audio/ogg', data: audio.toString('base64') });
+      const task = await hub.send(ann, { to: ben.id }, await hub.parts(ann, '', undefined, [file.id]));
+      expect(messageView(task.message).files?.[0]?.transcript).toBe('שלום, תתקשר אליי');
+
+      await hub.files.uploadInline(ann, { name: 'notes.txt', mediaType: 'text/plain', contentBase64: b64('not audio') });
+      expect(requests).toHaveLength(1);
+
+      reply = async () => new Response('quota', { status: 429 });
+      const failed = await hub.files.uploadInline(ann, { name: 'v2.ogg', mediaType: 'audio/ogg', contentBase64: b64('ogg') });
+      expect(failed.transcript).toBeUndefined();
+
+      hub.files.transcribeTimeoutMs = 20;
+      reply = () => new Promise(() => {});
+      const slow = await hub.files.uploadInline(ann, { name: 'v3.ogg', mediaType: 'audio/ogg', contentBase64: b64('ogg') });
+      expect(slow).toMatchObject({ status: 'ready' });
+      expect(slow.transcript).toBeUndefined();
+      const sent = await hub.send(ann, { to: ben.id }, await hub.parts(ann, '', undefined, [slow.id]));
+      expect(messageView(sent.message).files).toEqual([{ id: slow.id, name: 'v3.ogg', mediaType: 'audio/ogg', size: 3, url: `http://127.0.0.1:0/files/${slow.id}` }]);
+    } finally {
+      hub.files.transcribe = undefined;
+      hub.files.transcribeTimeoutMs = 10_000;
+    }
   });
 });

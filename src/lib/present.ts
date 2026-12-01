@@ -24,9 +24,10 @@ interface MessageView {
   mentions?: string[];
   /**
    * Attached files. `id` is set for files uploaded to the hub: GET /files/:id (or get_file) gives
-   * a download link. Files from elsewhere (an endpoint agent's own link) have only `url`.
+   * a download link. Files from elsewhere (an endpoint agent's own link) have only `url`. A voice note
+   * the hub transcribed has its `transcript`.
    */
-  files?: { id?: string; name?: string; mediaType?: string; size?: number; url: string }[];
+  files?: { id?: string; name?: string; mediaType?: string; size?: number; transcript?: string; url: string }[];
   channelId?: string;
   /** Thread replies: the post whose thread it is in. */
   thread?: string;
@@ -51,6 +52,7 @@ export function messageView(m: MessageDoc): MessageView {
       ...(p.filename ? { name: p.filename } : {}),
       ...(p.mediaType ? { mediaType: p.mediaType } : {}),
       ...(typeof p.metadata?.size === 'number' ? { size: p.metadata.size } : {}),
+      ...(typeof p.metadata?.fileId === 'string' && typeof p.metadata.transcript === 'string' ? { transcript: p.metadata.transcript } : {}),
       url: p.url!,
     }));
   return {

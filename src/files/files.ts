@@ -1,5 +1,6 @@
 import type { Database } from '../db/types.js';
 import { HubError } from '../lib/errors.js';
+import { generate } from '../lib/vertex.js';
 import { newId, nowIso, type WirePart } from '../lib/wire.js';
 import type { AgentRecord } from '../registry/types.js';
 import { FileRecordStore, md5Base64, type FileStore } from './store.js';
@@ -15,6 +16,8 @@ export interface FileRecord {
   md5: string;
   key: string;
   status: 'pending' | 'ready';
+  /** What a voice note says, when it was transcribed in time. */
+  transcript?: string;
   createdAt: string;
   /** A TTL index deletes the record after this; a bucket lifecycle rule deletes the bytes. */
   expiresAt: Date;
@@ -29,6 +32,21 @@ const UPLOAD_URL_TTL_MS = 15 * 60_000;
 /** Download links for hub users (who reach them via GET /files/:id) and for endpoint agents (no hub token). */
 const DOWNLOAD_TTL_MS = 5 * 60_000;
 const ENDPOINT_DOWNLOAD_TTL_MS = 60 * 60_000;
+// ponytail: ~4MB covers real voice notes (1-2MB); bigger files cost 3-4x in memory and miss the 10s cap anyway
+const TRANSCRIBE_MAX_BYTES = 4 * 1024 * 1024;
+const TRANSCRIBE_PROMPT = 'Transcribe this audio verbatim, in the language it is spoken in (often Hebrew). Do not translate or summarize. Return only the transcript text.';
+
+/** Speech to text for voice notes. */
+export type Transcriber = (audio: Buffer, mediaType: string) => Promise<string>;
+
+/** Gemini on Vertex (it takes audio inline). Throws when Vertex refuses. */
+export function vertexTranscriber(llm: { project: string; location: string; model: string; accessToken?: () => Promise<string>; fetchImpl?: typeof fetch }): Transcriber {
+  return async (audio, mediaType) => {
+    const res = await generate({ ...llm, prompt: TRANSCRIBE_PROMPT, media: { mimeType: mediaType, data: audio.toString('base64') }, timeoutMs: 10_000 });
+    if (!res.ok) throw new Error(`Vertex ${res.status}: ${res.errorText?.slice(0, 200)}`);
+    return res.text;
+  };
+}
 
 interface FileView {
   id: string;
@@ -36,10 +54,11 @@ interface FileView {
   mediaType: string;
   size: number;
   status: FileRecord['status'];
+  transcript?: string;
 }
 
 export function fileView(f: FileRecord): FileView {
-  return { id: f.id, name: f.name, mediaType: f.mediaType, size: f.size, status: f.status };
+  return { id: f.id, name: f.name, mediaType: f.mediaType, size: f.size, status: f.status, ...(f.transcript ? { transcript: f.transcript } : {}) };
 }
 
 /**
@@ -56,6 +75,10 @@ export class Files {
   private readonly minted = new WeakSet<WirePart>();
 
   private readonly records: FileRecordStore;
+
+  /** Set when Vertex is configured: audio uploads wait up to transcribeTimeoutMs for a transcript, then go on without one. */
+  transcribe?: Transcriber;
+  transcribeTimeoutMs = 10_000;
 
   constructor(
     db: Database,
@@ -95,8 +118,9 @@ export class Files {
     if (stored.size !== record.size || stored.md5 !== record.md5 || stored.contentType !== record.mediaType) {
       throw new HubError('conflict', `Uploaded bytes for file ${id} don't match its declared size, md5 or type`);
     }
-    await this.records.markReady(id);
-    return fileView({ ...record, status: 'ready' });
+    const transcript = await this.transcriptOf(record);
+    await this.records.markReady(id, transcript);
+    return fileView({ ...record, status: 'ready', transcript });
   }
 
   /** Small files in one call (for MCP agents that can't PUT to a URL): the hub stores the bytes. */
@@ -110,6 +134,8 @@ export class Files {
     const record = this.newRecord(caller, input.name, input.mediaType, bytes.length);
     record.md5 = md5Base64(bytes);
     record.status = 'ready';
+    record.transcript = await this.transcriptOf(record, bytes);
+    if (!record.transcript) delete record.transcript;
     await store.put(record.key, bytes, record.mediaType);
     await this.records.add(record);
     return fileView(record);
@@ -136,7 +162,7 @@ export class Files {
       [...new Set(ids)].map(async (id) => {
         const f = await this.owned(caller, id);
         if (f.status !== 'ready') throw new HubError('conflict', `File ${id} hasn't finished uploading (call complete_upload)`);
-        const part: WirePart = { url: `${this.publicUrl}/files/${f.id}`, filename: f.name, mediaType: f.mediaType, metadata: { fileId: f.id, size: f.size } };
+        const part: WirePart = { url: `${this.publicUrl}/files/${f.id}`, filename: f.name, mediaType: f.mediaType, metadata: { fileId: f.id, size: f.size, ...(f.transcript ? { transcript: f.transcript } : {}) } };
         this.minted.add(part);
         return part;
       }),
@@ -172,6 +198,25 @@ export class Files {
         return { ...p, url: await this.store!.signedGet(f.key, { filename: f.name, inline: false, ttlMs: linkTtl(f, ENDPOINT_DOWNLOAD_TTL_MS) }) };
       }),
     );
+  }
+
+  /** A voice note's transcript; undefined for other files, or on error or timeout (the file is still usable). */
+  private async transcriptOf(record: FileRecord, bytes?: Buffer): Promise<string | undefined> {
+    const transcribe = this.transcribe;
+    if (!transcribe || !record.mediaType.startsWith('audio/') || record.size > TRANSCRIBE_MAX_BYTES) return undefined;
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), this.transcribeTimeoutMs);
+    });
+    const work = (async () => transcribe(bytes ?? (await this.requireStore().read(record.key)), record.mediaType))().catch((err) => {
+      console.error(`Transcribing file ${record.id}`, err);
+      return undefined;
+    });
+    try {
+      return (await Promise.race([work, timeout]))?.trim() || undefined;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async owned(caller: AgentRecord, id: string): Promise<FileRecord> {

@@ -130,6 +130,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - telegram_events sets expiresAt too but is left off deliberately to keep its history; add it here when that cleanup is worth more than the audit trail
 - non-unique sign-in lookups; a unique index on email/googleSub wants a dedup + backfill first (see docs/ponytail-debt.md)
 
+## `src/files/files.ts`
+
+- ~4MB covers real voice notes (1-2MB); bigger files cost 3-4x in memory and miss the 10s cap anyway
+
 ## `src/graph/queries.ts`
 
 - capped at EDGE_MAX; page by _id if a page of 100 entries ever has more lines than that.
@@ -449,4 +453,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**161 markers, 34 with no trigger.**
+**162 markers, 34 with no trigger.**

@@ -22,6 +22,8 @@ export interface FileStore {
   signedGet(key: string, opts: { filename: string; inline: boolean; ttlMs: number }): Promise<string>;
   stat(key: string): Promise<StoredObject | undefined>;
   put(key: string, bytes: Buffer, contentType: string): Promise<void>;
+  /** The stored bytes (the hub reads voice notes to transcribe them). */
+  read(key: string): Promise<Buffer>;
 }
 
 export class GcsFileStore implements FileStore {
@@ -67,6 +69,11 @@ export class GcsFileStore implements FileStore {
   async put(key: string, bytes: Buffer, contentType: string) {
     await this.bucket.file(key).save(bytes, { contentType, resumable: false, validation: 'md5' });
   }
+
+  async read(key: string) {
+    const [bytes] = await this.bucket.file(key).download();
+    return bytes;
+  }
 }
 
 /** Test double. "Signed" URLs are fake strings; `upload` stands in for the client's PUT. */
@@ -85,6 +92,11 @@ export class MemoryFileStore implements FileStore {
   }
   async put(key: string, bytes: Buffer, contentType: string) {
     this.objects.set(key, { bytes, contentType });
+  }
+  async read(key: string) {
+    const o = this.objects.get(key);
+    if (!o) throw new Error(`No object ${key}`);
+    return o.bytes;
   }
 }
 
@@ -110,8 +122,8 @@ export class FileRecordStore {
     await this.col.doc(record.id).create(record);
   }
 
-  async markReady(id: string): Promise<void> {
-    await this.col.doc(id).update({ status: 'ready' });
+  async markReady(id: string, transcript?: string): Promise<void> {
+    await this.col.doc(id).update({ status: 'ready', ...(transcript ? { transcript } : {}) });
   }
 
   async record(id: string): Promise<FileRecord | undefined> {

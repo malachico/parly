@@ -54,7 +54,7 @@ import { googleVerifier, type GoogleVerifier } from './registry/google.js';
 import { v1Router } from './rest/v1.js';
 import { restRouter } from './rest/routes.js';
 import { CloudTasksQueue, InlineQueue, pushRequestVerifier, type PushQueue, type PushVerifier } from './chat/queue.js';
-import { Files } from './files/files.js';
+import { Files, vertexTranscriber } from './files/files.js';
 import { vertexThreadDigestFolder } from './chat/catchup.js';
 import { decisionsRouter, vertexRouter } from './chat/router.js';
 import { GcsFileStore, type FileStore } from './files/store.js';
@@ -261,6 +261,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
     const flashLite = { ...config.vertex, model: 'gemini-3.5-flash-lite', location: 'global', accessToken: cloudToken, fetchImpl: cloudFetch };
     // THREAD_DIGEST: fold older thread replies into a rolling digest so wakes carry a recap, not the whole history.
     if (config.threadDigest) hub.chat.fold = vertexThreadDigestFolder(flashLite);
+    files.transcribe = vertexTranscriber(flashLite);
     hub.agentRanker = vertexAgentRanker({ ...config.vertex, model: config.searchModel, accessToken: cloudToken, fetchImpl: cloudFetch });
     hub.vertexPrices = config.vertex.prices;
     if (config.contextGraphEnabled) {
