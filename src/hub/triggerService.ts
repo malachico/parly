@@ -474,8 +474,8 @@ export class TriggerService {
           parts: [{ text: inChannel && agent ? `@${agent.name} ${text}` : text }],
           meta: { webhook: { id: l.id, name: triggerName(source) } },
         });
-        // 1 credit per event delivered (filtered ones cost nothing); retries of it, nothing more.
-        await (id ? this.llm.chargeOnce(payer, 1, id) : this.llm.charge(payer, 1));
+        // 0.1 credit per event delivered (filtered ones cost nothing); retries of it, nothing more.
+        await (id ? this.llm.chargeOnce(payer, 0.1, id) : this.llm.charge(payer, 0.1));
         // ponytail: a retried event counts twice here (the message itself is stored once).
         await this.triggers.delivered(l.id, now);
         await log('delivered', undefined, inChannel ? `channel:${l.channelId}` : `dm:${agent!.id}`);

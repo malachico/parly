@@ -102,8 +102,8 @@ describe('triggers', () => {
       expect(await (await post(email('msg_3', 'Invoice #42 overdue'))).json()).toMatchObject({ outcome: 'delivered' });
       expect(await (await post(email('msg_3', 'Invoice #42 overdue'))).json()).toMatchObject({ outcome: 'delivered' }); // a retry
       await hub.wakeService.idle();
-      // 1 credit for the event that got through; the filtered one and Composio's retry cost nothing.
-      expect((await hub.llm.balance(person.id)).spentMicros).toBe(CREDIT_MICROS);
+      // 0.1 credit for the event that got through; the filtered one and Composio's retry cost nothing.
+      expect((await hub.llm.balance(person.id)).spentMicros).toBe(CREDIT_MICROS / 10);
 
       const dm = await hub.chat.page(person, `agent:${agent.id}`, 10);
       const emails = dm.messages.filter((m) => m.meta?.webhook);
@@ -403,7 +403,7 @@ describe('triggers', () => {
       });
       await hub.wakeService.idle();
 
-      expect((await hub.llm.balance(person.id)).spentMicros).toBe(CREDIT_MICROS);
+      expect((await hub.llm.balance(person.id)).spentMicros).toBe(CREDIT_MICROS / 10);
       const dm = await hub.chat.page(person, `agent:${agent.id}`, 10);
       const delivered = dm.messages.filter((m) => m.meta?.webhook);
       expect(delivered).toHaveLength(1);

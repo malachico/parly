@@ -26,7 +26,7 @@ export interface AgentUsage {
 
 /**
  * Credits: what people spend, 1 credit = 1¢ (CREDIT_MICROS of the ledger, which counts in millionths of a dollar).
- * A model call costs AI_MARKUP times what the model cost us; an app action or a delivered trigger event, 1 credit.
+ * A model call costs AI_MARKUP times what the model cost us; an app action or a delivered trigger event, 0.1 credit.
  */
 import { markedUpMicros } from '../billing/store.js';
 

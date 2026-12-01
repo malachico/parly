@@ -105,7 +105,7 @@ export async function appsOf(composio: Composio | undefined, agent: AgentRecord)
 
 /**
  * find_tools or run_tool: find tools in its apps, or run one of them as its owner (a write only when it may act). With
- * `credits`, a run that works costs `payer` (defaults to `owner`) 1 credit, and none runs once that plan is spent.
+ * `credits`, a run that works costs `payer` (defaults to `owner`) 0.1 credit, and none runs once that plan is spent.
  * Composio always executes as `owner` (connected accounts); `payer` is only for metering.
  */
 export async function useAppTool(
@@ -141,7 +141,7 @@ export async function useAppTool(
     if (credits && !(await credits.hasCredits(payer)))
       return { ok: false, error: "Your owner's Parly credits for this month are used up, so apps are paused until they upgrade, top up or the month renews." };
     const out = await composio.execute(owner, slug, (args.arguments as Record<string, unknown> | undefined) ?? {});
-    if (credits && out.ok) await credits.charge(payer, 1);
+    if (credits && out.ok) await credits.charge(payer, 0.1);
     const files: Attachment[] = [];
     if (out.ok && (await readFiles(out.data, files))) return { ...out, whole: true, ...(files.length ? { files } : {}) };
     const fields = Array.isArray(args.fields) ? args.fields.filter((f): f is string => typeof f === 'string' && !!f) : [];

@@ -41,8 +41,8 @@ describe('your apps, from the apps side', () => {
     // An app that isn't connected isn't listed, even if an agent may use it.
     await hub.setAgentTools(person, idle.id, { toolkits: ['gmail'], act: false });
     expect((await hub.myApps(person)).map((a) => a.toolkit)).toEqual(['linear']);
-    // Each app action that works costs its owner 1 credit; with none left, apps pause.
-    expect((await hub.llm.balance(person.id)).spentMicros).toBe(2 * CREDIT_MICROS);
+    // Each app action that works costs its owner 0.1 credit; with none left, apps pause.
+    expect((await hub.llm.balance(person.id)).spentMicros).toBe(2 * CREDIT_MICROS / 10);
     await hub.llm.charge(person.id, 1_000_000);
     expect(await hub.appTool((await hub.registry.get(tool.id))!, 'run_tool', { tool: 'LINEAR_LIST_ISSUES', arguments: {} })).toMatchObject({ ok: false, error: expect.stringMatching(/credits .* used up/) });
   });
