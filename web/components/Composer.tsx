@@ -30,6 +30,8 @@ export type OptimisticItem = {
   /** Trimmed text sent to the hub, used to match the live copy that can arrive before the POST returns. */
   rawText: string;
   files?: string[];
+  /** Local recording (object URL), shown as a player instead of `display` while a voice note sends. */
+  audio?: string;
   /** Highest rendered seq in the conversation when the send started. */
   baselineSeq: number;
   /** True while the POST request is in flight; cleared as soon as the hub acknowledges it. */
@@ -327,7 +329,7 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
 
     setError(null);
     setFailedPayload(null);
-    setOptimistic((cur) => [...cur.filter((o) => o.clientId !== clientId), { clientId, draftKey, display, replyTo: sentQuote, rawText: trimmed, files, baselineSeq, sending: true }]);
+    setOptimistic((cur) => [...cur.filter((o) => o.clientId !== clientId), { clientId, draftKey, display, audio: cur.find((o) => o.clientId === clientId)?.audio, replyTo: sentQuote, rawText: trimmed, files, baselineSeq, sending: true }]);
     // Clear the input and ready attachments immediately so typing is never blocked on the server round-trip.
     if (!retry || text === body) {
       setText('');
@@ -417,9 +419,10 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
       const file = new File(chunks, `voice-${new Date().toTimeString().slice(0, 8).replaceAll(':', '')}.${ext}`, { type });
       // Show the voice note as sending right away; the upload takes a few seconds.
       // rawText matches no real message, so an unrelated arrival can't prune it before send() replaces it.
+      // ponytail: the object URL is never revoked; one small blob per voice note until reload.
       const clientId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const baselineSeq = renderedMessages.at(-1)?.seq ?? 0;
-      setOptimistic((cur) => [...cur, { clientId, draftKey, display: `📎 ${file.name}`, rawText: '\u0000uploading', files: [], baselineSeq, sending: true }]);
+      setOptimistic((cur) => [...cur, { clientId, draftKey, display: `📎 ${file.name}`, audio: URL.createObjectURL(file), rawText: '\u0000uploading', files: [], baselineSeq, sending: true }]);
       void (async () => {
         try {
           const id = await uploadFile(file);
@@ -768,7 +771,11 @@ function SendingList({ items, me }: { items: OptimisticItem[]; me?: AvatarOf }) 
               {item.sending && <span role="status" aria-label="Sending" className="size-3 animate-spin rounded-full border-2 border-[var(--muted)] border-t-transparent" />}
             </p>
             {item.replyTo && <QuotePreview quote={item.replyTo} quoteKey={item.draftKey} />}
-            <p dir="auto" className="break-words whitespace-pre-wrap [unicode-bidi:plaintext]">{item.display}</p>
+            {item.audio ? (
+              <audio src={item.audio} controls preload="metadata" className="mt-1 h-10 w-72 max-w-full" />
+            ) : (
+              <p dir="auto" className="break-words whitespace-pre-wrap [unicode-bidi:plaintext]">{item.display}</p>
+            )}
           </div>
         </div>
       ))}

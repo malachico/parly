@@ -381,6 +381,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - `no-trigger` prefix-then-substring match over the member list; fine for channels of tens.
 - `no-trigger` a voice note finishing while other files upload joins them as a chip instead of sending on its own.
+- the object URL is never revoked; one small blob per voice note until reload.
 
 ## `web/components/ChannelKnowledge.tsx`
 
@@ -453,4 +454,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**162 markers, 34 with no trigger.**
+**163 markers, 34 with no trigger.**
