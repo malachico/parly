@@ -173,6 +173,22 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     expect(meta.session).not.toBe('old');
   });
 
+  it('Claude Code: a turn too big for the 80k window retries once, fresh and on the full window', async () => {
+    const thrash = { status: 1, stdout: JSON.stringify({ is_error: true, result: 'Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact, 3 times in a row.' }), stderr: '' };
+    const hasWindow: boolean[] = [];
+    const calls: string[][] = [];
+    const meta: { key: string; cwd: string; session?: string } = { key: 'dm:a_b', cwd: '/work' };
+    const exec = (_c: string, a: string[], o: { env: NodeJS.ProcessEnv }) => (calls.push(a), hasWindow.push('CLAUDE_CODE_AUTO_COMPACT_WINDOW' in o.env),
+      'CLAUDE_CODE_AUTO_COMPACT_WINDOW' in o.env ? thrash : { status: 0, stdout: JSON.stringify({ is_error: false }), stderr: '' });
+    expect(await runSession('claude-code', meta, settings, 'Scout', path.join(tmp(), 'w.log'), exec)).toEqual({ ok: true });
+    expect(hasWindow).toEqual([true, false]); // retry omits the key (spawn would stringify undefined)
+    expect(calls[1]).toContain('--session-id');
+    expect(calls[1]![calls[1]!.indexOf('--session-id') + 1]).not.toBe(calls[0]![calls[0]!.indexOf('--session-id') + 1]);
+    // still thrashing on the full window: one retry, then it says so
+    const again = await runSession('claude-code', { key: 'dm:a_b', cwd: '/work' }, settings, 'Scout', path.join(tmp(), 'w.log'), () => thrash);
+    expect(again).toMatchObject({ ok: false });
+  });
+
   it('Claude Code: compacts a session at about 80k tokens rather than letting it grow', async () => {
     let window: string | undefined, noBackground: string | undefined;
     await runSession('claude-code', { key: 'dm:a_b', cwd: '/work' }, settings, 'Scout', path.join(tmp(), 'w.log'), (_c: string, _a: string[], o: { env: NodeJS.ProcessEnv }) => {
