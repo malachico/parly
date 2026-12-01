@@ -357,6 +357,8 @@ export interface CanvasAgent {
   hosted?: boolean;
   webhookChannel?: string;
   scheduler?: boolean;
+  /** Plugin client can host more agents (siblings) on the same machine. */
+  hostsSiblings?: boolean;
   /** The viewer's own cloud agent: it can be given tools. */
   myCloud?: boolean;
 }

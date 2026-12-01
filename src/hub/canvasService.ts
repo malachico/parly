@@ -18,7 +18,7 @@ type CanvasSchedule = { text: string; when: string; nextAt?: string; active: boo
 interface CanvasView {
   workspaceId: string;
   teams: { channelId: string; name: string; canvas: CanvasBox; slack?: boolean; slackUrl?: string; slackPaused?: boolean; roles?: Record<string, string>; members: string[]; needsYou: number }[];
-  agents: { id: string; name: string; kind: string; avatar: string; presence: Presence; status?: AgentStatus; schedules?: CanvasSchedule[]; teams: string[]; runs?: 'cloud' | 'computer'; cloud?: boolean; hosted?: boolean; webhookChannel?: string; scheduler?: boolean; myCloud?: boolean }[];
+  agents: { id: string; name: string; kind: string; avatar: string; presence: Presence; status?: AgentStatus; schedules?: CanvasSchedule[]; teams: string[]; runs?: 'cloud' | 'computer'; cloud?: boolean; hosted?: boolean; webhookChannel?: string; scheduler?: boolean; hostsSiblings?: boolean; myCloud?: boolean }[];
   /** Today's agent-to-agent messages (@mentions) per channel: the lines between creatures. */
   needsYou: number;
   /** What waits on the viewer, as GET /waiting returns it (the web reads it here instead of asking twice). */
@@ -120,6 +120,7 @@ export class CanvasService {
           ...(a.webhookChannel ? { webhookChannel: a.webhookChannel, ...(a.scheduler ? { scheduler: true } : {}) } : {}),
           // The viewer's own agent (not an incoming webhook): the canvas offers its tools and triggers.
           ...(a.kind !== 'human' && !a.webhookChannel && a.ownerId === viewer.id ? { myCloud: true } : {}),
+          ...(a.hostsSiblings ? { hostsSiblings: true } : {}),
         })),
       ),
       needsYou: waiting.length,

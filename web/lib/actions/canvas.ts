@@ -3,8 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { hub, HubError, type AgentDayView, type CanvasBox, type CanvasNote, type Channel } from '../hub';
 import { conversationRevalidateTarget, wsHref } from '../routes';
+import { fallbackTeamDraft, type TeamDraft } from '../teamDraft';
 import { attempt } from './helpers';
-
 // ---- crew canvas (PLAN-CANVAS.md) -------------------------------------------------------
 
 /** Saves a team's frame coordinates `{ x, y, w, h }` on the workspace canvas. */
@@ -188,4 +188,29 @@ export async function deleteCanvasNote(ws: string, note: Pick<CanvasNote, 'id' |
     if (error instanceof HubError) return { ok: false, error: error.message };
     throw error;
   }
+}
+
+/** Asks the hub for a Gemini team draft; on failure/timeout/429 returns the local fallback (PR A). */
+export async function fetchTeamDraft(
+  ws: string,
+  description: string,
+): Promise<{ draft: TeamDraft; notice?: string }> {
+  const text = description.trim().slice(0, 2000);
+  if (!text) return { draft: fallbackTeamDraft('') };
+  try {
+    // ponytail: hub may take ~12s; when PR A is missing this throws and we fall back.
+    const draft = await hub<TeamDraft>('/teams/draft', {
+      method: 'POST',
+      body: { workspaceId: ws, description: text },
+    });
+    if (draft?.name && Array.isArray(draft.roles) && draft.roles.some((r) => r.isLead)) {
+      return { draft };
+    }
+  } catch (err) {
+    // 20 drafts/hour/person on the hub: show the basic template plus a clear line.
+    if (err instanceof HubError && err.status === 429) {
+      return { draft: fallbackTeamDraft(text), notice: 'Too many drafts right now. Try again later.' };
+    }
+  }
+  return { draft: fallbackTeamDraft(text) };
 }

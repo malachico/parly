@@ -930,7 +930,6 @@ export function CrewCanvas({
         showNewTeam={showNewTeam}
         newTeamBox={newTeamBox}
         slackChannels={slackChannels}
-        joinableChannels={joinableChannels}
         joinFrames={joinFrames}
         toWorld={toWorld}
         onStartDragFrame={(state) => {

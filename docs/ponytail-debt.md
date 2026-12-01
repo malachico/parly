@@ -411,9 +411,18 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - 2s of re-placing after open; longer only if slow images still land late
 
+## `web/components/TeamWizard.tsx`
+
+- resume is {channelId?, doneSteps, created}; skill keys are filtered-list indexes.
+- local helper; routes.ts has no connectHref
+
 ## `web/components/ToolsSection.tsx`
 
 - /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
+
+## `web/lib/actions/canvas.ts`
+
+- hub may take ~12s; when PR A is missing this throws and we fall back.
 
 ## `web/lib/actions/teams.ts`
 
@@ -462,4 +471,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**164 markers, 34 with no trigger.**
+**168 markers, 34 with no trigger.**
