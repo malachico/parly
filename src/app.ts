@@ -30,7 +30,7 @@ import { GitHubApp, githubAppEnabled } from './hub/github.js';
 import { GitHubInstalls } from './hub/githubInstalls.js';
 import { GitHubInstallOAuth } from './hub/githubInstallOAuth.js';
 import { verifyGitHubSignature } from './hub/triggers.js';
-import { textOf } from './lib/wire.js';
+import { textWithFiles } from './lib/wire.js';
 import { embed, generate } from './lib/vertex.js';
 import { retryingMemo } from './lib/retryingMemo.js';
 import { parseKey } from './chat/chat.js';
@@ -309,13 +309,13 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         // A thread starts with its post, which lives in the channel.
         const key = parseKey(conversationId);
         const post = key.kind === 'thread' && (messages[0]?.seq ?? 1) <= 1 ? await hub.chat.store.message(key.post) : undefined;
-        return [...(post ? [post] : []), ...messages].map((m) => ({ mine: m.fromId === agentId, from: m.from, text: textOf({ parts: m.parts }).slice(0, 4000) }));
+        return [...(post ? [post] : []), ...messages].map((m) => ({ mine: m.fromId === agentId, from: m.from, text: textWithFiles({ parts: m.parts }).slice(0, 4000) }));
       },
       read: async (agentId, channel, limit) => {
         const agent = await me(agentId);
         const ch = await registry.resolveMemberChannel(agent, channel.replace(/^#/, ''));
         const page = await hub.chat.page(agent, `channel:${ch.id}`, limit);
-        return page.messages.map((m) => ({ id: m.id, from: m.from, at: m.at, text: textOf({ parts: m.parts }).slice(0, 6000) }));
+        return page.messages.map((m) => ({ id: m.id, from: m.from, at: m.at, text: textWithFiles({ parts: m.parts }).slice(0, 6000) }));
       },
       mcpTools,
       callMcp: async (agentId, name, args, turn) => callMcpTool(hub, await me(agentId), name, args, turn),

@@ -74,6 +74,18 @@ export function textOf(message: Pick<WireMessage, 'parts'> | undefined): string 
     .join('\n');
 }
 
+/** textOf plus a line per attached voice note, so text-only readers (cloud agents) still hear them. */
+export function textWithFiles(message: Pick<WireMessage, 'parts'> | undefined): string {
+  if (!message) return '';
+  const notes = message.parts.flatMap((p) => {
+    const name = p.filename ?? 'file';
+    if (typeof p.metadata?.fileId === 'string' && typeof p.metadata.transcript === 'string') return [`[voice note "${name}": ${p.metadata.transcript}]`];
+    if (p.mediaType?.startsWith('audio/')) return [`[audio file "${name}", no transcript]`];
+    return [];
+  });
+  return [textOf(message), ...notes].filter(Boolean).join('\n');
+}
+
 export function nowIso(): string {
   return new Date().toISOString();
 }

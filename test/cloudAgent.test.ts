@@ -7,6 +7,7 @@ import { threadKey } from '../src/chat/chat.js';
 import type { LlmMeter } from '../src/llm/llm.js';
 import type { WireMessage } from '../src/lib/wire.js';
 import type { AgentRecord } from '../src/registry/types.js';
+import { MemoryFileStore } from '../src/files/store.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
 const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
@@ -1192,5 +1193,34 @@ describe('cloud agents', () => {
     expect(agent.name).toBe('Maya');
     expect(agent.description).toContain("A cloud agent of MayaOwner's");
     expect((await hub.registry.get(agent.id))!.channels).toContain(team.id);
+  });
+});
+
+describe('cloud agents hear voice notes', () => {
+  it('reads a voice note by its transcript, now and in history', async () => {
+    const bodies: { contents: { parts: { text?: string }[] }[] }[] = [];
+    const cloudFetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Got it.' }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }));
+    }) as typeof fetch;
+    const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test', fileStore: new MemoryFileStore() });
+    const person = await testPerson(hub.registry, 'Vee');
+    const agent = await hub.createCloudAgent(person, { name: 'Planner' });
+    const b64 = (s: string) => Buffer.from(s).toString('base64');
+    hub.files.transcribe = async () => 'book the flight to Lisbon';
+    const voice = await hub.files.uploadInline(person, { name: 'voice.ogg', mediaType: 'audio/ogg', contentBase64: b64('ogg') });
+    hub.files.transcribe = undefined;
+    const silent = await hub.files.uploadInline(person, { name: 'memo.mp3', mediaType: 'audio/mpeg', contentBase64: b64('mp3') });
+    const said = (c: { parts: { text?: string }[] }) => c.parts.map((p) => p.text ?? '').join('\n');
+
+    await hub.send(person, { to: agent.id }, await hub.parts(person, undefined, undefined, [voice.id]));
+    await hub.wakeService.idle();
+    expect(said(bodies.at(-1)!.contents.at(-1)!)).toContain('[voice note "voice.ogg": book the flight to Lisbon]');
+
+    await hub.send(person, { to: agent.id }, await hub.parts(person, undefined, undefined, [silent.id]));
+    await hub.wakeService.idle();
+    const contents = bodies.at(-1)!.contents;
+    expect(said(contents.at(-1)!)).toContain('[audio file "memo.mp3", no transcript]');
+    expect(contents.slice(0, -1).map(said).join('\n')).toContain('book the flight to Lisbon');
   });
 });

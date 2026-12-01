@@ -1,3 +1,4 @@
+import { INLINE_UPLOAD_MAX } from '../files/files.js';
 import { sameSecret } from '../lib/sealing.js';
 import type { MessageDoc } from '../chat/chat.js';
 import type { HubService } from '../hub/hubService.js';
@@ -54,6 +55,12 @@ interface TelegramUser {
   username?: string;
 }
 
+interface TelegramFile {
+  file_id: string;
+  file_size?: number;
+  mime_type?: string;
+}
+
 interface TelegramMessage {
   message_id: number;
   message_thread_id?: number;
@@ -61,6 +68,8 @@ interface TelegramMessage {
   chat: { id: number | string; type?: string; title?: string };
   text?: string;
   caption?: string;
+  voice?: TelegramFile;
+  audio?: TelegramFile & { file_name?: string };
   reply_to_message?: { message_id: number; message_thread_id?: number; forum_topic_created?: { name?: string } };
   forum_topic_created?: { name?: string };
   forum_topic_edited?: { name?: string };
@@ -717,7 +726,7 @@ export class TelegramBridge {
     }
 
     const text = (msg.text ?? msg.caption ?? '').trim();
-    if (!text) return;
+    if (!text && !msg.voice && !msg.audio) return;
 
     const cmdMatch = /^\/(?:start|link)(?:@[A-Za-z0-9_]+)?(?:\s+(\S+))?$/i.exec(text);
     if (cmdMatch && msg.from) {
@@ -851,7 +860,13 @@ export class TelegramBridge {
       console.warn(`Telegram ${chatId}: skipped, ${author.id} left channel ${channel.id}`);
       return;
     }
-    const parts = await this.hub.parts(author, text, undefined, undefined);
+    const { fileIds, skippedReason } = await this.ingestAudio(author, msg);
+    if (skippedReason && text) console.warn(`Telegram ${chatId}: posting caption only, ${skippedReason}`);
+    if (!text && !fileIds.length) {
+      if (skippedReason) await this.reply(chatId, topicId, skippedReason);
+      return;
+    }
+    const parts = await this.hub.parts(author, text || undefined, undefined, fileIds.length ? fileIds : undefined);
     const posted = await this.hub.send(
       author,
       { channel: link.parlyChannelId, ...(thread ? { thread } : {}) },
@@ -991,6 +1006,35 @@ export class TelegramBridge {
       ...(topicId !== undefined ? { message_thread_id: topicId } : {}),
       text,
     }).catch(() => undefined);
+  }
+
+  /** A voice note or audio file, stored as a Parly file (which transcribes it). Mirrors Slack's ingestSlackFiles. */
+  private async ingestAudio(uploader: AgentRecord, msg: TelegramMessage): Promise<{ fileIds: string[]; skippedReason?: string }> {
+    const file = msg.voice ?? msg.audio;
+    if (!file) return { fileIds: [] };
+    const name = msg.audio?.file_name?.trim() || 'voice.ogg';
+    const tooBig = `"${name}" is over the 5MB Telegram attachment limit.`;
+    if (typeof file.file_size === 'number' && file.file_size > INLINE_UPLOAD_MAX) return { fileIds: [], skippedReason: tooBig };
+    try {
+      const { file_path } = await this.api<{ file_path?: string }>('getFile', { file_id: file.file_id });
+      if (!file_path) return { fileIds: [], skippedReason: `Could not download "${name}" from Telegram.` };
+      // The bot token in the path is the only auth Telegram's file API takes: never log this URL.
+      const res = await this.fetchImpl(`https://api.telegram.org/file/bot${this.opts.botToken}/${file_path}`, { signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) return { fileIds: [], skippedReason: `Could not download "${name}" from Telegram.` };
+      const bytes = Buffer.from(await res.arrayBuffer());
+      if (!bytes.byteLength) return { fileIds: [] };
+      if (bytes.byteLength > INLINE_UPLOAD_MAX) return { fileIds: [], skippedReason: tooBig };
+      const uploaded = await this.hub.files.uploadInline(uploader, {
+        name,
+        mediaType: file.mime_type?.trim().toLowerCase() || 'audio/ogg',
+        contentBase64: bytes.toString('base64'),
+      });
+      return { fileIds: [uploaded.id] };
+    } catch (err) {
+      // HubError text is written for agents (e.g. "use create_upload"); log it, tell the group something plain.
+      console.warn(`Telegram ${msg.chat.id}: audio skipped, ${err instanceof HubError ? err.message : 'download failed'}`);
+      return { fileIds: [], skippedReason: `Could not attach "${name}".` };
+    }
   }
 
   private async api<T>(method: string, body: Record<string, unknown>, tokenOverride?: string): Promise<T> {

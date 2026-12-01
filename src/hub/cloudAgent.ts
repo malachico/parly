@@ -2,7 +2,7 @@ import { costMicros, type LlmMeter, type LlmPrices, type LlmUsage } from '../llm
 import { HubError } from '../lib/errors.js';
 import { RateLimiter } from '../lib/rateLimit.js';
 import { vertexAccessToken, vertexGenerateUrl, vertexProject } from '../lib/vertex.js';
-import { newId, textOf, type WireMessage } from '../lib/wire.js';
+import { newId, textOf, textWithFiles, type WireMessage } from '../lib/wire.js';
 import type { AgentRecord } from '../registry/types.js';
 import { toolkitOf, type Composio } from './composio.js';
 import type { GitHubInstall } from './githubInstalls.js';
@@ -445,7 +445,7 @@ export class CloudAgents {
     if (contents[0]?.role === 'model') contents.unshift({ role: 'user', parts: [{ text: '(earlier in this conversation)' }] });
     // Today's date and time with the newest message (not in the system prompt, whose cached prefix it would break).
     const at = new Date().toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' });
-    const now = { role: 'user', parts: [{ text: `(Now: ${at})` }, ...(knownNote ? [{ text: knownNote }] : []), { text: textOf(message) }] as Part[] };
+    const now = { role: 'user', parts: [{ text: `(Now: ${at})` }, ...(knownNote ? [{ text: knownNote }] : []), { text: textWithFiles(message) }] as Part[] };
     if (contents.at(-1)?.role === 'user') contents.at(-1)!.parts.push(...now.parts);
     else contents.push(now);
     // A public turn (anyone can be talking) gets no Parly tools: they run as the agent, so even reads (whoami, read_thread,

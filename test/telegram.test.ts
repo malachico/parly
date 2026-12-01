@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { MemoryFileStore } from '../src/files/store.js';
 import { parseSealingKey } from '../src/lib/sealing.js';
 import { MAX_AUTO_TOPIC_CHANNELS } from '../src/telegram/bridge.js';
 import { TelegramStore, telegramKey, telegramLinkKey } from '../src/telegram/store.js';
@@ -1624,5 +1625,55 @@ describe('Telegram bridge core relay', () => {
     expect(overflow).toBeUndefined();
     const after = await hub.registry.channelsOf((await hub.registry.get(owner.id))!, workspace.id);
     expect(after.some((c) => c.name === 'Spam overflow')).toBe(false);
+  });
+});
+
+describe('Telegram voice messages', () => {
+  it('stores a voice note as a transcribed file and posts it to the linked channel', async () => {
+    const urls: string[] = [];
+    const telegramFetch = (async (url: string) => {
+      urls.push(String(url));
+      if (String(url).endsWith('/getFile')) return new Response(JSON.stringify({ ok: true, result: { file_path: 'voice/file_1.oga' } }));
+      if (String(url).includes('/file/bot')) return new Response(Buffer.from('ogg-bytes'));
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 0 } } }));
+    }) as unknown as typeof fetch;
+    const { app, hub } = createApp({
+      db: testDb(),
+      config: testConfig({ credentialsKey: key, telegram: { botToken: BOT_TOKEN, webhookSecret: WEBHOOK_SECRET } }),
+      telegramFetch,
+      fileStore: new MemoryFileStore(),
+    });
+    hub.files.transcribe = async () => 'call me after lunch';
+    const server = app.listen(0);
+    try {
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const { owner, channel } = await crew(hub.registry, `tg-voice-${Date.now()}`, []);
+      const chatId = `-10077001${Date.now()}`;
+      await hub.telegram!.store.linkChannel(channel.id, { chatId });
+      await hub.telegram!.store.linkIdentity('770001', owner.id, { name: 'Owner' });
+
+      await fetch(`${baseUrl}/telegram/webhook`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': WEBHOOK_SECRET },
+        body: JSON.stringify({
+          update_id: 77001,
+          message: {
+            message_id: 5,
+            from: { id: 770001, first_name: 'Owner' },
+            chat: { id: chatId, type: 'supergroup' },
+            voice: { file_id: 'VOICE-1', mime_type: 'audio/ogg', file_size: 9, duration: 2 },
+          },
+        }),
+      });
+      await hub.telegram!.idle();
+
+      expect(urls).toContain(`https://api.telegram.org/file/bot${BOT_TOKEN}/voice/file_1.oga`);
+      const msgs = (await hub.chat.page(owner, `channel:${channel.id}`, 10)).messages;
+      expect(msgs).toHaveLength(1);
+      const file = msgs[0]!.parts.find((p) => p.metadata?.fileId);
+      expect(file).toMatchObject({ mediaType: 'audio/ogg', metadata: { transcript: 'call me after lunch' } });
+    } finally {
+      server.close();
+    }
   });
 });
