@@ -615,6 +615,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
     const agent = await hub.createCloudAgent(owner, { name: 'Reviewer', description: 'PR reviewer' });
 
     // Newly-hired cloud agents default with 'github' enabled (read-only); before this owner connects, status is NOT_INSTALLED.
+    // This hub has no GitHub OAuth client, so Connect isn't offered (connectable: false).
     const defaultApps = await hub.myApps(owner);
     expect(defaultApps).toEqual([
       {
@@ -622,6 +623,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
         name: 'GitHub',
         logo: '/github-mark.svg',
         native: true,
+        connectable: false,
         account: { id: 'github-app', status: 'NOT_INSTALLED' },
         agents: [expect.objectContaining({ id: agent.id, name: 'Reviewer', enabled: true, act: false })],
       },

@@ -58,7 +58,7 @@ export default async function Apps({ params, searchParams }: Props) {
                     </span>
                   </span>
                 </Link>
-                {!connected ? (
+                {!connected && app.connectable !== false ? (
                   // ponytail: installUrl is only set when ACTIVE (Manage on GitHub); Connect mints OAuth state
                   <form action={reconnectApp.bind(null, ws, app.toolkit)} className="shrink-0">
                     <PendingButton className="btn min-h-8 px-2.5 text-xs">Connect</PendingButton>

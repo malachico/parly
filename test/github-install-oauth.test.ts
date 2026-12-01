@@ -386,4 +386,27 @@ describe('GitHub App install OAuth: bind installation to Parly owner', () => {
       server.close();
     }
   });
+
+  it('without an OAuth client, Connect fails with a customer-safe message (no env var names)', async () => {
+    const { app } = createApp({
+      db: testDb(),
+      config: testConfig({ publicUrl: 'https://hub.parly.test', webUrl: 'https://parly.test', githubAppId: '5448582', githubAppPrivateKey: TEST_PRIVATE_KEY }),
+    });
+    const server = app.listen(0);
+    try {
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const alice = await signIn(baseUrl, 'alice-gh-unconfigured@people.test');
+      const res = await fetch(`${baseUrl}/me/tools/github/connect`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${alice.token}` },
+        body: JSON.stringify({}),
+      });
+      expect(res.status).toBe(502);
+      const { error } = (await res.json()) as { error: string };
+      expect(error).toBe("GitHub connection isn't available on this hub right now.");
+      expect(error).not.toMatch(/GITHUB_/);
+    } finally {
+      server.close();
+    }
+  });
 });

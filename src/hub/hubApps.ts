@@ -19,7 +19,8 @@ import { appName } from './triggers.js';
 /**
  * Your apps, from the apps' side (GET /me/apps): each connected app with each of your agents (not webhooks), whether
  * it may use it, and how it has (count, failures, last time and tool). Includes a synthetic native "GitHub (Parly App)"
- * entry with install status when Parly's GitHub App is configured.
+ * entry with install status when Parly's GitHub App is configured; its `connectable` is false when this hub can't start
+ * a GitHub install (OAuth client unset), so the web app doesn't offer Connect.
  */
 export async function myApps(
   hub: HubService,
@@ -30,6 +31,7 @@ export async function myApps(
     name: string;
     logo?: string;
     native?: boolean;
+    connectable?: boolean;
     installUrl?: string;
     account: { id: string; status: string };
     agents: { id: string; name: string; avatar?: string; enabled: boolean; act: boolean; use?: Omit<ToolUse, 'ownerId' | 'agentId' | 'toolkit'> }[];
@@ -82,6 +84,7 @@ export async function myApps(
           name: GITHUB_NATIVE_NAME,
           logo: GITHUB_NATIVE_LOGO,
           native: true,
+          connectable: Boolean(hub.githubInstallOAuth?.configured),
           ...(ghInstall ? { installUrl: githubInstallUrl(hub.githubAppSlug) } : {}),
           account: {
             id: ghInstall ? `github-app:${ghInstall.installationId}` : 'github-app',

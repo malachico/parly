@@ -61,7 +61,7 @@ export default async function AppPage({ params, searchParams }: Props) {
             <a href={app.installUrl} className="btn-ghost min-h-8 px-2.5 text-xs">
               Manage on GitHub ↗
             </a>
-          ) : app.account.status !== 'ACTIVE' ? (
+          ) : app.account.status !== 'ACTIVE' && app.connectable !== false ? (
             // ponytail: installUrl only when ACTIVE; bare GitHub URL skips CSRF-bound Connect
             <form action={reconnectApp.bind(null, ws, app.toolkit)}>
               <PendingButton className="btn min-h-8 px-2.5 text-xs">Connect</PendingButton>

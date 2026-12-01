@@ -558,7 +558,7 @@ describe('triggers', () => {
         body: JSON.stringify({ callbackUrl: 'https://parly.dev/back' }),
       });
       expect(connectRes.status).toBe(502);
-      expect(await connectRes.json()).toMatchObject({ error: expect.stringMatching(/isn't connected to GitHub|GITHUB_CLIENT_ID|not configured/i) });
+      expect(await connectRes.json()).toMatchObject({ error: expect.stringMatching(/isn't available on this hub/i) });
     } finally {
       server.close();
     }

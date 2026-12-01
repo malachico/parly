@@ -61,12 +61,12 @@ export function ToolsSection({ ws, agent, tools, query, hired, error, only }: { 
                   {isNative ? (
                     live ? (
                       <span className="shrink-0 text-xs font-medium text-[var(--ok-fg)]">Connected</span>
-                    ) : (
+                    ) : t.connectable !== false ? (
                       // ponytail: /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
                       <PendingButton formAction={connectTool.bind(null, ws, agent.id, t.slug)} className="btn min-h-8 shrink-0 px-2.5 text-xs">
                         Connect
                       </PendingButton>
-                    )
+                    ) : null
                   ) : (
                     t.account && (
                       <PendingButton formAction={disconnectTool.bind(null, ws, agent.id, t.account.id)} className="btn-ghost min-h-8 px-2.5 text-xs" title={`Disconnect your ${t.name} from all your agents`}>

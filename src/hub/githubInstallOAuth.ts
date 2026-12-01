@@ -8,6 +8,9 @@ import { HubStore } from './hubStore.js';
 
 const STATE_TTL_MS = 10 * 60_000;
 const STATE_RE = /^[A-Za-z0-9_-]{10,64}$/;
+/** What a person sees when Connect can't work here; the reason (which settings are missing) goes to the server log only. */
+export const GITHUB_CONNECT_UNAVAILABLE = "GitHub connection isn't available on this hub right now.";
+const NOT_CONFIGURED_LOG = 'github oauth: GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET unset; GitHub Connect is unavailable';
 
 interface GitHubInstallOAuthOptions {
   clientId?: string;
@@ -64,7 +67,8 @@ export class GitHubInstallOAuth {
   async startInstall(caller: AgentRecord, now = Date.now()): Promise<{ url: string; state: string }> {
     if (caller.kind !== 'human') throw new HubError('forbidden', 'Only a person can connect GitHub');
     if (!this.configured) {
-      throw new HubError('unavailable', 'GitHub App OAuth is not configured on this hub (GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET)');
+      console.error(NOT_CONFIGURED_LOG);
+      throw new HubError('unavailable', GITHUB_CONNECT_UNAVAILABLE);
     }
 
     const state = randomBytes(18).toString('base64url');
@@ -113,7 +117,10 @@ export class GitHubInstallOAuth {
     if (!query.code || !Number.isInteger(installationId) || installationId <= 0) {
       return fail('GitHub did not return an installation. Start again from Apps.');
     }
-    if (!this.configured) return fail('GitHub App OAuth is not configured on this hub.');
+    if (!this.configured) {
+      console.error(NOT_CONFIGURED_LOG);
+      return fail(GITHUB_CONNECT_UNAVAILABLE);
+    }
 
     const tokenRes = await this.fetchImpl('https://github.com/login/oauth/access_token', {
       method: 'POST',

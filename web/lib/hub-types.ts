@@ -538,6 +538,8 @@ export interface MyAppView {
   name: string;
   logo?: string;
   native?: boolean;
+  /** False when this hub can't start connecting it (e.g. GitHub OAuth unset): don't offer Connect. */
+  connectable?: boolean;
   installUrl?: string;
   account: { id: string; status: string };
   agents: { id: string; name: string; avatar?: string; enabled: boolean; act: boolean; use?: { uses: number; failures?: number; lastAt: string; lastTool: string } }[];
