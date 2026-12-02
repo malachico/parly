@@ -9,7 +9,7 @@ import { HubStore } from './hubStore.js';
 const STATE_TTL_MS = 10 * 60_000;
 const STATE_RE = /^[A-Za-z0-9_-]{10,64}$/;
 /** What a person sees when Connect can't work here; the reason (which settings are missing) goes to the server log only. */
-export const GITHUB_CONNECT_UNAVAILABLE = "GitHub connection isn't available on this hub right now.";
+const GITHUB_CONNECT_UNAVAILABLE = "GitHub connection isn't available on this hub right now.";
 const NOT_CONFIGURED_LOG = 'github oauth: GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET unset; GitHub Connect is unavailable';
 
 interface GitHubInstallOAuthOptions {

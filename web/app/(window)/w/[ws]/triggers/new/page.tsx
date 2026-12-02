@@ -70,16 +70,7 @@ export default async function NewTrigger({ params, searchParams }: Props) {
                 <p className="text-sm text-[var(--muted)]">Find the agent above first.</p>
               ) : (
                 <ScheduleForm action={addScheduleTrigger.bind(null, ws)} textLabel="4. What should it do each time?" placeholder="e.g. sum up what happened today" submit="Turn on">
-                  <fieldset className="space-y-1 text-sm">
-                    <legend className="sr-only">Agent</legend>
-                    {agentMatches.map((a, i) => (
-                      <label key={a.id} className="flex items-center gap-2">
-                        <input type="radio" name="agentId" value={a.id} defaultChecked={i === 0} />
-                        <Avatar who={a} className="size-6" />
-                        {a.name}
-                      </label>
-                    ))}
-                  </fieldset>
+                  <AgentChoices agents={agentMatches} />
                   <WherePicker label="3. Where?" dmLabel="The agent's DM with you" channels={channels} />
                 </ScheduleForm>
               )}
@@ -146,16 +137,7 @@ export default async function NewTrigger({ params, searchParams }: Props) {
               </div>
               <form action={addTrigger.bind(null, ws, picked.slug)} className="space-y-4">
                 {agentMatches.length > 0 && (
-                  <fieldset className="space-y-1 text-sm">
-                    <legend className="sr-only">Agent</legend>
-                    {agentMatches.map((a, i) => (
-                      <label key={a.id} className="flex items-center gap-2">
-                        <input type="radio" name="agentId" value={a.id} defaultChecked={i === 0} />
-                        <Avatar who={a} className="size-6" />
-                        {a.name}
-                      </label>
-                    ))}
-                  </fieldset>
+                  <AgentChoices agents={agentMatches} />
                 )}
                 <TriggerFields type={picked} />
                 <WherePicker label="3. Where?" dmLabel="The agent's DM with you" channels={channels} />
@@ -179,5 +161,21 @@ export default async function NewTrigger({ params, searchParams }: Props) {
           )}
         </div>
     </PanelPage>
+  );
+}
+
+/** The matching agents as radio buttons, the first one picked. */
+function AgentChoices({ agents }: { agents: Agent[] }) {
+  return (
+    <fieldset className="space-y-1 text-sm">
+      <legend className="sr-only">Agent</legend>
+      {agents.map((a, i) => (
+        <label key={a.id} className="flex items-center gap-2">
+          <input type="radio" name="agentId" value={a.id} defaultChecked={i === 0} />
+          <Avatar who={a} className="size-6" />
+          {a.name}
+        </label>
+      ))}
+    </fieldset>
   );
 }
