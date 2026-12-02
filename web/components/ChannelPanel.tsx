@@ -436,6 +436,11 @@ function SlackChannelSection({
   const id = channel.id;
   if (!(room ? slack?.canManage : channel.owner) || !(slack?.configured || slack?.install || channel.slack?.length)) return null;
   const options = slack?.channels ?? [];
+  const channelOptions = options.map((c) => (
+    <option key={c.id} value={c.id}>
+      {c.isPrivate ? `🔒 ${c.name}` : `# ${c.name}`}
+    </option>
+  ));
   return (
     <section className={card}>
       <h3 className="font-semibold">Slack</h3>
@@ -470,11 +475,7 @@ function SlackChannelSection({
                   <option value="" disabled>
                     Pick a Slack channel
                   </option>
-                  {options.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.isPrivate ? `🔒 ${c.name}` : `# ${c.name}`}
-                    </option>
-                  ))}
+                  {channelOptions}
                 </select>
               </label>
               <label className="flex flex-col gap-1 text-sm">
@@ -483,11 +484,7 @@ function SlackChannelSection({
                   <option value="" disabled>
                     Pick a private Slack channel
                   </option>
-                  {options.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.isPrivate ? `🔒 ${c.name}` : `# ${c.name}`}
-                    </option>
-                  ))}
+                  {channelOptions}
                 </select>
               </label>
               <PendingButton className="btn self-start">{slack.roomLinks?.sharedChannelId ? 'Update Slack link' : 'Link to Slack'}</PendingButton>
@@ -517,11 +514,7 @@ function SlackChannelSection({
                 <option value="" disabled>
                   Pick a Slack channel
                 </option>
-                {options.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.isPrivate ? `🔒 ${c.name}` : `# ${c.name}`}
-                  </option>
-                ))}
+                {channelOptions}
               </select>
               <PendingButton className="btn shrink-0">{channel.slack?.length ? 'Save' : 'Link'}</PendingButton>
             </form>
