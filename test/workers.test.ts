@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error .mjs module without d.ts
-import { cantResume, cleanupWorktrees, conversationOf, createRouter, cursorAgent, cursorProblem, markRead, newerThan, otherSessions, runSession, spawnAsync, workerSettings, workersFor, worktreeDir } from '../plugins/parly/bin/workers.mjs';
+import { cantResume, cleanupWorktrees, conversationOf, createRouter, cursorAgent, cursorProblem, markRead, newerThan, runSession, spawnAsync, workerSettings, workersFor, worktreeDir } from '../plugins/parly/bin/workers.mjs';
 
 const settings = { max: 2, permissionMode: 'bypassPermissions' };
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'workers-'));
@@ -96,18 +96,7 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     await router.drained();
   });
 
-  it("tells each session what the agent's other sessions are on", async () => {
-    process.env.A2A_HUB_CONFIG_DIR = tmp();
-    const at = new Date().toISOString();
-    enqueue('claude-code', [{ id: 'm1', conversation: 'dm:a_b', from: 'Ann', text: 'fix the login bug', at }, { id: 'm2', conversation: 'channel:c1', from: 'Bob', text: 'ship the pricing page', at }], '/work');
-    expect(otherSessions('claude-code', 'dm:a_b').map((o: { key: string; text: string }) => [o.key, o.text])).toEqual([['channel:c1', 'ship the pricing page']]);
-    const calls: string[][] = [];
-    await runSession('claude-code', { key: 'dm:a_b', cwd: '/work' }, settings, 'Scout', path.join(tmp(), 'w.log'), (_c: string, a: string[]) => (calls.push(a), { status: 0, stdout: '{"is_error":false}', stderr: '' }));
-    expect(calls[0]!.at(-1)).toContain('channel:c1: Bob: "ship the pricing page"');
-    expect(calls[0]!.at(-1)).not.toContain('fix the login bug');
-  });
-
-  it('sends the full prompt on the first turn only, and the other sessions again only when they changed', async () => {
+  it("sends the full prompt on the first turn only, and never another conversation's messages", async () => {
     process.env.A2A_HUB_CONFIG_DIR = tmp();
     const at = new Date().toISOString();
     enqueue('claude-code', [{ id: 'm1', conversation: 'dm:a_b', from: 'Ann', text: 'hi', at }, { id: 'm2', conversation: 'channel:c1', from: 'Bob', text: 'ship it', at }], '/work');
@@ -116,33 +105,13 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     const turn = () => runSession('claude-code', meta, settings, 'Scout', path.join(tmp(), 'w.log'), (_c: string, a: string[]) => (prompts.push(a.at(-1)!), { status: 0, stdout: '{"is_error":false}', stderr: '' }));
     await turn();
     expect(prompts[0]).toContain('You are Scout');
-    expect(prompts[0]).toContain('channel:c1: Bob: "ship it"');
+    expect(prompts[0]).not.toContain('channel:c1');
+    expect(prompts[0]).not.toContain('ship it');
     expect(prompts[0]).toContain('work it through to completion');
     expect(prompts[0]).toContain('check the result works');
     expect(prompts[0]).not.toContain('Stop once you have answered');
     await turn();
     expect(prompts[1]).toBe('New messages in dm:a_b: call check_inbox with conversation "dm:a_b" and answer the new message first, before going back to any other work.');
-    enqueue('claude-code', [{ id: 'm3', conversation: 'channel:c1', from: 'Bob', text: 'shipped', at: new Date(Date.now() + 1000).toISOString() }], '/work');
-    await turn();
-    expect(prompts[2]).not.toContain('You are Scout');
-    expect(prompts[2]).toContain('channel:c1: Bob: "shipped"');
-  });
-
-  it("keeps a DM's text out of sessions in shared conversations, and other channels' too", () => {
-    process.env.A2A_HUB_CONFIG_DIR = tmp();
-    const at = new Date().toISOString();
-    enqueue('claude-code', [
-      { id: 'm1', conversation: 'dm:a_b', from: 'Ann', text: 'my salary is private', at },
-      { id: 'm2', conversation: 'agent:b', from: 'Ann', text: 'also private', at },
-      { id: 'm3', conversation: 'channel:c1', from: 'Bob', text: 'ship it', at },
-      { id: 'm4', conversation: 'thread:c1:p1', from: 'Bob', text: 'which branch?', at },
-      { id: 'm5', conversation: 'thread:c2:p2', from: 'Cy', text: 'another team', at },
-    ], '/work');
-    const keys = (key: string) => otherSessions('claude-code', key).map((o: { key: string }) => o.key).sort();
-    expect(keys('channel:c1')).toEqual(['thread:c1:p1']);
-    expect(keys('thread:c1:p1')).toEqual(['channel:c1']);
-    expect(keys('thread:c2:p2')).toEqual([]);
-    expect(keys('dm:a_b')).toEqual(['agent:b', 'channel:c1', 'thread:c1:p1', 'thread:c2:p2']);
   });
 
   it('Claude Code: a new session the first time, the same one resumed after; a failed run says so', async () => {
@@ -162,7 +131,7 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
 
   it('Claude Code: a session too big to compact starts over and answers from a fresh one', async () => {
     const calls: string[][] = [];
-    const meta: { key: string; cwd: string; session?: string; siblings?: string } = { key: 'dm:a_b', cwd: '/work', session: 'old', siblings: 'x' };
+    const meta: { key: string; cwd: string; session?: string } = { key: 'dm:a_b', cwd: '/work', session: 'old' };
     const exec = (_c: string, a: string[]) => (calls.push(a), a.includes('--resume')
       ? { status: 1, stdout: JSON.stringify({ is_error: true, result: 'Error: autocompact_thrashing' }), stderr: '' }
       : { status: 0, stdout: JSON.stringify({ is_error: false }), stderr: '' });
