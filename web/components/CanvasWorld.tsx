@@ -73,6 +73,7 @@ export const CanvasWorld = memo(function CanvasWorld({
   showNewTeam,
   newTeamBox,
   slackChannels,
+  joinableChannels,
   joinFrames,
   toWorld,
   onStartDragFrame,
@@ -105,6 +106,7 @@ export const CanvasWorld = memo(function CanvasWorld({
   showNewTeam: boolean;
   newTeamBox: CanvasBox;
   slackChannels: SlackChannelOption[];
+  joinableChannels: { id: string; name: string }[];
   joinFrames: { id: string; name: string; canvas: CanvasBox }[];
   toWorld: (clientX: number, clientY: number) => { x: number; y: number };
   onStartDragFrame: (state: DragFrameState) => void;
@@ -538,8 +540,8 @@ export const CanvasWorld = memo(function CanvasWorld({
           ws={ws}
           box={newTeamBox}
           scale={s}
-          agents={[...agentsById.values()]}
           slackChannels={slackChannels}
+          joinableChannels={joinableChannels}
           onResizeBox={onResizeNewTeamBox}
           onCreated={onCreatedNewTeam}
           onCancel={onCancelNewTeam}

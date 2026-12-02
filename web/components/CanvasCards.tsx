@@ -2,9 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type ReactNode } from 'react';
-import { joinChannel } from '@/lib/actions';
-import { TeamWizard } from '@/components/TeamWizard';
+import { useState, useTransition, type ReactNode } from 'react';
+import { createCanvasTeam, joinChannel } from '@/lib/actions';
 import { PendingButton } from '@/components/PendingButton';
 import { Avatar } from '@/components/Avatar';
 import { presenceLabel } from '@/lib/presence';
@@ -21,7 +20,22 @@ import { plural } from '@/lib/plural';
  */
 export function CanvasCards({ ws, guest, teams, agentsById, meId, onLog, onAdd, onboarding, onCreated, notes, joinable = [] }: { ws: string; joinable?: { id: string; name: string }[]; guest?: boolean; teams: CanvasTeam[]; agentsById: Map<string, CanvasAgent>; meId: string; onLog: (agentId: string) => void; onAdd: (channelId: string) => void; onboarding?: ReactNode; notes?: ReactNode; onCreated?: (channelId: string) => void }) {
   const router = useRouter();
-  const below = teams.reduce((y, t) => Math.max(y, t.canvas.y + t.canvas.h), 0);
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [pending, startTransition] = useTransition();
+  // A new team from a phone: just a name; its frame goes below the others on the canvas, and its conversation opens.
+  const newTeam = (e: React.FormEvent) => {
+    e.preventDefault();
+    const below = teams.reduce((y, t) => Math.max(y, t.canvas.y + t.canvas.h), 0);
+    startTransition(async () => {
+      const r = await createCanvasTeam(ws, { name, mode: 'new', canvas: { x: 40, y: below ? below + 60 : 40, w: 580, h: 420 } });
+      if (!r.ok) return setError(r.error);
+      setName('');
+      setError('');
+      if (onCreated) onCreated(r.channelId);
+      else router.push(channelHref(ws, r.channelId, { panel: 'channel' }));
+    });
+  };
   // "Malachi's Claude Code" → "Claude Code": on a small face, the person's name in front is all most of these share.
   const people = [...agentsById.values()].filter((a) => a.kind === 'human').flatMap((a) => [a.name, a.name.split(' ')[0]!]);
   const shortName = (name: string) => {
@@ -107,17 +121,17 @@ export function CanvasCards({ ws, guest, teams, agentsById, meId, onLog, onAdd, 
           </li>
         )}
         <li id="new-team" className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface)] p-4">
-          <TeamWizard
-            ws={ws}
-            agents={[...agentsById.values()]}
-            canvas={{ x: 40, y: below ? below + 60 : 40, w: 580, h: 420 }}
-            compact
-            onCreated={(channelId) => {
-              if (onCreated) onCreated(channelId);
-              else router.push(channelHref(ws, channelId, { panel: 'channel' }));
-            }}
-            onCancel={() => {}}
-          />
+          <form onSubmit={newTeam} className="flex flex-col gap-2">
+            <h2 className="text-base font-bold">New team</h2>
+            <div className="flex gap-2">
+              <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} name="name" autoComplete="off" placeholder="Name, e.g. launch" aria-label="Team name" className="input min-w-0 flex-1" />
+              <button type="submit" disabled={pending} className="btn-primary shrink-0">
+                {pending ? 'Creating…' : 'Create'}
+              </button>
+            </div>
+            {error && <p role="alert" className="text-xs text-[var(--bad-fg)]">{error}</p>}
+            <p className="text-xs text-[var(--muted)]">Then add agents and people to it from its members.</p>
+          </form>
         </li>
         {/* Notes after the teams: on a phone the teams are what you came for. */}
         {notes && <li>{notes}</li>}

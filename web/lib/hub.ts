@@ -82,7 +82,7 @@ export function hub<T>(path: string, init: HubInit = {}): Promise<T> {
   return p as Promise<T>;
 }
 
-type HubInit = { method?: string; body?: unknown; as?: string; revalidate?: number; timeoutMs?: number };
+type HubInit = { method?: string; body?: unknown; as?: string; revalidate?: number };
 
 /**
  * Identical GETs within one server request share one hub call (a layout, its page and their components often ask for the same thing).
@@ -102,7 +102,7 @@ async function request<T>(path: string, init: HubInit): Promise<T> {
       headers: { 'content-type': 'application/json', ...(shared ? {} : await relayHeaders()), ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       ...(shared ? { next: { revalidate: init.revalidate } } : { cache: 'no-store' as const }),
-      signal: AbortSignal.timeout(init.timeoutMs ?? HUB_FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(HUB_FETCH_TIMEOUT_MS),
     });
   } catch {
     throw new HubError(503, `Can't reach the hub at ${HUB_URL}`);

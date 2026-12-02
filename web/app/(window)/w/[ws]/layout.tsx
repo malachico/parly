@@ -14,9 +14,6 @@ import { RoomBar } from '@/components/RoomBar';
 import { meOrLogin } from '@/lib/hub';
 import { WORKSPACE_COOKIE } from '@/lib/routes';
 
-// The canvas's TeamWizard server action waits up to 30s for a Gemini team draft; Vercel's default would kill it first.
-export const maxDuration = 60;
-
 type Props = { children: React.ReactNode; params: Promise<{ ws: string }> };
 
 /**

@@ -1,10 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { hub, HubError, type AgentDayView, type CanvasBox, type CanvasNote } from '../hub';
+import { hub, HubError, type AgentDayView, type CanvasBox, type CanvasNote, type Channel } from '../hub';
 import { conversationRevalidateTarget, wsHref } from '../routes';
-import { fallbackTeamDraft, type TeamDraft } from '../teamDraft';
 import { attempt } from './helpers';
+
 // ---- crew canvas (PLAN-CANVAS.md) -------------------------------------------------------
 
 /** Saves a team's frame coordinates `{ x, y, w, h }` on the workspace canvas. */
@@ -117,6 +117,49 @@ export async function markCanvasWaitingRead(
   }
 }
 
+/** Creates or places a team frame on the canvas (new channel, linked Slack channel, or existing channel). */
+export async function createCanvasTeam(
+  ws: string,
+  input: {
+    name: string;
+    mode: 'new' | 'slack' | 'existing';
+    slackChannelId?: string;
+    existingChannelId?: string;
+    canvas: CanvasBox;
+  },
+): Promise<{ ok: true; channelId: string } | { ok: false; error: string }> {
+  try {
+    let channelId: string;
+    if (input.mode === 'existing' && input.existingChannelId) {
+      channelId = input.existingChannelId;
+      await hub(`/channels/${encodeURIComponent(channelId)}/join`, { method: 'POST' }).catch(() => {});
+    } else {
+      const name = input.name.trim();
+      if (!name) return { ok: false, error: 'Give the team a name' };
+      const ch = await hub<Channel>(`/workspaces/${encodeURIComponent(ws)}/channels`, {
+        method: 'POST',
+        body: { name },
+      });
+      channelId = ch.id;
+      if (input.mode === 'slack' && input.slackChannelId) {
+        await hub(`/channels/${encodeURIComponent(channelId)}/slack`, {
+          method: 'POST',
+          body: { channelId: input.slackChannelId },
+        });
+      }
+    }
+    await hub(`/channels/${encodeURIComponent(channelId)}/canvas`, {
+      method: 'PATCH',
+      body: input.canvas,
+    }).catch(() => {});
+    revalidatePath(wsHref(ws), 'layout');
+    return { ok: true, channelId };
+  } catch (err) {
+    if (err instanceof HubError) return { ok: false, error: err.message };
+    throw err;
+  }
+}
+
 /** The canvas bench: adds one of your agents to this workspace, so it can be dragged into a team. */
 export async function addMyAgentHere(ws: string, agentId: string) {
   await attempt(wsHref(ws), () => hub(`/workspaces/${encodeURIComponent(ws)}/members`, { method: 'POST', body: { agentId } }));
@@ -145,30 +188,4 @@ export async function deleteCanvasNote(ws: string, note: Pick<CanvasNote, 'id' |
     if (error instanceof HubError) return { ok: false, error: error.message };
     throw error;
   }
-}
-
-/** Asks the hub for a Gemini team draft; on failure/timeout/429 returns the local fallback (PR A). */
-export async function fetchTeamDraft(
-  ws: string,
-  description: string,
-): Promise<{ draft: TeamDraft; notice?: string }> {
-  const text = description.trim().slice(0, 2000);
-  if (!text) return { draft: fallbackTeamDraft('') };
-  try {
-    // The hub gives Gemini up to 25 s, then answers with its own fallback.
-    const draft = await hub<TeamDraft>('/teams/draft', {
-      method: 'POST',
-      body: { workspaceId: ws, description: text },
-      timeoutMs: 30_000,
-    });
-    if (draft?.name && Array.isArray(draft.roles) && draft.roles.some((r) => r.isLead)) {
-      return { draft };
-    }
-  } catch (err) {
-    // 20 drafts/hour/person on the hub: show the basic template plus a clear line.
-    if (err instanceof HubError && err.status === 429) {
-      return { draft: fallbackTeamDraft(text), notice: 'Too many drafts right now. Try again later.' };
-    }
-  }
-  return { draft: fallbackTeamDraft(text) };
 }

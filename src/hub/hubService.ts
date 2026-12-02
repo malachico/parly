@@ -169,8 +169,6 @@ export class HubService {
   /** Apps' own agents (/v1/agents), and what ranks the listed ones for search (unset: search is unavailable). */
   readonly appAgents: AppAgents;
   agentRanker?: AgentRanker;
-  /** Drafts a team from a prompt and response schema (Vertex Gemini), returning the model's raw text. Unset: POST /teams/draft returns the fallback draft. */
-  draftTeam?: (prompt: string, schema: Record<string, unknown>) => Promise<string>;
   /** Context graph search. Internal: no permission check yet (context graph PR 3), so never expose it to a caller as-is. */
   graphSearch?: GraphSearch;
   /** Model prices for charging a search to the app's maker. */

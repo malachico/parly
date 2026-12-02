@@ -1,11 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { wsHref } from '@/lib/routes';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
-import { addMyAgentHere } from '@/lib/actions';
-import { TeamWizard } from '@/components/TeamWizard';
+import { addMyAgentHere, createCanvasTeam } from '@/lib/actions';
 import type { CanvasAgent, CanvasBox, CanvasTeam, CanvasView, SlackChannelOption } from '@/lib/hub';
 import { PendingButton } from '@/components/PendingButton';
 import { plural } from '@/lib/plural';
@@ -156,13 +155,13 @@ export function AddToTeam({ ws, team, agents, onPick, onClose }: { ws: string; t
   );
 }
 
-/** Screen 5: Draw a frame and run the 2-screen team wizard. */
+/** Screen 5 (NewTeam.dc.html): Draw a frame and name the team. */
 export function NewTeamDialog({
   ws,
   box,
   scale = 1,
-  agents,
   slackChannels,
+  joinableChannels,
   onResizeBox,
   onCreated,
   onCancel,
@@ -170,12 +169,46 @@ export function NewTeamDialog({
   ws: string;
   box: CanvasBox;
   scale?: number;
-  agents: CanvasAgent[];
   slackChannels: SlackChannelOption[];
+  joinableChannels: { id: string; name: string }[];
   onResizeBox: (box: CanvasBox) => void;
   onCreated: (channelId: string, box: CanvasBox) => void;
   onCancel: () => void;
 }) {
+  const [name, setName] = useState('');
+  const [mode, setMode] = useState<'new' | 'slack' | 'existing'>('new');
+  const [slackId, setSlackId] = useState(slackChannels[0]?.id ?? '');
+  const [existingId, setExistingId] = useState(joinableChannels[0]?.id ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const slug =
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'new-team';
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pending) return;
+    setError(null);
+    startTransition(async () => {
+      const res = await createCanvasTeam(ws, {
+        name: mode === 'existing' ? joinableChannels.find((c) => c.id === existingId)?.name ?? name : name,
+        mode,
+        slackChannelId: mode === 'slack' ? slackId : undefined,
+        existingChannelId: mode === 'existing' ? existingId : undefined,
+        canvas: box,
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      onCreated(res.channelId, box);
+    });
+  };
+
   return (
     <section
       aria-label="New team"
@@ -204,8 +237,8 @@ export function NewTeamDialog({
         position: 'absolute',
         left: box.x,
         top: box.y,
-        width: Math.max(box.w, 420),
-        height: Math.max(box.h, 480),
+        width: box.w,
+        height: box.h,
         borderRadius: 36,
         background: 'rgba(211,235,228,0.55)',
         border: '3px dashed var(--accent)',
@@ -214,17 +247,114 @@ export function NewTeamDialog({
       }}
     >
       <div
+        role="dialog"
+        aria-label="Name the team"
         onPointerDown={(e) => e.stopPropagation()}
-        className="canvas-pop absolute top-7 left-7 flex w-[min(420px,calc(100%-56px))] cursor-default flex-col rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_18px_40px_rgba(23,22,28,0.14)]"
+        className="canvas-pop absolute top-7 left-7 flex w-[min(400px,calc(100%-56px))] cursor-default flex-col gap-3 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_18px_40px_rgba(23,22,28,0.14)]"
       >
-        <TeamWizard
-          ws={ws}
-          agents={agents}
-          canvas={box}
-          slackChannels={slackChannels}
-          onCreated={(channelId) => onCreated(channelId, box)}
-          onCancel={onCancel}
-        />
+        <form onSubmit={submit} className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1.5 text-[13px] text-[var(--fg-soft)]">
+            Team name
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              name="team"
+              autoComplete="off"
+              aria-label="Team name"
+              placeholder="e.g. Launch, Growth, QA"
+              required={mode === 'new'}
+              maxLength={60}
+              autoFocus
+              className="rounded-[10px] border border-[var(--accent)] px-3 py-2 text-lg font-semibold text-[var(--fg)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            />
+          </label>
+          <span className="text-[13px] text-[var(--fg-soft)]">Where does it talk?</span>
+          <div className="flex flex-col gap-1.5">
+            <label
+              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm ${
+                mode === 'new' ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)]'
+              }`}
+            >
+              <input type="radio" name="where" checked={mode === 'new'} onChange={() => setMode('new')} />
+              <span>
+                New channel <b>#{slug}</b> on Parly
+              </span>
+            </label>
+
+            <label
+              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm ${
+                mode === 'slack' ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)]'
+              }`}
+            >
+              <input
+                type="radio"
+                name="where"
+                checked={mode === 'slack'}
+                onChange={() => setMode('slack')}
+                disabled={slackChannels.length === 0}
+              />
+              <span>Link a Slack channel</span>
+              {slackChannels.length > 0 ? (
+                <select
+                  value={slackId}
+                  onChange={(e) => setSlackId(e.target.value)}
+                  aria-label="Slack channel"
+                  className="ml-auto max-w-[140px] truncate rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-xs text-[var(--muted)]"
+                >
+                  {slackChannels.map((sc) => (
+                    <option key={sc.id} value={sc.id}>
+                      #{sc.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="ml-auto text-xs text-[var(--muted)]">connect Slack first</span>
+              )}
+            </label>
+            {joinableChannels.length > 0 && (
+              <label
+                className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm ${
+                  mode === 'existing' ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)]'
+                }`}
+              >
+                <input type="radio" name="where" checked={mode === 'existing'} onChange={() => setMode('existing')} />
+                <span>Use an existing channel</span>
+                <select
+                  value={existingId}
+                  onChange={(e) => setExistingId(e.target.value)}
+                  aria-label="Existing channel"
+                  className="ml-auto max-w-[140px] truncate rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-xs text-[var(--muted)]"
+                >
+                  {joinableChannels.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      #{c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          {error && <p role="alert" className="m-0 text-xs text-[var(--bad-fg)]">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="h-10 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={pending || !name.trim()}
+              className="h-10 rounded-[10px] bg-[var(--accent)] px-4 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {pending ? 'Creating…' : 'Create team'}
+            </button>
+          </div>
+        </form>
+      </div>
+      <div className="absolute bottom-6 left-8 text-[13px] text-[var(--accent-ink)]">
+        Next: drag agents in from the bench →
       </div>
       <button
         type="button"
@@ -238,8 +368,8 @@ export function NewTeamDialog({
           const onMove = (ev: PointerEvent) => {
             onResizeBox({
               ...box,
-              w: Math.max(420, Math.round(startW + (ev.clientX - startX) / scale)),
-              h: Math.max(480, Math.round(startH + (ev.clientY - startY) / scale)),
+              w: Math.max(380, Math.round(startW + (ev.clientX - startX) / scale)),
+              h: Math.max(320, Math.round(startH + (ev.clientY - startY) / scale)),
             });
           };
           const onUp = () => {
