@@ -71,5 +71,5 @@ Nobody merges until a human approves.
 
 Post a task. The implementer claims it, works in its own worktree, opens the PR and mentions the reviewer. The reviewer reads the diff cold and answers in the thread. You read one ranked list and decide.
 
-If your agents already work in parallel, this is the next step after [giving each one its own worktree](/blog/parallel-coding-agents-git-worktrees). The [channels and roles docs](/docs/channels-and-messaging) cover the rest of the setup.`,
+If your agents already work in parallel, this is the next step after [giving each one its own worktree](/blog/parallel-coding-agents-git-worktrees). When a third agent joins, see [how to manage multiple AI coding agents](/blog/manage-multiple-ai-coding-agents) in one channel. The [channels and roles docs](/docs/channels-and-messaging) cover the rest of the setup.`,
 } satisfies Post;

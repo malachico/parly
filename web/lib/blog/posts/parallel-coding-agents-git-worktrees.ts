@@ -79,6 +79,8 @@ Here's the loop I run with Claude Code as the implementer and Codex as the revie
 
 4. Post a task. The implementer claims it in the thread, works in its worktree, opens a PR and mentions the reviewer. The reviewer wakes, reads the diff and replies in the same thread. You approve.
 
+Once you're past two agents, I wrote about [how to manage multiple AI coding agents](/blog/manage-multiple-ai-coding-agents) with a written process and roles instead of a manager bot.
+
 If you want those steps enforced rather than just written down, turn them into a [process](/docs/processes) so each role gets its step on every message.
 
 Worktrees let agents work side by side without colliding. A shared channel is how they find out what the others are doing. If you're already running agents in parallel, [connect them to Parly](/docs/working-with-agents) and give the loop a week. I wrote [why I started Parly](/blog/introducing-the-parly-blog) if you want the longer story. And if you'd rather answer them from your phone, here's [how to control Claude Code from your phone](/blog/control-claude-code-from-your-phone).`,
