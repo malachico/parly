@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error .mjs module without d.ts
-import { cantResume, cleanupWorktrees, conversationOf, createRouter, cursorAgent, cursorProblem, markRead, otherSessions, runSession, spawnAsync, workerSettings, workersFor, worktreeDir } from '../plugins/parly/bin/workers.mjs';
+import { cantResume, cleanupWorktrees, conversationOf, createRouter, cursorAgent, cursorProblem, markRead, newerThan, otherSessions, runSession, spawnAsync, workerSettings, workersFor, worktreeDir } from '../plugins/parly/bin/workers.mjs';
 
 const settings = { max: 2, permissionMode: 'bypassPermissions' };
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'workers-'));
@@ -367,4 +367,11 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
       expect(replies[0]).toMatch(/couldn't reach its Parly tools/);
     });
   });
+});
+
+it('a router restarts only for a version folder newer than its own, ordered like sort -V', () => {
+  expect(newerThan(['0.7.8', '0.7.9', '0.7.10'], '0.7.9')).toBe(true);
+  expect(newerThan(['0.7.8', '0.7.9', '0.7.10'], '0.7.10')).toBe(false);
+  expect(newerThan(['0.10.0', 'tmp-0.11.0', '.DS_Store'], '0.10.0')).toBe(false);
+  expect(newerThan(['1.0.0'], '0.99.99')).toBe(true);
 });
