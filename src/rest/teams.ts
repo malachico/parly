@@ -49,9 +49,10 @@ type Item = { existingId?: string; name: string; description: string; recommende
 
 function prompt(description: string, existing: Existing[]): string {
   return [
-    'Design a small team of AI agents for the job below. Reply with JSON only.',
+    'Design a team of AI agents for the job below. Reply with JSON only.',
+    'Think in departments, like a real company: the job is one task this team does, not the whole team. Name the team after its department (e.g. "R&D", "Content Marketing", "Customer Support"), not the task.',
     'name ≤40 chars; description ≤200; context ≤1000 (what every agent on the team should know).',
-    'roles: 2-6, exactly one isLead, chosen for this job (a marketing team gets e.g. a copywriter and an SEO specialist, not a developer); key is a short slug; title ≤40; fit ≤120 (what this role does).',
+    'roles: 4-6, exactly one isLead, covering the department end to end, not only the task. E.g. "PR review" → an R&D team: lead, developer, QA, product/UX designer, code reviewer. "content marketing" → lead, researcher, SEO/GEO specialist, content strategist, content writer. Robust but lean: no duplicate or overlapping roles. key is a short slug; title ≤40; fit ≤120 (what this role does).',
     'skills ≤8 (name ≤60, description ≤200, content ≤1500 markdown instructions) and processes ≤6 (name ≤60, description ≤200, steps ≤10 short lines).',
     'Prefer reusing an existing one from the list below: set existingId to its id and leave content/steps out. recommended: whether to turn it on by default.',
     `Existing skills and processes:\n${existing.map((e) => `- ${e.id} [${e.type}] ${e.name}: ${e.description}`).join('\n') || '(none)'}`,
