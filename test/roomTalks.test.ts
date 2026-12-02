@@ -169,127 +169,32 @@ describe("a room's agents negotiate by themselves", () => {
     expect(sent.at(-1)!.contextId).toBe('ctx-room');
   });
 
-  it("gates a side's own coding tool (followsOwner) until its owner approves in their corner, while waking directly for its owner", async () => {
-    const malachi = await testPerson(hub.registry, 'gate-malachi');
-    const initech = await testPerson(hub.registry, 'gate-initech');
+  it("treats a side's own coding tool (followsOwner) like any agent: the other side reaches it directly, with no go-prompt", async () => {
+    const malachi = await testPerson(hub.registry, 'open-malachi');
+    const initech = await testPerson(hub.registry, 'open-initech');
     const { agent: cline } = await hub.registry.createBot(malachi, { name: "Malachi's Cline", follow: true });
-    const { agent: claude } = await hub.registry.createBot(malachi, { name: "Malachi's Claude", follow: true });
     const { agent: partnerBot } = await hub.registry.createBot(initech, { name: 'Initech Bot' });
-    const { workspace } = await hub.rooms.create(malachi, {
-      goal: 'Integrate Hooli ads',
-      invite: initech.email!,
-      side: 'Globex',
-      bots: [cline.id, claude.id],
-      brief: 'Only check webhook schema.',
-    });
-    const info = await hub.rooms.joinSide((await hub.registry.get(initech.id))!, workspace.id, {
-      side: 'Initech',
-      bots: [partnerBot.id],
-      brief: '',
-    });
+    const { workspace } = await hub.rooms.create(malachi, { goal: 'Integrate Hooli ads', invite: initech.email!, side: 'Globex', bots: [cline.id], brief: '' });
+    const info = await hub.rooms.joinSide((await hub.registry.get(initech.id))!, workspace.id, { side: 'Initech', bots: [partnerBot.id], brief: '' });
     const get = async (id: string) => (await hub.registry.get(id))!;
     const globexCorner = info.sides.find((s) => s.id === malachi.id)!.corner;
+    const cornerPosts = async () => (await hub.chat.page(await get(malachi.id), `channel:${globexCorner}`, 20)).messages;
+    const before = (await cornerPosts()).length;
 
-    // 1. Plain "hi" from Initech (no @mention): Malachi receives the shared message, and NO corner "go?" spam is created.
+    // The other side's person: a plain post and an @mention both reach Cline directly.
     await hub.send(await get(initech.id), { channel: info.shared }, [{ text: 'hi Malachi!' }]);
-    const malachiItems0 = await inbox(await get(malachi.id));
-    expect(malachiItems0.map((i) => said(i))).toEqual(['hi Malachi!']);
-    expect(await inbox(await get(cline.id))).toHaveLength(0);
+    expect((await inbox(await get(cline.id))).map(said)).toEqual(['hi Malachi!']);
+    await hub.send(await get(initech.id), { channel: info.shared }, [{ text: "@Malachi's Cline check our webhook payload" }]);
+    expect((await inbox(await get(cline.id))).map(said)).toEqual(["@Malachi's Cline check our webhook payload"]);
 
-    // 2. Initech @mentions Malachi's Cline in the shared channel: Malachi gets both the shared message AND the corner prompt; Cline is NOT woken.
-    const askPost = await hub.send(await get(initech.id), { channel: info.shared }, [{ text: "@Malachi's Cline check our webhook payload" }]);
-    expect(await inbox(await get(cline.id))).toHaveLength(0);
-    const feed = await hub.eventsView(await get(cline.id), '1970-01-01T00:00:00.000Z', 0);
-    expect(feed.events.find((e) => 'id' in e && e.id === askPost.message.id)).toMatchObject({ forYou: false });
+    // The other side's agent: its turn goes to Cline like to any agent on Globex's side.
+    await hub.send(await get(partnerBot.id), { channel: info.shared }, [{ text: 'Our payload has field X.' }]);
+    expect((await inbox(await get(cline.id))).map(said)).toEqual(['Our payload has field X.']);
 
-    const malachiItems1 = await inbox(await get(malachi.id));
-    const sharedItem = malachiItems1.find((i) => i.conversation.channelId === info.shared);
-    const cornerPrompt = malachiItems1.find((i) => i.conversation.channelId === globexCorner);
-    expect(said(sharedItem)).toBe("@Malachi's Cline check our webhook payload");
-    expect(said(cornerPrompt)).toMatch(/check our webhook payload/);
-    expect(said(cornerPrompt)).toMatch(/What you write here goes to the room\. To ask your side, use ASK MY SIDE/);
-
-    // 3. Malachi replies in the corner prompt's thread: Cline wakes, and if it first asks ASK MY SIDE privately, that stays in the corner.
-    await hub.send(await get(malachi.id), { channel: globexCorner, thread: cornerPrompt!.message.id }, [{ text: 'go, only check the schema' }]);
-    const [woken] = await inbox(await get(cline.id));
-    expect(said(woken)).toBe('go, only check the schema');
-    await answer(await get(cline.id), woken, 'ASK MY SIDE: Can I mention field X?');
-    expect((await hub.chat.readThread(await get(malachi.id), info.shared, askPost.message.id)).map((m) => m.parts[0]?.text)).not.toContain(
-      'ASK MY SIDE: Can I mention field X?',
-    );
-
-    // Malachi answers the private question in the corner thread, and Cline's first answer after that goes to the shared room,
-    // while a private follow-up without a new "go" stays in the corner.
-    await hub.send(await get(malachi.id), { channel: globexCorner, thread: cornerPrompt!.message.id }, [{ text: 'yes, field X is fine' }]);
-    const [woken2] = await inbox(await get(cline.id));
-    await answer(await get(cline.id), woken2, 'Schema verified: 200 OK (with field X).');
-    await answer(await get(cline.id), woken2, 'Private note to Malachi: done checking.');
-
-    const sharedThread = await hub.chat.readThread(await get(malachi.id), info.shared, askPost.message.id);
-    expect(sharedThread.map((m) => m.parts[0]?.text)).toContain('Schema verified: 200 OK (with field X).');
-    expect(sharedThread.map((m) => m.parts[0]?.text)).not.toContain('Private note to Malachi: done checking.');
-
-    // 4. In a thread where Cline already took part, a follow-up from Initech without an @mention prompts in the corner for Cline (not Claude).
-    await inbox(await get(malachi.id)); // clear corner inbox
-    await hub.send(await get(initech.id), { channel: info.shared, thread: askPost.message.id }, [{ text: 'what about the timestamp header?' }]);
-    const followItems = await inbox(await get(malachi.id));
-    const followCorner = followItems.filter((i) => i.conversation.channelId === globexCorner);
-    expect(followCorner).toHaveLength(1);
-    expect(said(followCorner[0])).toMatch(/wake Malachi's Cline/);
-
-    // 5. Go-prompts never overwrite a pending ASK MY SIDE decision, and replying in a go-prompt thread wakes its agent without consuming waiting.
-    const { agent: broker } = await hub.registry.createBot(malachi, { name: 'Globex Broker', follow: true });
-    await hub.registry.addToWorkspace(malachi, workspace.id, broker.id);
-    await hub.registry.addToChannel(malachi, info.shared, broker.id);
-    await hub.registry.addToChannel(malachi, globexCorner, broker.id);
-    await hub.send(await get(broker.id), { channel: info.shared }, [{ text: 'ASK MY SIDE: Price 10 or 12?\n- 10\n- 12' }]);
-    expect((await hub.rooms.document(await get(malachi.id), workspace.id)).progress.waiting).toEqual({
-      side: malachi.id,
-      question: 'Price 10 or 12?',
-      options: ['10', '12'],
-    });
-
-    await hub.send(await get(initech.id), { channel: info.shared }, [{ text: "@Malachi's Cline and @Malachi's Claude compare notes" }]);
-    // Pending ASK MY SIDE decision is preserved even after outside @mentions trigger go-prompts.
-    expect((await hub.rooms.document(await get(malachi.id), workspace.id)).progress.waiting).toEqual({
-      side: malachi.id,
-      question: 'Price 10 or 12?',
-      options: ['10', '12'],
-    });
-
-    const cornerMsgs = (await hub.chat.page(await get(malachi.id), `channel:${globexCorner}`, 20)).messages.slice(-3);
-    const askPrompt = cornerMsgs.find((m) => m.fromId === broker.id)!;
-    const clinePrompt = cornerMsgs.find((m) => m.meta?.agent === cline.id)!;
-    const claudePrompt = cornerMsgs.find((m) => m.meta?.agent === claude.id)!;
-
-    // Replying in Claude's and Cline's prompt threads wakes each agent without consuming the room's waiting decision.
-    await hub.send(await get(malachi.id), { channel: globexCorner, thread: claudePrompt.id }, [{ text: 'go Claude' }]);
-    expect(said((await inbox(await get(claude.id)))[0])).toBe('go Claude');
-    expect((await hub.rooms.document(await get(malachi.id), workspace.id)).progress.waiting?.question).toBe('Price 10 or 12?');
-
-    await hub.send(await get(malachi.id), { channel: globexCorner, thread: clinePrompt.id }, [{ text: 'go Cline' }]);
-    expect(said((await inbox(await get(cline.id)))[0])).toBe('go Cline');
-    expect((await hub.rooms.document(await get(malachi.id), workspace.id)).progress.waiting?.question).toBe('Price 10 or 12?');
-
-    // Answering the ASK MY SIDE prompt in its own thread resolves and clears the room's waiting decision.
-    await hub.send(await get(malachi.id), { channel: globexCorner, thread: askPrompt.id }, [{ text: '12' }]);
+    // No go-prompt in Malachi's corner, and the room waits on nobody.
+    expect(await cornerPosts()).toHaveLength(before);
     expect((await hub.rooms.document(await get(malachi.id), workspace.id)).progress.waiting).toBeUndefined();
-    const brokerItems = await inbox(await get(broker.id));
-    const brokerDecision = brokerItems.find((i) => said(i) === '12')!;
-    expect(brokerDecision).toBeDefined();
-    await answer(await get(broker.id), brokerDecision, 'We offer 12');
-    expect((await inbox(await get(partnerBot.id))).map(said)).toContain('We offer 12');
-
-    // A later unrelated top-level message in the corner is not hijacked as a decision for Globex Broker.
-    const later = await hub.send(await get(malachi.id), { channel: globexCorner }, [{ text: 'note to self: check invoices' }]);
-    expect(later.message.meta).toBeUndefined();
-    expect(later.message.to).toBeUndefined();
-    expect(await inbox(await get(cline.id))).toHaveLength(1);
-
-    // 6. When Malachi himself writes in the shared channel, his own coding tool wakes immediately without a corner gate.
-    await hub.send(await get(malachi.id), { channel: info.shared }, [{ text: "@Malachi's Cline status update please" }]);
-    const [direct] = await inbox(await get(cline.id));
-    expect(said(direct)).toBe("@Malachi's Cline status update please");
+    expect((await inbox(await get(malachi.id))).filter((i) => i.conversation.channelId === globexCorner)).toHaveLength(0);
   });
 
   it('counts a retried post with the same id once', async () => {
@@ -323,7 +228,9 @@ describe("a room's agents negotiate by themselves", () => {
       const info = await hub.rooms.joinSide((await hub.registry.get(guest.id))!, workspace.id, { side: 'Guest', bots: [], brief: '' });
       const get = async (id: string) => (await hub.registry.get(id))!;
       const view = async () => hub.rooms.appView(workspace.id, (await hub.registry.workspaceById(workspace.id))!.room!);
-      const mention = async (who: string) => hub.send(await get(guest.id), { channel: info.shared }, [{ text: `@${who} please wash up` }]);
+      // An unlinked Slack participant (external): it never wakes bots, so the owner is asked "go" first.
+      const mention = async (who: string) =>
+        hub.chat.post(await get(guest.id), { channelId: info.shared }, { parts: [{ text: `@${who} please wash up` }], external: { id: `slack:T1:${name}`, name: 'Outside (Slack)' } });
       const corner = info.sides.find((s) => s.id === owner.id)!;
       return { ws: workspace.id, shared: info.shared, corner, owner: await get(owner.id), guest: await get(guest.id), tools: await Promise.all(tools.map((t) => get(t.id))), view, mention, get };
     }
@@ -337,7 +244,7 @@ describe("a room's agents negotiate by themselves", () => {
       hub.rooms.onEvent = sink;
       expect((await g.view()).waiting).toMatchObject({ side: g.owner.id, options: ['go'] });
       expect(events).toMatchObject([['room.needs_decision', { side: g.owner.id, options: ['go'] }]]);
-      const prompt = (await inbox(g.owner)).find((i) => i.message.fromId !== g.guest.id)!;
+      const prompt = (await inbox(g.owner)).find((i) => i.conversation.channelId === g.corner.corner)!;
       await hub.send(g.owner, { channel: g.corner.corner, thread: prompt.message.id }, [{ text: 'go' }]);
       expect((await g.view()).waiting).toBeUndefined();
       expect(await inbox(g.tools[0]!)).toHaveLength(1);
@@ -358,7 +265,7 @@ describe("a room's agents negotiate by themselves", () => {
       await g.mention(g.tools[0]!.name);
       expect((await g.view()).waiting!.question).toBe('Remote?');
       const other = await gated('go-three', ['a', 'b']);
-      await hub.send(other.guest, { channel: other.shared }, [{ text: `@${other.tools[0]!.name} @${other.tools[1]!.name} wash up` }]);
+      await hub.chat.post(other.guest, { channelId: other.shared }, { parts: [{ text: `@${other.tools[0]!.name} @${other.tools[1]!.name} wash up` }], external: { id: 'slack:T1:x', name: 'Outside (Slack)' } });
       const first = (await other.view()).waiting;
       expect(first!.options).toEqual(['go']);
       // The other tool speaking takes nothing from the first tool's prompt.

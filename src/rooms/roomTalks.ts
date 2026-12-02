@@ -10,7 +10,8 @@ const text = (parts: WirePart[]) => textOf({ parts }).trim();
 
 /**
  * A shared room's talks: everything the hub does differently in a room, in one place. Everyone in the room
- * reads everything; what a room changes is who an agent's message is handed to (MessageDoc.to).
+ * reads everything and talks to everyone: a person's own coding tool (followsOwner) is an agent of its side like
+ * any other. What a room changes is who an agent's message is handed to (MessageDoc.to).
  *
  * An agent's message in the room is its turn: it goes to the other sides' agents, who answer in turn. The talks
  * stop once every side approved the document, after ROOM_TURNS turns with no new version of it, or on DONE. An
@@ -38,17 +39,8 @@ export class RoomTalks implements RoomHooks {
       // A person speaking in the room starts stopped talks again.
       if (channel.id === room.shared) {
         await this.rooms.resume(channel.workspaceId);
+        // Their side's waiting "go" (for an outside Slack message) is answered by them speaking.
         if (side) await this.rooms.settleGo(channel.workspaceId, side.id);
-        // A person's own coding tool (followsOwner) is woken only by its owner, or once its owner approves in their corner.
-        const inRoom = await this.registry.search(from, { channel: room.shared });
-        const gated = inRoom.filter((a) => a.kind !== 'human' && a.followsOwner && a.ownerId !== from.id);
-        if (gated.length) {
-          const gatedIds = new Set(gated.map((a) => a.id));
-          return {
-            ...input,
-            to: inRoom.filter((a) => a.id !== from.id && a.id !== room.moderator && !gatedIds.has(a.id)).map((a) => a.id),
-          };
-        }
       }
       // A person answering in their corner: in a go-prompt's thread that wakes its meta.agent; otherwise answers the room's waiting decision.
       if (side?.corner === channel.id && side.id === from.id) {
@@ -82,16 +74,15 @@ export class RoomTalks implements RoomHooks {
     const go = (await this.rooms.turn(channel.workspaceId, side?.id)) === 'go';
     const otherSides = (await this.registry.search(from, { channel: room.shared })).filter((a) => {
       const theirs = a.kind !== 'human' && this.rooms.sideOf(room, a);
-      return !!theirs && theirs.id !== side?.id && !a.followsOwner;
+      return !!theirs && theirs.id !== side?.id;
     });
     return { ...input, to: go ? otherSides.map((a) => a.id) : [] };
   }
 
   /**
    * After a post in a room:
-   * - In the shared channel, a message from outside a side that @mentions a `followsOwner` agent (or continues a thread
-   *   where it already took part, or an external Slack message that @mentions an agent on a side) asks that side's owner
-   *   in their private corner ("go") before waking the agent.
+   * - In the shared channel, an external Slack message (never handed to bots, see isFor) that @mentions an agent on a
+   *   side asks that side's owner in their private corner ("go") before waking the agent.
    * - In a side's corner, an agent's first reply after a decision/approval there is its next turn in the room.
    */
   async afterPost(from: AgentRecord, channel: ChannelRecord, workspace: WorkspaceRecord | undefined, message: MessageDoc): Promise<void> {
@@ -99,26 +90,11 @@ export class RoomTalks implements RoomHooks {
     if (!room || from.id === room.moderator) return;
     if (channel.id === room.shared) {
       const said = text(message.parts);
-      if (!said) return;
-      const fromSide = message.external ? undefined : this.rooms.sideOf(room, from);
-      const inRoom = (await this.registry.search(from, { channel: room.shared })).filter(
-        (a) => a.kind !== 'human' && a.id !== room.moderator && !a.archived,
-      );
       const mentioned = new Set(message.mentions ?? []);
-      let tookPart = new Set<string>();
-      if (message.kind === 'thread' && message.post) {
-        const [post, replies] = await Promise.all([
-          this.chat.store.message(message.post),
-          this.chat.store.since(message.conversationId, 0, 50),
-        ]);
-        tookPart = new Set([post?.fromId, ...replies.map((r) => r.fromId)].filter((id): id is string => !!id));
-      }
-      const candidates = inRoom.filter((a) => {
-        const aSide = this.rooms.sideOf(room, a);
-        if (!aSide || aSide.id === fromSide?.id) return false;
-        if (mentioned.has(a.id)) return Boolean(a.followsOwner || message.external);
-        return Boolean(a.followsOwner && mentioned.size === 0 && tookPart.has(a.id));
-      });
+      if (!message.external || !said || !mentioned.size) return;
+      const candidates = (await this.registry.search(from, { channel: room.shared })).filter(
+        (a) => a.kind !== 'human' && a.id !== room.moderator && !a.archived && mentioned.has(a.id) && !!this.rooms.sideOf(room, a),
+      );
       if (!candidates.length) return;
       const moderator = await this.rooms.moderator(channel.workspaceId);
       const roomThread = message.post ?? message.id;

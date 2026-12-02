@@ -105,10 +105,11 @@ it('a room runs from start to agreed, one answer per turn', async () => {
   await queue.idle();
   expect(log.length).toBe(before);
 
-  // The buyer's person calls on the seller's coding tool: its owner says go first.
+  // Someone outside on Slack calls on the seller's coding tool: its owner says go first.
   const toolAgent = (await hub.registry.get(tool.id))!;
-  expect((await hub.chat.take(toolAgent)).map((i) => said(i.message.parts))).toEqual([expect.stringContaining('Every side is here')]);
-  await hub.send(people, { channel: info.shared }, [{ text: `@${tool.name} please send the invoice` }]);
+  // The tool is an agent of the seller's side like any other: the buyer's turns reached it too.
+  expect((await hub.chat.take(toolAgent)).map((i) => said(i.message.parts))).toContainEqual(expect.stringContaining('Every side is here'));
+  await hub.chat.post(people, { channelId: info.shared }, { parts: [{ text: `@${tool.name} please send the invoice` }], external: { id: 'slack:T1:U9', name: 'Outside (Slack)' } });
   await queue.idle();
   expect(await hub.chat.take(toolAgent)).toHaveLength(0);
   expect((await hub.rooms.appView(ws, (await hub.registry.workspaceById(ws))!.room!)).waiting).toMatchObject({ side: seller.id, options: ['go'] });
