@@ -14,3 +14,4 @@ import './check/catchup-misc';
 import './check/site';
 import './check/knowledge';
 import './check/budget';
+import './check/team-draft';

@@ -3,7 +3,7 @@
  * Run: npx tsx web/scripts/check/team-draft.ts
  */
 import assert from 'node:assert/strict';
-import { autoAssignRoles, fallbackTeamDraft, TEAM_DRAFT_CHIPS } from '../../lib/teamDraft';
+import { autoAssignRoles, fallbackTeamDraft, filterAgents, TEAM_DRAFT_CHIPS, unassignedRoles } from '../../lib/teamDraft';
 import type { CanvasAgent } from '../../lib/hub-types';
 
 assert.equal(TEAM_DRAFT_CHIPS.length, 4);
@@ -48,4 +48,12 @@ const offlineOnly = autoAssignRoles(draft.roles, [agents[1]!]);
 assert.equal(offlineOnly.lead, undefined); // no live → no auto lead
 assert.equal(offlineOnly.developer, undefined);
 
-console.log('team-draft ok');
+assert.deepEqual(filterAgents(agents, '').map((a) => a.id), ['live', 'quiet', 'live-dev']);
+assert.deepEqual(filterAgents(agents, '  DEV ').map((a) => a.id), ['quiet', 'live-dev']);
+assert.deepEqual(filterAgents(agents, 'feature dev').map((a) => a.id), ['live-dev']);
+assert.deepEqual(filterAgents(agents, 'nobody'), []);
+
+assert.deepEqual(unassignedRoles(draft.roles, { lead: { agentId: 'live' } }).map((r) => r.key), ['developer']);
+assert.deepEqual(unassignedRoles(draft.roles, { lead: { agentId: 'live' }, developer: { agentId: 'live-dev' } }), []);
+assert.deepEqual(unassignedRoles(draft.roles, { lead: null, developer: { agentId: 'x' } }).map((r) => r.key), ['lead']);
+

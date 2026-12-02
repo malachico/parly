@@ -65,7 +65,7 @@ function isLive(a: CanvasAgent): boolean {
 
 /**
  * Pick agents for roles: lead = most-recent *live* bot only (no offline fallback).
- * Other roles: title-word match only; otherwise Assign later (no fill-the-rest fallback).
+ * Other roles: title-word match only; otherwise left empty for the user to pick (no fill-the-rest fallback).
  */
 export function autoAssignRoles(roles: TeamDraftRole[], agents: CanvasAgent[]): Record<string, string | undefined> {
   const bots = agents.filter((a) => a.kind !== 'human' && !a.webhookChannel && !a.scheduler);
@@ -89,4 +89,19 @@ export function autoAssignRoles(roles: TeamDraftRole[], agents: CanvasAgent[]): 
     }
   }
   return out;
+}
+
+/** Agents whose name contains every typed word (case-insensitive); empty query → all. */
+export function filterAgents<T extends { name: string }>(agents: T[], query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return agents;
+  return agents.filter((a) => {
+    const name = a.name.toLowerCase();
+    return words.every((w) => name.includes(w));
+  });
+}
+
+/** Roles that still need an agent; Create stays off until this is empty. */
+export function unassignedRoles(roles: TeamDraftRole[], assignments: Record<string, unknown>): TeamDraftRole[] {
+  return roles.filter((r) => !assignments[r.key]);
 }
