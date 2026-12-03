@@ -1,9 +1,11 @@
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHub } from '../src/app.js';
 import { threadKey } from '../src/chat/chat.js';
 import { isFor } from '../src/chat/chatService.js';
 import { COLLECTIONS, type Database } from '../src/db/types.js';
 import type { HubService } from '../src/hub/hubService.js';
+import { prKey } from '../src/hub/threadTaskService.js';
 import { crew, testConfig, testDb, testPerson } from './helpers.js';
 
 const say = (text: string) => [{ text }];
@@ -317,5 +319,106 @@ describe('thread tasks', () => {
       expect(await hub.chat.store.message(`task-remind-${post}-v${live.version}`)).toBeDefined();
       expect((await hub.chat.store.conversation(threadKey(channel.id, 'starve-0')))!.task!.nextCheckAt).toBeUndefined();
     });
+  });
+});
+
+describe('thread task PR links', () => {
+  const GITHUB_APP = { githubAppId: '123', githubAppPrivateKey: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() };
+  let db: Database;
+  let hub: HubService;
+  beforeAll(() => {
+    db = testDb();
+    hub = createHub({ db, config: testConfig(GITHUB_APP), forwarder: noForward, fetchCard: async () => ({ name: 'x', description: '', skills: [] }) });
+  });
+  const flag = (on: boolean) => db.collection(COLLECTIONS.settings).doc('flags').set({ threadTasks: on }, { merge: true });
+  const PR = 'https://github.com/acme/app/pull/7';
+  const factId = (post: string, delivery: string) => `task-pr-${post}-${createHash('sha256').update(`${delivery}:${PR}`).digest('hex').slice(0, 24)}`;
+  const merged = (n = 7, repo = 'acme/app') => ({ installation: { id: 77 }, action: 'closed', number: n, pull_request: { number: n, merged: true, title: 'secret title' }, repository: { full_name: repo } });
+  const deliver = (deliveryId: string, payload: Record<string, unknown> = merged(), event = 'pull_request') => hub.triggerService.onGitHubEvent({ event, deliveryId, payload });
+
+  it('keeps one form of a GitHub PR link, and other text as is', () => {
+    expect(prKey('https://github.com/Acme/App/pull/7/files?x=1#y')).toBe(PR);
+    expect(prKey('acme/app#007')).toBe(PR);
+    expect(prKey('github.com/acme/app/pull/7')).toBe(PR);
+    expect(prKey('https://gitlab.com/acme/app/pull/7')).toBeUndefined();
+    expect(prKey('see the PR')).toBeUndefined();
+    expect(prKey('acme/app#7.')).toBe(PR);
+    expect(prKey('https://github.com/acme/app/pull/7),')).toBe(PR);
+    expect(prKey('<https://github.com/acme/app/pull/7>')).toBeUndefined();
+    expect(prKey('https://github.com/acme/app/pull/7>')).toBe(PR);
+  });
+
+  it('posts a fact line in each linked thread, tagging the owner, through the install owner\'s own GitHub source', async () => {
+    const c = await crew(hub.registry, 'tt-pr', ['tt-pr-a']);
+    const a = c.members[0]!;
+    const [p1, p2, p3] = await Promise.all(['one', 'two', 'three'].map(async (t) => (await hub.send(c.owner, { channel: c.channel.id }, say(t))).message.id));
+    await hub.githubInstalls!.save({ installationId: 77, ownerId: c.owner.id, accountLogin: 'acme', repos: [], installedBy: c.owner.id });
+
+    // The flag off: the link can't even be written, and an event posts nothing.
+    await expect(hub.threadTasks.update(a, c.channel.id, p1!, { claim: true, pr: 'acme/app#7' })).rejects.toThrow('not enabled');
+    await flag(true);
+    expect((await hub.threadTasks.update(a, c.channel.id, p1!, { claim: true, pr: 'acme/app#7' })).pr).toBe(PR);
+    await hub.threadTasks.update(a, c.channel.id, p2!, { claim: true, pr: 'https://github.com/acme/app/pull/7/files' });
+    await hub.threadTasks.update(a, c.channel.id, p3!, { claim: true, pr: PR });
+    await hub.setThreadDone(a, c.channel.id, p3!, true);
+
+    // No GitHub source of the install owner's takes pull_request: nothing, the link grants no events.
+    expect(await deliver('d0')).toBe('ignored');
+    expect(await hub.chat.store.message(factId(p1!, 'd0'))).toBeUndefined();
+
+    await hub.triggers.addSource({ ownerId: c.owner.id, slug: 'GITHUB_PULL_REQUEST', toolkit: 'github', label: 'PRs', config: { repo: 'acme/app' } });
+    await flag(false);
+    await deliver('d1');
+    expect(await hub.chat.store.message(factId(p1!, 'd1'))).toBeUndefined();
+    await flag(true);
+
+    await deliver('d2');
+    await deliver('d2'); // GitHub's retry of the same delivery
+    for (const post of [p1!, p2!]) {
+      const m = await hub.chat.store.message(factId(post, 'd2'));
+      expect(m).toMatchObject({ fromId: 'parly', external: true, mentions: [a.id], meta: { system: true } });
+      expect(m!.parts[0]!.text).toBe(`@${a.name} PR acme/app#7 was merged.`);
+    }
+    // The task doesn't move on a merge; the done thread stays done and hears nothing.
+    expect((await hub.chat.store.conversation(threadKey(c.channel.id, p1!)))!.task).toMatchObject({ state: 'in_progress', owner: a.id });
+    expect(await hub.chat.store.message(factId(p3!, 'd2'))).toBeUndefined();
+    expect((await hub.chat.store.conversation(threadKey(c.channel.id, p3!)))!.doneAt).toBeDefined();
+    // Another PR number, or a merge-less action, posts nothing.
+    await deliver('d3', merged(8));
+    await deliver('d4', { ...merged(), action: 'edited' });
+    expect(await hub.chat.store.message(factId(p1!, 'd3'))).toBeUndefined();
+    expect(await hub.chat.store.message(factId(p1!, 'd4'))).toBeUndefined();
+  });
+
+  it("doesn't reach a channel the install owner isn't in, or a repo outside the install", async () => {
+    const c = await crew(hub.registry, 'tt-pr-far', ['tt-pr-far-a']);
+    const post = (await hub.send(c.owner, { channel: c.channel.id }, say('far'))).message.id;
+    await hub.threadTasks.update(c.members[0]!, c.channel.id, post, { claim: true, pr: PR });
+    // Install 77 belongs to tt-pr's owner, who isn't in this channel.
+    await deliver('far1');
+    expect(await hub.chat.store.message(factId(post, 'far1'))).toBeUndefined();
+    await hub.githubInstalls!.save({ installationId: 99, ownerId: c.owner.id, accountLogin: 'acme', repos: ['other'], installedBy: c.owner.id });
+    await hub.triggers.addSource({ ownerId: c.owner.id, slug: 'GITHUB_PULL_REQUEST', toolkit: 'github', label: 'PRs', config: {} });
+    expect(await deliver('far2', { ...merged(), installation: { id: 99 } })).toBe('ignored');
+    expect(await hub.chat.store.message(factId(post, 'far2'))).toBeUndefined();
+    await hub.githubInstalls!.setRepos(99, ['app']);
+    await deliver('far3', { ...merged(), installation: { id: 99 } });
+    expect(await hub.chat.store.message(factId(post, 'far3'))).toBeDefined();
+  });
+
+  it('says a check suite finished, with its conclusion and head', async () => {
+    const c = await crew(hub.registry, 'tt-pr-ci', ['tt-pr-ci-a']);
+    const post = (await hub.send(c.owner, { channel: c.channel.id }, say('ci'))).message.id;
+    await hub.threadTasks.update(c.members[0]!, c.channel.id, post, { claim: true, pr: 'acme/ci#3' });
+    await hub.githubInstalls!.save({ installationId: 55, ownerId: c.owner.id, accountLogin: 'acme', repos: [], installedBy: c.owner.id });
+    await hub.triggers.addSource({ ownerId: c.owner.id, slug: 'GITHUB_CHECK_SUITE', toolkit: 'github', label: 'CI', config: {} });
+    const suite = (repoId: number) => ({ installation: { id: 55 }, action: 'completed', check_suite: { conclusion: 'success', head_sha: 'abcdef1234', pull_requests: [{ number: 3, base: { repo: { id: repoId } } }] }, repository: { id: 1, full_name: 'acme/ci' } });
+    // A PR #3 based in another repo (a fork's own PR) is not acme/ci#3.
+    await deliver('ci0', suite(2), 'check_suite');
+    expect(await hub.chat.store.message(`task-pr-${post}-${createHash('sha256').update('ci0:https://github.com/acme/ci/pull/3').digest('hex').slice(0, 24)}`)).toBeUndefined();
+    await deliver('ci1', suite(1), 'check_suite');
+    const id = `task-pr-${post}-${createHash('sha256').update('ci1:https://github.com/acme/ci/pull/3').digest('hex').slice(0, 24)}`;
+    expect((await hub.chat.store.message(id))!.parts[0]!.text).toBe(`@${c.members[0]!.name} A check suite on PR acme/ci#3 finished at abcdef1: success.`);
+    expect((await hub.chat.store.conversation(threadKey(c.channel.id, post)))!.task!.state).toBe('in_progress');
   });
 });

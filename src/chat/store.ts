@@ -232,6 +232,12 @@ export class ChatStore {
     return snap.docs.map((d) => d.data() as ConversationDoc).filter((c) => c.kind === 'thread');
   }
 
+  /** Threads whose task links this PR (in its prKey form). ponytail: capped at 50 threads per PR, page it if one PR ever spans more. */
+  async tasksWithPr(pr: string): Promise<ConversationDoc[]> {
+    const snap = await this.db.collection(COLLECTIONS.conversations).where('task.pr', '==', pr).limit(50).get();
+    return snap.docs.map((d) => d.data() as ConversationDoc).filter((c) => c.kind === 'thread');
+  }
+
   async message(id: string): Promise<MessageDoc | undefined> {
     const snap = await this.msg(id).get();
     return snap.exists ? (snap.data() as MessageDoc) : undefined;
