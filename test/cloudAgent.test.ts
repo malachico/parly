@@ -22,7 +22,7 @@ function cloudHub(cloud: Record<string, unknown> = {}) {
     const text = system.startsWith('You are Planner') ? 'Happy to plan with you.' : 'PASS';
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 100 } }));
   }) as typeof fetch;
-  const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: { ...CLOUD, ...cloud } }), cloudFetch, cloudToken: async () => 'ya29.test' });
+  const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: { ...CLOUD, ...cloud } }), cloudFetch, cloudToken: async () => 'ya29.test', fileStore: new MemoryFileStore() });
   return { hub, calls };
 }
 
@@ -220,6 +220,34 @@ describe('cloud agents', () => {
     hub.chat.route = async () => [];
     calls.length = 0;
     await hub.send(person, { channel: team.id }, [{ text: 'should the free plan allow 2 workspaces?' }]);
+    await hub.wakeService.idle();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("a person's bare file goes past the router by its name, and to one agent if the router is down", async () => {
+    const { hub, calls } = cloudHub();
+    let person = await testPerson(hub.registry, 'Noa');
+    const workspace = await hub.registry.createWorkspace(person, 'file-co');
+    person = (await hub.registry.get(person.id))!;
+    const team = await hub.registry.createChannel(person, workspace.id, 'team');
+    person = (await hub.registry.get(person.id))!;
+    const scout = await hub.createCloudAgent(person, { name: 'Scout', workspaceId: workspace.id });
+    const planner = await hub.createCloudAgent(person, { name: 'Planner', workspaceId: workspace.id });
+    for (const a of [scout, planner]) await hub.registry.addToChannel(person, team.id, a.id);
+    const doc = await hub.files.uploadInline(person, { name: 'q3-plan.pdf', mediaType: 'application/pdf', contentBase64: Buffer.from('%PDF').toString('base64') });
+    const read: string[] = [];
+    let answer: string[] | undefined = [planner.id];
+    hub.chat.route = async (text) => (read.push(text), answer);
+    calls.length = 0;
+    await hub.send(person, { channel: team.id }, await hub.parts(person, undefined, undefined, [doc.id]));
+    await hub.wakeService.idle();
+    expect(read).toHaveLength(1);
+    expect(read[0]).toContain('q3-plan.pdf');
+    expect(calls.map((c) => c.system.split(',')[0])).toEqual(['You are Planner']);
+
+    answer = undefined; // the router is down: one agent, not the room
+    calls.length = 0;
+    await hub.send(person, { channel: team.id }, await hub.parts(person, undefined, undefined, [doc.id]));
     await hub.wakeService.idle();
     expect(calls).toHaveLength(1);
   });

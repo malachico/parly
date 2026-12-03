@@ -1,5 +1,5 @@
 import { HubError } from '../lib/errors.js';
-import { newId, nowIso, textOf, type WirePart } from '../lib/wire.js';
+import { newId, nowIso, textOf, textWithFiles, type WirePart } from '../lib/wire.js';
 import { mentions as mentionsOf } from '../hub/mentions.js';
 import type { RateLimiter } from '../lib/rateLimit.js';
 import { isListening, sharesWorkspace, type Registry } from '../registry/registry.js';
@@ -294,16 +294,17 @@ export class ChatService {
       conversation.kind === 'channel' && from.kind === 'human' && !input.to && recipients === heard && text && channel.attachedSkills?.length && isPublicWorkspace(workspace)
         ? await this.firstStepAgent(channel, agents)
         : undefined;
-    // Nothing to read (just a file): no pick to make, so everyone, as before. A room's turn is addressed already.
-    if (this.route && agents.length > (from.kind === 'human' ? 1 : 0) && recipients === heard && text && !input.to) {
+    // A room's turn is addressed already. Just a file: the router reads its name (it often says who it's for).
+    if (this.route && agents.length > (from.kind === 'human' ? 1 : 0) && recipients === heard && !input.to) {
       // What was said just before: "2" or "yes" is an answer to whoever asked.
       const before = await this.store.page(conversation.id, ROUTE_CONTEXT);
       const recent = [...(post && before.length < ROUTE_CONTEXT ? [post] : []), ...before].map((m) => ({ name: m.from, text: m.parts.map((p) => p.text ?? '').join(' ') }));
       if (quote) recent.push({ name: quote.from, text: `Quoted message: ${quote.text}` });
-      const picked = await this.route(text, agents.map((a) => ({ id: a.id, name: a.name, description: a.description, role: channel.roles?.[a.id] })), { name: from.name, agent: from.kind !== 'human' }, recent);
+      const picked = await this.route(text || textWithFiles(input) || '(attachment only)', agents.map((a) => ({ id: a.id, name: a.name, description: a.description, role: channel.roles?.[a.id] })), { name: from.name, agent: from.kind !== 'human' }, recent);
       // A router failure wakes everyone for a person. An agent's wakes the agents already in its thread (a short run
       // only), and none for a top-level post: chains stay narrow.
-      let wake = picked ?? (from.kind === 'human' ? undefined : fallback);
+      // A person's bare file the router can't place goes to one agent, not the whole room.
+      let wake = picked ?? (from.kind === 'human' ? (text ? undefined : []) : fallback);
       // A person is never left unheard: if the router picks nobody, one agent gets it (theirs if they have one here).
       // A kickoff already covers it.
       if (wake?.length === 0 && from.kind === 'human' && !kickoff) wake = [(agents.find((a) => a.ownerId === from.id) ?? agents[0]!).id];
