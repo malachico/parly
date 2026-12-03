@@ -19,7 +19,7 @@ import { ToolUsage } from './toolUsage.js';
 import { TriggerStore } from './triggers.js';
 import { HubStore } from './hubStore.js';
 import type { Database } from '../db/types.js';
-import { channelKey, dmWith, threadKey, type MessageDoc } from '../chat/chat.js';
+import { channelKey, dmWith, threadKey, type MessageDoc, type ThreadTask } from '../chat/chat.js';
 import { ChatService, isFor, type InboxItem, type Posted, type Target } from '../chat/chatService.js';
 import { Pusher } from '../chat/push.js';
 import type { GraphJob, PushQueue } from '../chat/queue.js';
@@ -46,6 +46,7 @@ import type { Forwarder } from './forward.js';
 import { type Waker } from './wake.js';
 import { CanvasService } from './canvasService.js';
 import { ScheduleService } from './scheduleService.js';
+import { ThreadTaskService, type ThreadTaskPatch } from './threadTaskService.js';
 import type { BackfillSummary } from '../graph/backfill.js';
 import type { GraphSearch } from '../graph/search.js';
 import { channelOf, type GraphStore } from '../graph/store.js';
@@ -191,6 +192,8 @@ export class HubService {
   readonly canvasService = new CanvasService(this);
   /** Scheduled messages in channels and to agents. */
   readonly scheduleService = new ScheduleService(this);
+  /** Threads as tasks: claim, state, status, waiting on (behind the threadTasks flag). */
+  readonly threadTasks: ThreadTaskService;
   /** Waking mailbox agents via Claude Code Routines, outgoing webhooks, or Grok. */
   readonly wakeService: WakeService;
   /** MCP Events subscriptions (ChatGPT dots): told when messages wait for an agent. */
@@ -240,6 +243,7 @@ export class HubService {
     this.githubInstallOAuth = deps.githubInstallOAuth;
     this.githubAppSlug = deps.githubAppSlug ?? 'parly-dev';
     this.store = new HubStore(db);
+    this.threadTasks = new ThreadTaskService(this, () => this.store.threadTasksEnabled());
     this.notes = new CanvasNotes(db, registry, files);
     this.apps = new Apps(db, registry);
     this.appAgents = new AppAgents(db);
@@ -540,14 +544,24 @@ export class HubService {
   }
 
   /**
-   * Thread starter or channel/workspace owner: marks one post's thread as done (or reopens it).
+   * Thread starter, its task's owner, or channel/workspace owner: marks one post's thread as done (or reopens it).
    * When marked done, clears live agent activity on the thread and marks the thread read for the caller.
    */
   async setThreadDone(caller: AgentRecord, channelId: string, post: string, done: boolean): Promise<ChannelRecord> {
+    return (await this.markThreadDone(caller, channelId, post, done)).channel;
+  }
+
+  /** setThreadDone, with an optional task `patch` written in the same transaction; the done right is checked against the owner the patch leaves. */
+  private async markThreadDone(caller: AgentRecord, channelId: string, post: string, done: boolean, patch?: ThreadTaskPatch): Promise<{ channel: ChannelRecord; task?: ThreadTask }> {
     const m = await this.chat.store.message(post).catch(() => undefined);
     if (!m || m.conversationId !== channelKey(channelId)) throw new HubError('not_found', `No post ${post} in this channel`);
-    const updated = await this.registry.setThreadDone(caller, channelId, post, m.fromId, done);
-    await this.chat.store.setThreadDone(channelId, post, done ? { doneAt: new Date().toISOString(), doneBy: caller.id } : null);
+    const change = patch ? await this.threadTasks.prepare(caller, channelId, post, patch) : undefined;
+    let owner = change || (await this.store.threadTasksEnabled()) ? (await this.chat.store.conversation(threadKey(channelId, post)))?.task?.owner : undefined;
+    if (patch?.claim) owner = caller.id;
+    else if (patch?.owner !== undefined) owner = patch.owner || undefined;
+    const channel = await this.registry.requireThreadDoneRight(caller, channelId, m.fromId, owner);
+    const task = await this.chat.store.setThreadDone(channel.id, post, done, caller.id, change);
+    const updated = { ...channel, doneThreads: (channel.doneThreads ?? []).filter((p) => p !== post).concat(done ? [post] : []) };
     if (done) {
       const chConv = await this.chat.store.conversation(channelKey(channelId));
       await Promise.all([
@@ -560,7 +574,25 @@ export class HubService {
         this.queue.enqueue({ kind: 'graph', workspaceId: updated.workspaceId, conversationId }).catch((err) => console.error(`graph job for ${conversationId}`, err));
       }
     }
-    return updated;
+    return { channel: updated, task };
+  }
+
+  /**
+   * One thread update (REST PATCH and MCP update_channel): task fields, public, done. With the threadTasks flag off and
+   * public/done given, task fields are ignored as before. With done, the task change and done are one transaction.
+   */
+  async updateThread(caller: AgentRecord, channelId: string, post: string, u: { pub?: boolean; done?: boolean; patch?: ThreadTaskPatch }): Promise<{ channel: ChannelRecord; task?: ThreadTask }> {
+    let { patch } = u;
+    if (patch && (u.pub !== undefined || u.done !== undefined) && !(await this.store.threadTasksEnabled())) patch = undefined;
+    // public is written last, after its right is checked and the done/task write (which may 409) went through.
+    if (u.pub !== undefined) await this.registry.requireChannelOwner(caller, channelId);
+    let channel: ChannelRecord | undefined;
+    let task: ThreadTask | undefined;
+    if (u.done !== undefined) ({ channel, task } = await this.markThreadDone(caller, channelId, post, u.done, patch));
+    else if (patch) task = await this.threadTasks.update(caller, channelId, post, patch);
+    if (u.pub !== undefined) channel = await this.setThreadPublic(caller, channelId, post, u.pub);
+    channel ??= await this.registry.requireChannelMembership(caller, channelId).catch(() => this.registry.requireChannelOwner(caller, channelId));
+    return { channel, task };
   }
 
   /**

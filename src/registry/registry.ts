@@ -1472,14 +1472,8 @@ export class Registry {
     return registryChannels.setThreadPublic(this, owner, channelId, post, pub);
   }
 
-  /** Thread starter (or a bot owned by the thread starter) or channel/workspace owner: marks a post's thread as done (or reopens it). */
-  async setThreadDone(caller: AgentRecord, channelId: string, post: string, postAuthorId: string, done: boolean): Promise<ChannelRecord> {
-    return registryChannels.setThreadDone(this, caller, channelId, post, postAuthorId, done);
-  }
-
-  /** Clears a thread's done state when a human replies in it (auto-reopen). */
-  async clearThreadDone(channelId: string, post: string): Promise<void> {
-    return registryChannels.clearThreadDone(this, channelId, post);
+  async requireThreadDoneRight(caller: AgentRecord, channelId: string, postAuthorId: string, taskOwner?: string): Promise<ChannelRecord> {
+    return registryChannels.requireThreadDoneRight(this, caller, channelId, postAuthorId, taskOwner);
   }
 
   /**

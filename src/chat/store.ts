@@ -3,7 +3,7 @@ import { COLLECTIONS, FieldPath, FieldValue, Filter, Timestamp, type DocumentRef
 import { HubError } from '../lib/errors.js';
 import { nowIso, textOf, type WirePart } from '../lib/wire.js';
 import type { ActivityDoc } from './activity.js';
-import { channelKey, cursorId, keptSkillLoads, takeSkillLoads, type CommitTime, type ConversationDoc, type ConversationKind, type CursorDoc, type MessageDoc, type SkillLoad } from './chat.js';
+import { channelKey, cursorId, keptSkillLoads, takeSkillLoads, type CommitTime, type ConversationDoc, type ConversationKind, type CursorDoc, type MessageDoc, type SkillLoad, type ThreadTask, threadKey } from './chat.js';
 
 /** What a new message is, before the conversation numbers it. */
 interface NewMessage {
@@ -41,6 +41,9 @@ const RECENT = 3;
 const PREVIEW = 200;
 
 /** The chat's three collections: conversations, messages, cursors (see chat.ts). */
+/** What a task change makes of a thread's task: the new task without its version, or undefined for no change. */
+export type TaskMutate = (prev: ThreadTask | undefined) => Omit<ThreadTask, 'version'> | undefined;
+
 export class ChatStore {
   constructor(private readonly db: Database) {}
 
@@ -448,19 +451,61 @@ export class ChatStore {
     });
   }
 
-  /** Sets `done` on the post message doc and sets or clears `doneAt` / `doneBy` on its thread conversation doc when it exists. */
-  async setThreadDone(channelId: string, post: string, done: { doneAt: string; doneBy: string } | null): Promise<void> {
-    const ref = this.conv(`thread:${channelId}:${post}`);
+  /**
+   * Marks a post's thread done (or reopens it) by `by` in one transaction: `done` on the post message, the channel's
+   * `doneThreads`, `doneAt` / `doneBy` on the thread doc, and its task. With the threadTasks flag on, the open -> done
+   * flip drops the task's next check; done -> open puts it back to open, to look at within the hour. A call that flips
+   * nothing leaves the task (and its version) alone. `task` (flag checked by the caller) applies a task change in the
+   * same write, with one version bump, and wins over the reopen defaults; returns the task as it stands after.
+   */
+  async setThreadDone(channelId: string, post: string, done: boolean, by: string, task?: { workspaceId: string; mutate: TaskMutate }): Promise<ThreadTask | undefined> {
+    const id = threadKey(channelId, post);
+    const ref = this.conv(id);
     const postRef = this.msg(post);
-    await this.db.runTransaction(async (tx) => {
+    return this.db.runTransaction(async (tx) => {
       const [snap, postSnap] = await tx.getAll(ref, postRef);
-      if (postSnap?.exists) tx.update(postRef, { done: Boolean(done) });
-      if (!snap?.exists) return;
-      if (done) {
-        tx.update(ref, { doneAt: done.doneAt, doneBy: done.doneBy });
-      } else {
-        tx.update(ref, { doneAt: FieldValue.delete(), doneBy: FieldValue.delete() });
+      const doc = snap?.exists ? (snap.data() as ConversationDoc) : undefined;
+      const prev = doc?.task;
+      const flip = done !== Boolean(doc?.doneAt || (postSnap?.exists && (postSnap.data() as MessageDoc).done));
+      const dropCheck = <T extends { nextCheckAt?: string }>({ nextCheckAt: _, ...rest }: T) => rest;
+      const now = nowIso();
+      let next: ThreadTask | undefined = prev; // version is reset on write
+      let changed = false;
+      if (flip && prev && (task || (await this.db.collection(COLLECTIONS.settings).doc('flags').get()).data()?.threadTasks === true)) {
+        const stamp = { updatedAt: now, updatedBy: by };
+        next = done ? { ...dropCheck(prev), ...stamp } : { ...prev, ...stamp, state: 'open', nextCheckAt: new Date(Date.now() + 3_600_000).toISOString() };
+        changed = true;
       }
+      const m = task?.mutate(next);
+      if (m) next = { ...(done ? dropCheck(m) : m), version: prev?.version ?? 0 };
+      const out: ThreadTask | undefined = (changed || m) && next ? { ...next, version: (prev?.version ?? 0) + 1 } : undefined;
+      if (postSnap?.exists) tx.update(postRef, { done });
+      tx.update(this.db.collection(COLLECTIONS.channels).doc(channelId), { doneThreads: done ? FieldValue.arrayUnion(post) : FieldValue.arrayRemove(post) });
+      // A repeated done keeps when (and by whom) it was first marked.
+      const doneFields = !done ? { doneAt: FieldValue.delete(), doneBy: FieldValue.delete() } : doc?.doneAt ? {} : { doneAt: now, doneBy: by };
+      if (snap?.exists) tx.update(ref, { ...doneFields, ...(out ? { task: out } : {}) });
+      else if (out && task) tx.create(ref, { id, kind: 'thread', channelId, workspaceId: task.workspaceId, post, ...(done ? doneFields : {}), task: out });
+      return out ?? (task ? prev : undefined);
+    });
+  }
+
+  /**
+   * Reads a thread's task and writes what `mutate` makes of it, version bumped, in one transaction: concurrent writers
+   * (two claims) serialize, and `mutate` sees the winner's task. Creates the thread's doc when no one has replied yet.
+   */
+  async updateThreadTask(seed: { channelId: string; workspaceId: string; post: string }, mutate: TaskMutate): Promise<ThreadTask> {
+    const id = threadKey(seed.channelId, seed.post);
+    const ref = this.conv(id);
+    return this.db.runTransaction(async (tx) => {
+      const [snap] = await tx.getAll(ref);
+      const prev = snap!.exists ? (snap!.data() as ConversationDoc).task : undefined;
+      const next = mutate(prev);
+      if (!next) return prev!; // no change: no write, same version
+      const task: ThreadTask = { ...next, version: (prev?.version ?? 0) + 1 };
+      // update, not a merge-set: a merge would keep fields this write clears. No participants, seq or changedAt: the first reply sets those.
+      if (snap!.exists) tx.update(ref, { task });
+      else tx.create(ref, { id, kind: 'thread', ...seed, task });
+      return task;
     });
   }
 

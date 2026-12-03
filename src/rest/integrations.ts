@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import type { HubService } from '../hub/hubService.js';
+import { taskPatchOf } from '../hub/threadTaskService.js';
 import { agentOf, requireAgent } from '../lib/auth.js';
 import { hasGitHubToolkit } from '../hub/cloudTools.js';
 import { HubError } from '../lib/errors.js';
@@ -422,7 +423,8 @@ export function integrationsRoutes(router: Router, hub: HubService): void {
   /**
    * Thread settings:
    * - `{public: true | false}` (channel or workspace owner): lets anyone read this post's thread (/p/<channel>?thread=<post>), or stops it.
-   * - `{done: true | false}` (thread starter or channel/workspace owner): marks the thread as done (stops work, hides from open feed) or reopens it.
+   * - `{done: true | false}` (thread starter, task owner, or channel/workspace owner): marks the thread as done (stops work, hides from open feed) or reopens it.
+   * - Task fields `{claim, owner, state, status, waitingOn, nextCheckAt, pr, expectedVersion}` (threadTasks flag; ignored with it off when public/done is given): see ThreadTaskService.
    */
   router.patch(
     '/channels/:id/threads/:post',
@@ -431,13 +433,13 @@ export function integrationsRoutes(router: Router, hub: HubService): void {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const hasPublic = typeof body.public === 'boolean';
       const hasDone = typeof body.done === 'boolean';
-      if (!hasPublic && !hasDone) throw new HubError('invalid', 'Give public: true or false, or done: true or false');
+      const patch = taskPatchOf(body);
+      if (!hasPublic && !hasDone && !patch) throw new HubError('invalid', 'Give public: true or false, done: true or false, or task fields');
       const caller = agentOf(req)!;
       const channelId = String(req.params.id);
       const post = String(req.params.post);
-      let channel = hasPublic ? await hub.setThreadPublic(caller, channelId, post, body.public as boolean) : undefined;
-      if (hasDone) channel = await hub.setThreadDone(caller, channelId, post, body.done as boolean);
-      return channelView(channel!, caller);
+      const { channel, task } = await hub.updateThread(caller, channelId, post, { pub: hasPublic ? (body.public as boolean) : undefined, done: hasDone ? (body.done as boolean) : undefined, patch });
+      return { ...channelView(channel, caller), ...(task ? { task } : {}) };
     }),
   );
 

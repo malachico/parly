@@ -23,6 +23,22 @@ export interface CommitTime {
   nanoseconds: number;
 }
 
+export type ThreadTaskState = 'open' | 'in_progress' | 'waiting' | 'stuck';
+export interface ThreadTask {
+  owner?: string;
+  state: ThreadTaskState;
+  /** One line: what is happening now. */
+  status?: string;
+  waitingOn?: string;
+  /** ISO time to look at it again. */
+  nextCheckAt?: string;
+  pr?: string;
+  /** Bumped on every write. */
+  version: number;
+  updatedAt: string;
+  updatedBy: string;
+}
+
 /** Collection `conversations`, doc id = key. Written in the same transaction as each of its messages. */
 export interface ConversationDoc {
   id: string;
@@ -55,6 +71,8 @@ export interface ConversationDoc {
   /** Threads: ISO timestamp and agent id when marked as done; cleared on reopen. */
   doneAt?: string;
   doneBy?: string;
+  /** Threads, behind the threadTasks flag: who works on it and where it stands (done stays doneAt). */
+  task?: ThreadTask;
   /** Channels: set once pre-existing top-level posts have had `done: boolean` backfilled on their `messages` docs. */
   doneBackfilled?: boolean;
   /** Channels: resume point while backfilling `done` — the lowest seq already covered, so a timed-out run picks up at `seq < doneBackfillSeq` instead of re-reading the whole channel. Cleared once doneBackfilled. */

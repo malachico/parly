@@ -258,7 +258,7 @@ export class ChatService {
           await this.activity?.clear(from.id, key).catch(() => {});
           throw new HubError('invalid', 'Thread is marked as done');
         }
-        await Promise.all([this.registry.clearThreadDone(channel.id, post.id), this.store.setThreadDone(channel.id, post.id, null)]);
+        await this.store.setThreadDone(channel.id, post.id, false, from.id);
         channel.doneThreads = (channel.doneThreads ?? []).filter((p) => p !== post!.id);
         reopened = true;
       }
@@ -900,7 +900,8 @@ export class ChatService {
   }
 
   private async threadSummaries(channelId: string, posts: string[], viewer?: AgentRecord, doneThreads?: string[]): Promise<Record<string, ThreadSummary>> {
-    const convs = await this.store.conversations(posts.map((p) => threadKey(channelId, p)));
+    // A thread whose task was set before any reply has a doc without messages: not a thread to summarize yet.
+    const convs = new Map([...(await this.store.conversations(posts.map((p) => threadKey(channelId, p)))).entries()].filter(([, c]) => c.seq));
     const doneSet = new Set(doneThreads ?? []);
     // As in the sidebar's count: only threads the viewer is in (wrote in, started, was mentioned in), not every old one,
     // counted by the same rule (unreadOf) over the same window, so a thread's "N new" matches the sidebar.

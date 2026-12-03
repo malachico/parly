@@ -277,23 +277,10 @@ export async function setThreadPublic(registry: Registry, owner: AgentRecord, ch
   return { ...channel, publicThreads };
 }
 
-/** Thread starter (or a bot owned by the thread starter) or channel/workspace owner: marks a post's thread as done (or reopens it). */
-export async function setThreadDone(registry: Registry, caller: AgentRecord, channelId: string, post: string, postAuthorId: string, done: boolean): Promise<ChannelRecord> {
-  const isStarter = caller.id === postAuthorId || (Boolean(caller.ownerId) && caller.ownerId === postAuthorId);
-  let channel: ChannelRecord;
-  if (isStarter) {
-    channel = await registry.requireChannelMembership(caller, channelId);
-  } else {
-    channel = await registry.requireChannelOwner(caller, channelId);
-  }
-  await registry.channelStore.setThreadFlag(channel.id, 'doneThreads', post, done);
-  const doneThreads = (channel.doneThreads ?? []).filter((p) => p !== post).concat(done ? [post] : []);
-  return { ...channel, doneThreads };
-}
-
-/** Clears a thread's done state when a human replies in it (auto-reopen). */
-export async function clearThreadDone(registry: Registry, channelId: string, post: string): Promise<void> {
-  await registry.channelStore.setThreadFlag(channelId, 'doneThreads', post, false);
+/** Throws unless `caller` may mark the thread done: its starter (or a bot of theirs) or task owner (a member), or a channel/workspace owner. */
+export async function requireThreadDoneRight(registry: Registry, caller: AgentRecord, channelId: string, postAuthorId: string, taskOwner?: string): Promise<ChannelRecord> {
+  const isStarter = caller.id === postAuthorId || (Boolean(caller.ownerId) && caller.ownerId === postAuthorId) || caller.id === taskOwner;
+  return isStarter ? registry.requireChannelMembership(caller, channelId) : registry.requireChannelOwner(caller, channelId);
 }
 
 /**

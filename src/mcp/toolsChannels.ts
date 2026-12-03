@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { HubService } from '../hub/hubService.js';
+import { taskPatchOf } from '../hub/threadTaskService.js';
 import { HubError } from '../lib/errors.js';
 import { agentView, channelView } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
@@ -120,7 +121,15 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
           .boolean()
           .optional()
           .describe('With thread: true marks that post\'s thread as done (stops agent work and hides from open feed), false reopens it.'),
-        thread: z.string().optional().describe("A post's message id: with public, shares only that post's thread (all of it, at <web>/p/<channel id>?thread=<post>), or stops; with done, marks the thread as done or reopens it."),
+        thread: z.string().optional().describe("A post's message id: with public, shares only that post's thread (all of it, at <web>/p/<channel id>?thread=<post>), or stops; with done, marks the thread as done or reopens it; with the task fields below, updates the thread's task."),
+        claim: z.boolean().optional().describe('With thread (thread tasks): take the thread\'s task as yours. Fails, naming the owner, if someone has it.'),
+        owner: z.string().nullable().optional().describe('With thread: hand the task to this channel member (owner or channel owner only); null clears.'),
+        state: z.enum(['open', 'in_progress', 'waiting', 'stuck']).optional().describe('With thread: where the task stands. Finished? Use done: true.'),
+        status: z.string().nullable().optional().describe('With thread: one line, what is happening now (max 200 characters); null clears.'),
+        waitingOn: z.string().nullable().optional().describe('With thread: who or what the task waits on (max 200 characters); null clears.'),
+        nextCheckAt: z.string().nullable().optional().describe('With thread: ISO time to look at the task again; null clears.'),
+        pr: z.string().nullable().optional().describe("With thread: the task's pull request URL (max 500 characters); null clears."),
+        expectedVersion: z.number().int().optional().describe("With thread task fields: apply only if the task is still at this version; else fails with conflict naming the current one."),
         context: z.string().optional().describe('What the channel is for: purpose, links (repo, site), standing rules. Up to 1000 characters; "" clears it.'),
       },
     },
@@ -128,10 +137,11 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
       tool(async () => {
         const caller = await me();
         if (args.thread) {
-          if (args.public === undefined && args.done === undefined) throw new HubError('invalid', 'With thread, give public: true or false, or done: true or false');
-          let ch = args.public !== undefined ? await hub.setThreadPublic(caller, args.channel, args.thread, args.public) : undefined;
-          if (args.done !== undefined) ch = await hub.setThreadDone(caller, args.channel, args.thread, args.done);
-          return channelView(ch!, caller);
+          const { claim, owner, state, status, waitingOn, nextCheckAt, pr, expectedVersion } = args;
+          const patch = taskPatchOf({ claim, owner, state, status, waitingOn, nextCheckAt, pr, expectedVersion });
+          if (args.public === undefined && args.done === undefined && !patch) throw new HubError('invalid', 'With thread, give public: true or false, done: true or false, or task fields');
+          const { channel: ch, task } = await hub.updateThread(caller, args.channel, args.thread, { pub: args.public, done: args.done, patch });
+          return { ...channelView(ch, caller), ...(task ? { task } : {}) };
         }
         // Public from the newest message on, as PATCH /channels/:id does: what was said before stays private.
         const publicFromSeq = args.public === true ? await hub.chat.channelSeq(args.channel) : args.public === false ? null : undefined;
