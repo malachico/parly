@@ -189,6 +189,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - newest install wins (sorted in memory, no index); pick by account when one owner needs several at once.
 
+## `src/hub/hubApps.ts`
+
+- Gmail only; add an app's profile tool here when people connect two of it.
+
 ## `src/hub/hubService.ts`
 
 - refused while its maker is out of the channel (rejoining turns it back on); delete it on leave if that surprises people.
@@ -469,4 +473,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**169 markers, 34 with no trigger.**
+**170 markers, 34 with no trigger.**

@@ -624,6 +624,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
         logo: '/github-mark.svg',
         native: true,
         connectable: false,
+        accounts: [],
         account: { id: 'github-app', status: 'NOT_INSTALLED' },
         agents: [expect.objectContaining({ id: agent.id, name: 'Reviewer', enabled: true, act: false })],
       },

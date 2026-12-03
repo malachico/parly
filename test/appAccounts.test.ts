@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
 import { AppAccounts, pickAccount } from '../src/hub/appAccounts.js';
-import { testDb } from './helpers.js';
+import { testConfig, testDb, testPerson } from './helpers.js';
 
 const gmail = (id: string, label?: string, status = 'ACTIVE') => ({ id, toolkit: 'gmail', status, ...(label ? { label } : {}) });
 
@@ -49,5 +50,61 @@ describe('picking one of several accounts of an app', () => {
     expect(await store.resolve('p1', [gmail('ca_1'), gmail('ca_2')], 'gmail', 'not-yours')).toMatchObject({ error: expect.any(String) });
     await store.remove('ca_2');
     expect(await store.ofOwner('p1')).toEqual([]);
+  });
+});
+
+describe('several accounts of one app', () => {
+  it('labels each by its email (else "<App> N"), keeps a rename, and lists them all', async () => {
+    const accounts = [
+      { id: 'ca_g1', status: 'ACTIVE', toolkit: { slug: 'gmail' } },
+      { id: 'ca_g2', status: 'ACTIVE', toolkit: { slug: 'gmail' } },
+      { id: 'ca_g3', status: 'ACTIVE', toolkit: { slug: 'gmail' } },
+      { id: 'ca_g4', status: 'INITIATED', toolkit: { slug: 'gmail' } },
+    ];
+    const emails: Record<string, string> = { ca_g1: 'me@work.test', ca_g2: 'me@home.test' };
+    let profileCalls = 0;
+    const composioFetch = (async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/connected_accounts')) return Response.json({ items: accounts });
+      if (u.pathname.endsWith('/toolkits')) return Response.json({ items: [{ slug: 'gmail', name: 'Gmail', composio_managed_auth_schemes: ['OAUTH2'] }] });
+      if (u.pathname.endsWith('/tools/execute/GMAIL_GET_PROFILE')) {
+        profileCalls++;
+        const email = emails[JSON.parse(String(init?.body)).connected_account_id];
+        return Response.json(email ? { successful: true, data: { emailAddress: email } } : { successful: false, error: 'no' });
+      }
+      return Response.json({ items: [] });
+    }) as typeof fetch;
+    const { hub } = createApp({ db: testDb(), config: testConfig({ composioApiKey: 'ak_test', cloudAgents: { model: 'm', project: 'p', location: 'global', prices: { input: 2, output: 12 } } }), composioFetch, cloudToken: async () => 't' });
+    const person = await testPerson(hub.registry, 'Gila');
+
+    const [gmail] = await hub.myApps(person);
+    expect(gmail!.account).toEqual({ id: 'ca_g1', status: 'ACTIVE' });
+    expect(gmail!.accounts).toEqual([
+      { id: 'ca_g1', label: 'me@work.test', status: 'ACTIVE' },
+      { id: 'ca_g2', label: 'me@home.test', status: 'ACTIVE' },
+      { id: 'ca_g3', label: 'Gmail 1', status: 'ACTIVE' },
+    ]);
+    expect(profileCalls).toBe(3);
+    // Accounts with an email are not asked again; a failed lookup is retried and upgrades a default label.
+    emails.ca_g3 = 'me@side.test';
+    expect((await hub.myApps(person))[0]!.accounts[2]!.label).toBe('me@side.test');
+    expect(profileCalls).toBe(4);
+    await hub.myApps(person);
+    expect(profileCalls).toBe(4);
+
+    // A rename sticks; the verified email is kept apart from it.
+    expect(await hub.renameAppAccount(person, 'gmail', 'ca_g1', '  Work  ')).toEqual({ ok: true, id: 'ca_g1', label: 'Work' });
+    expect((await hub.myApps(person))[0]!.accounts[0]!.label).toBe('Work');
+    expect((await hub.appAccounts.ofOwner(person.id)).find((a) => a.id === 'ca_g1')).toMatchObject({ label: 'Work', email: 'me@work.test', labelSource: 'user' });
+    await expect(hub.renameAppAccount(person, 'gmail', 'ca_g1', ' ')).rejects.toThrow(/label/);
+    await expect(hub.renameAppAccount(person, 'gmail', 'ca_nope', 'X')).rejects.toThrow(/No such account/);
+    await expect(hub.renameAppAccount(person, 'slack', 'ca_g1', 'X')).rejects.toThrow(/No such account/);
+
+    // Renamed before it was ever listed: the next listing adds the email and keeps the label.
+    accounts.push({ id: 'ca_g5', status: 'ACTIVE', toolkit: { slug: 'gmail' } });
+    emails.ca_g5 = 'me@new.test';
+    await hub.renameAppAccount(person, 'gmail', 'ca_g5', 'New');
+    await hub.myApps(person);
+    expect((await hub.appAccounts.ofOwner(person.id)).find((a) => a.id === 'ca_g5')).toMatchObject({ label: 'New', email: 'me@new.test', labelSource: 'user' });
   });
 });

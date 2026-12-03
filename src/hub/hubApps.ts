@@ -13,6 +13,7 @@ import {
 } from './github.js';
 import { GITHUB_OFF, GITHUB_READ_ONLY } from './githubTools.js';
 import type { HubService } from './hubService.js';
+import type { AppAccount } from './appAccounts.js';
 import type { ToolUse } from './toolUsage.js';
 import { appName } from './triggers.js';
 
@@ -34,8 +35,7 @@ export async function myApps(
     connectable?: boolean;
     installUrl?: string;
     account: { id: string; status: string };
-    /** Every working account of this app; `account` is the first of them. */
-    accounts?: { id: string; label: string; status: string }[];
+    accounts: { id: string; label: string; status: string }[];
     agents: { id: string; name: string; avatar?: string; enabled: boolean; act: boolean; use?: Omit<ToolUse, 'ownerId' | 'agentId' | 'toolkit'> }[];
   }[]
 > {
@@ -59,22 +59,26 @@ export async function myApps(
         ...(u ? { use: { uses: u.uses, ...(u.failures ? { failures: u.failures } : {}), lastAt: u.lastAt, lastTool: u.lastTool } } : {}),
       };
     });
-  const byApp = new Map<string, { id: string; status: string }>();
+  const byApp = new Map<string, { id: string; status: string }[]>();
   // Only apps that are connected: a sign-in left half way (INITIATED) or a lost connection isn't one of your apps.
   // Composio's github is excluded here; GitHub uses the native "GitHub (Parly App)" entry below.
   for (const a of accounts) {
     if (a.status === 'ACTIVE' && a.toolkit.toLowerCase() !== 'github') {
-      byApp.set(a.toolkit, { id: a.id, status: a.status });
+      byApp.set(a.toolkit, [...(byApp.get(a.toolkit) ?? []), { id: a.id, status: a.status }]);
     }
   }
+  const labels = new Map<string, AppAccount>(byApp.size ? (await hub.appAccounts.ofOwner(person.id)).map((a) => [a.id, a]) : []);
   const composioApps = await Promise.all(
-    [...byApp].map(async ([toolkit, account]) => {
+    [...byApp].map(async ([toolkit, list]) => {
       const app = await hub.composio?.app(toolkit).catch(() => undefined);
+      const name = app?.name ?? appName(toolkit);
+      const labelled = await labelAccounts(hub, person.id, toolkit, name, list, labels);
       return {
         toolkit,
-        name: app?.name ?? appName(toolkit),
+        name,
         ...(app?.logo ? { logo: app.logo } : {}),
-        account,
+        account: list[0]!,
+        accounts: labelled,
         agents: mapAgents(toolkit),
       };
     }),
@@ -92,11 +96,70 @@ export async function myApps(
             id: ghInstall ? `github-app:${ghInstall.installationId}` : 'github-app',
             status: ghInstall ? 'ACTIVE' : 'NOT_INSTALLED',
           },
+          accounts: ghInstall ? [{ id: `github-app:${ghInstall.installationId}`, label: GITHUB_NATIVE_NAME, status: 'ACTIVE' }] : [],
           agents: mapAgents('github'),
         },
       ]
     : [];
   return [...ghEntry, ...composioApps];
+}
+
+/** Renames one of `person`'s connected accounts; the verified email stays. */
+export async function renameAppAccount(hub: HubService, person: AgentRecord, toolkit: string, id: string, raw: unknown): Promise<{ ok: true; id: string; label: string }> {
+  if (!hub.composio) throw new HubError('unavailable', "This hub doesn't offer tools");
+  const label = typeof raw === 'string' ? raw.trim() : '';
+  if (!label || label.length > 60) throw new HubError('invalid', 'label: 1 to 60 characters');
+  const kit = toolkit.toLowerCase();
+  const owned = (await hub.composio.accounts(person.id)).some((a) => a.id === id && a.toolkit.toLowerCase() === kit);
+  if (!owned) throw new HubError('not_found', 'No such account');
+  const before = (await hub.appAccounts.ofOwner(person.id)).find((a) => a.id === id);
+  await hub.appAccounts.setLabel({ ...before, id, ownerId: person.id, toolkit: kit, label, labelSource: 'user' });
+  return { ok: true, id, label };
+}
+
+/**
+ * Each account with its label. One seen for the first time gets one: its email when the app says (Gmail), else
+ * "<App> N"; kept in appAccounts so a rename sticks.
+ */
+async function labelAccounts(
+  hub: HubService,
+  ownerId: string,
+  toolkit: string,
+  name: string,
+  list: { id: string; status: string }[],
+  labels: Map<string, AppAccount>,
+): Promise<{ id: string; label: string; status: string }[]> {
+  const taken = new Set(list.map((a) => labels.get(a.id)?.label).filter(Boolean));
+  const out = [];
+  for (const a of list) {
+    let rec = labels.get(a.id);
+    if (!rec) {
+      const email = await profileEmail(hub, ownerId, toolkit, a.id);
+      let label = email;
+      for (let n = 1; !label || taken.has(label); n++) label = n === 1 && list.length === 1 ? name : `${name} ${n}`;
+      taken.add(label);
+      rec = { id: a.id, ownerId, toolkit, label, labelSource: email ? 'profile' : 'default', ...(email ? { email } : {}) };
+      await hub.appAccounts.setLabel(rec).catch((err) => console.error('app account label', err));
+    } else if (!rec.email) {
+      // The profile lookup failed before, or it was renamed before ever being listed: try again. A user's label stays.
+      const email = await profileEmail(hub, ownerId, toolkit, a.id);
+      if (email) {
+        rec = { ...rec, email, ...(rec.labelSource === 'default' && !taken.has(email) ? { label: email, labelSource: 'profile' as const } : {}) };
+        await hub.appAccounts.setLabel(rec).catch((err) => console.error('app account label', err));
+      }
+    }
+    out.push({ ...a, label: rec.label });
+  }
+  return out;
+}
+
+/** The address of a connected account, for the apps that tell it. */
+async function profileEmail(hub: HubService, ownerId: string, toolkit: string, accountId: string): Promise<string | undefined> {
+  // ponytail: Gmail only; add an app's profile tool here when people connect two of it.
+  if (toolkit.toLowerCase() !== 'gmail' || !hub.composio) return undefined;
+  const out = await hub.composio.execute(ownerId, 'GMAIL_GET_PROFILE', {}, accountId).catch(() => undefined);
+  const email = (out?.data as { emailAddress?: unknown } | undefined)?.emailAddress;
+  return out?.ok && typeof email === 'string' && email ? email : undefined;
 }
 
 /**

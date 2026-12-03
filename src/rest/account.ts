@@ -269,6 +269,14 @@ export function accountRoutes(router: Router, hub: HubService): void {
     requireAgent,
     json(async (req) => hub.myApps(agentOf(req)!)),
   );
+  /** Renames one of your connected accounts: `{label}`. */
+  router.patch(
+    '/me/apps/:toolkit/accounts/:id',
+    requireAgent,
+    json(async (req) => {
+      return hub.renameAppAccount(agentOf(req)!, String(req.params.toolkit), String(req.params.id), (req.body ?? {}).label);
+    }),
+  );
   router.get(
     '/me/apps/:toolkit/usage',
     requireAgent,

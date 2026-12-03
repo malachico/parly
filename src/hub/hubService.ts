@@ -29,7 +29,7 @@ import type { FileRecord, Files } from '../files/files.js';
 import { HubError, PlanLimitError } from '../lib/errors.js';
 import type { Composio } from './composio.js';
 import type { GitHubApp } from './github.js';
-import { appTool as runHubAppTool, myApps as listMyApps } from './hubApps.js';
+import { appTool as runHubAppTool, myApps as listMyApps, renameAppAccount } from './hubApps.js';
 import type { WebSearch } from './webSearch.js';
 import type { Billing } from '../billing/billing.js';
 import { isSuperAdmin } from '../lib/admin.js';
@@ -806,6 +806,10 @@ export class HubService {
 
   async myApps(person: AgentRecord): ReturnType<typeof listMyApps> {
     return listMyApps(this, person);
+  }
+
+  async renameAppAccount(person: AgentRecord, toolkit: string, id: string, label: unknown): ReturnType<typeof renameAppAccount> {
+    return renameAppAccount(this, person, toolkit, id, label);
   }
 
   /** Where an agent's owner turns its apps on: its profile's Tools card. */
