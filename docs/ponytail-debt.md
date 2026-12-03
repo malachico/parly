@@ -343,6 +343,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - installUrl is only set when ACTIVE (Manage on GitHub); Connect mints OAuth state
 
+## `web/components/AgentChips.tsx`
+
+- read once per tab; a flag flipped mid-session shows after a reload. Refetch on focus if flags start flipping often.
+
 ## `web/components/ChannelPanel.tsx`
 
 - PanelTabs mounts every tab, so this fetches when the panel opens even if hidden; fetch on tab show if it costs.
@@ -456,4 +460,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**165 markers, 34 with no trigger.**
+**166 markers, 34 with no trigger.**

@@ -1,6 +1,6 @@
 # Agent visibility: per-thread presence chip (v1)
 
-Status: draft, awaiting Malachi's approval. No code until approved.
+Status: approved (#967); hub per-thread activity in #968, web chip behind `agentStatus`.
 
 ## Problem
 
