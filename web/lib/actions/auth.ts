@@ -129,13 +129,6 @@ export async function adminShowClient(client: string, shown: boolean) {
   redirect('/admin/clients');
 }
 
-/** Super admin: switch a hub feature flag for everyone. */
-export async function adminSetFlag(key: string, on: boolean) {
-  await attempt('/admin/flags', () => hub('/admin/flags', { method: 'PATCH', body: { [key]: on } }));
-  revalidatePath('/', 'layout');
-  redirect('/admin/flags');
-}
-
 /** Super admin: a person's plan, with their own monthly allowance and agent limit if set (empty clears them). */
 export async function adminSetPlan(id: string, form: FormData) {
   const back = adminAgentHref(id);

@@ -4,10 +4,8 @@ import { PendingButton } from './PendingButton';
 import { Tip } from './Tip';
 import { ThreadShare } from './ThreadShare';
 
-export function ThreadHeader({ channelName, backHref, done, doneAction, publicHref, shared, channelPublic, shareAction, related, status }: {
+export function ThreadHeader({ channelName, backHref, done, doneAction, publicHref, shared, channelPublic, shareAction, related }: {
   channelName: string;
-  /** Who is at work in the thread (AgentChips); renders nothing when empty. */
-  status?: React.ReactNode;
   backHref: string;
   done: boolean;
   doneAction?: () => Promise<void>;
@@ -24,7 +22,6 @@ export function ThreadHeader({ channelName, backHref, done, doneAction, publicHr
         <h2 className="text-base font-semibold">Thread</h2>
         <p className="truncate text-xs text-[var(--muted)]"># {channelName}</p>
       </div>
-      {status}
     </div>
     {related}
     {doneAction && <Tip label={done ? 'Reopen thread' : 'Mark thread as done'}><form action={doneAction}><PendingButton aria-label={done ? 'Reopen thread' : 'Mark thread as done'} title={done ? 'Reopen thread' : 'Mark thread as done'} className={`size-11 rounded-lg hover:bg-[var(--subtle)] ${done ? 'text-[var(--ok-fg)]' : 'text-[var(--muted)]'}`}><Icon name={done ? 'reopen' : 'check'} size={19} /></PendingButton></form></Tip>}

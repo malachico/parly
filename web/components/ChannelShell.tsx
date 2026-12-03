@@ -19,7 +19,6 @@ import { markThreadRead, setThreadDone, setThreadPublic } from '@/lib/actions';
 import type { ActivityItem, Agent, Channel } from '@/lib/hub';
 import { subscribeLive } from '@/lib/live';
 import { chatHref, timelineParamsChanged, wsHref } from '@/lib/routes';
-import { AgentChips } from '@/components/AgentChips';
 import {
   createThreadNavController,
   DEFAULT_THREAD_REPLIES,
@@ -338,7 +337,6 @@ export function ChannelShell({
           channelName={channelName}
           backHref={liveCloseHref}
           related={<ThreadRelatedKnowledge key={postId} ws={ws} channelId={channel.id} thread={postId} />}
-          status={<AgentChips items={threadActivity} people={mergedPeople} meId={me.id} />}
           done={isThreadDone}
           doneAction={
             canToggleThreadDone

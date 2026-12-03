@@ -1,6 +1,6 @@
 # Agent visibility: per-thread presence chip (v1)
 
-Status: approved (#967); hub per-thread activity in #968, web chip behind `agentStatus`.
+Status: approved (#967); hub per-thread activity in #968. The web chip and `agentStatus` flag were built, then removed: the activity dots under the thread already show it.
 
 ## Problem
 
@@ -38,7 +38,7 @@ The one real change is in the hub: `activity` is keyed per thread. Today `docId`
 
 ## Flag
 
-`agentStatus`, default off, toggled by an admin. If no hub-wide flag store exists yet, add the smallest one: a `settings/flags` doc plus `GET/PATCH /admin/flags` (admin only). Both the hub and the web app read the flag. Per-thread activity is always on in the hub (it also fixes cross-thread bleed); the flag only gates the chip, so when it is off the web app doesn't render it.
+Removed with the chip. Per-thread activity is always on in the hub (it also fixes cross-thread bleed).
 
 ## Out of scope
 

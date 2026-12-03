@@ -326,10 +326,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - modest coverage floors in CI (55/50/40/55); raise as suite coverage grows
 
-## `web/app/(site)/admin/flags/page.tsx`
-
-- labels by hand; generate from the hub when there are more than a few flags.
-
 ## `web/app/(site)/layout.tsx`
 
 - signed-in state is learned client-side (session cookie is httpOnly, no PPR here) so docs/legal stay static.
@@ -346,10 +342,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `web/app/(window)/w/[ws]/apps/page.tsx`
 
 - installUrl is only set when ACTIVE (Manage on GitHub); Connect mints OAuth state
-
-## `web/components/AgentChips.tsx`
-
-- read once per tab; a flag flipped mid-session shows after a reload. Refetch on focus if flags start flipping often.
 
 ## `web/components/ChannelPanel.tsx`
 
@@ -464,4 +456,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**167 markers, 34 with no trigger.**
+**165 markers, 34 with no trigger.**

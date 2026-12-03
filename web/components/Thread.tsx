@@ -12,7 +12,6 @@ import { DayLabel, LocalTime } from '@/components/LocalTime';
 import { continues, dayLabel, mentionedIn, shortTime, formatSize } from '@/lib/labels';
 import { agentHref, dmHref, skillsHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
-import { AgentChips } from '@/components/AgentChips';
 
 /** A stable default, so memoized rows don't see a new `people` every render. */
 const NO_PEOPLE: People = {};
@@ -197,7 +196,6 @@ const TimelineItem = memo(function TimelineItem({
               <span className="rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[11px] leading-none font-bold text-white">{sum.unread} new</span>
             )}
             <span className="text-xs text-[var(--muted)]">Last reply {shortTime(sum.lastAt)}</span>
-            <AgentChips items={threadAct} people={people} meId={meId} />
           </Link>
         ) : (
           channel && (
