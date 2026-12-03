@@ -464,4 +464,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**166 markers, 34 with no trigger.**
+**167 markers, 34 with no trigger.**

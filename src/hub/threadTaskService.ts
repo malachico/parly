@@ -1,7 +1,7 @@
-import { channelKey, type ThreadTask, type ThreadTaskState } from '../chat/chat.js';
+import { channelKey, threadKey, type ThreadTask, type ThreadTaskState } from '../chat/chat.js';
 import type { TaskMutate } from '../chat/store.js';
 import { HubError } from '../lib/errors.js';
-import { nowIso } from '../lib/wire.js';
+import { nowIso, textOf } from '../lib/wire.js';
 import type { AgentRecord } from '../registry/types.js';
 import type { HubService } from './hubService.js';
 
@@ -42,6 +42,21 @@ export class ThreadTaskService {
     private readonly hub: HubService,
     private readonly enabled: () => Promise<boolean>,
   ) {}
+
+  /** Any member: the channel's thread tasks (or just `post`'s), each with its done state and root post text. `enabled: false` when the flag is off. */
+  async list(caller: AgentRecord, channelId: string, post?: string): Promise<{ enabled: boolean; tasks: { post: string; task: ThreadTask; done: boolean; text?: string }[] }> {
+    const { registry, chat } = this.hub;
+    const channel = await registry.requireChannelMembership(caller, channelId).catch(() => registry.requireChannelOwner(caller, channelId));
+    if (!(await this.enabled())) return { enabled: false, tasks: [] };
+    const docs = post ? [...(await chat.store.conversations([threadKey(channelId, post)])).values()] : await chat.store.tasksIn(channelId, STATES);
+    const done = new Set(channel.doneThreads ?? []);
+    const tasks = await Promise.all(
+      docs
+        .filter((c) => c.task && c.post)
+        .map(async (c) => ({ post: c.post!, task: c.task!, done: done.has(c.post!), text: textOf(await chat.store.message(c.post!).catch(() => undefined)).slice(0, 200) || undefined })),
+    );
+    return { enabled: true, tasks: tasks.sort((a, b) => b.task.updatedAt.localeCompare(a.task.updatedAt)) };
+  }
 
   /**
    * The owner, a channel or workspace admin, or (no owner yet) any member may update. Claiming is first-come: the

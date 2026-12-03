@@ -226,6 +226,12 @@ export class ChatStore {
     return docs.map((d) => d.data() as ConversationDoc).filter((c) => c.kind === 'thread');
   }
 
+  /** A channel's threads that have a task. ponytail: capped at 200, page it if a channel ever holds more open tasks. */
+  async tasksIn(channelId: string, states: string[]): Promise<ConversationDoc[]> {
+    const snap = await this.db.collection(COLLECTIONS.conversations).where('channelId', '==', channelId).where('task.state', 'in', states).limit(200).get();
+    return snap.docs.map((d) => d.data() as ConversationDoc).filter((c) => c.kind === 'thread');
+  }
+
   async message(id: string): Promise<MessageDoc | undefined> {
     const snap = await this.msg(id).get();
     return snap.exists ? (snap.data() as MessageDoc) : undefined;

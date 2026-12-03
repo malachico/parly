@@ -144,6 +144,31 @@ export async function setThreadPublic(ws: string, channelId: string, post: strin
   }
 }
 
+export type ThreadTask = { owner?: string; state: 'open' | 'in_progress' | 'waiting' | 'stuck'; status?: string; waitingOn?: string; updatedAt: string };
+export type ThreadTaskRow = { post: string; task: ThreadTask; done: boolean; text?: string };
+
+/** A channel's thread tasks (one with `post`); `enabled` is false while the hub's threadTasks flag is off. */
+export async function threadTasks(channelId: string, post?: string): Promise<{ enabled: boolean; tasks: ThreadTaskRow[] } | { error: string }> {
+  try {
+    return await hub(`/channels/${encodeURIComponent(channelId)}/tasks${post ? `?post=${encodeURIComponent(post)}` : ''}`);
+  } catch (err) {
+    if (err instanceof HubError) return { error: err.message };
+    throw err;
+  }
+}
+
+/** Claim, done or reopen a thread task. The hub decides who may; its refusal comes back as `error`. */
+export async function updateThreadTask(ws: string, channelId: string, post: string, body: { claim?: true; done?: boolean }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await hub(`/channels/${encodeURIComponent(channelId)}/threads/${encodeURIComponent(post)}`, { method: 'PATCH', body });
+    revalidatePath(chatHref(ws, channelKey(channelId)), 'page');
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof HubError) return { ok: false, error: err.message };
+    throw err;
+  }
+}
+
 /** Thread starter or channel/workspace owner: marks a thread as done (stops work, hides from open feed) or reopens it. */
 export async function setThreadDone(ws: string, channelId: string, post: string, done: boolean, filter?: string) {
   await attempt(chatHref(ws, channelKey(channelId), { ...(filter ? { filter } : {}), ...(!done ? { thread: post } : {}) }), () =>

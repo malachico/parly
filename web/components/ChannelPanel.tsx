@@ -12,6 +12,7 @@ import { addChannelOwner, addToChannel, createWebhook, deleteWebhook, leaveChann
 import type { Agent, Channel, Schedule, ScopedSkillView, SkillSummaryView, Webhook, Workspace, WorkspaceSlackStatus, WorkspaceTelegramStatus } from '@/lib/hub';
 import { agentHref, channelHref, dmHref, triggersHref, wsHref } from '@/lib/routes';
 import { PendingButton } from '@/components/PendingButton';
+import { TasksFilterLink } from '@/components/ThreadTasks';
 import { plural } from '@/lib/plural';
 
 type Props = {
@@ -402,6 +403,7 @@ export function ChannelPanel({ guest = false, initialTab, workspaceId, channel, 
       <nav aria-label="Thread filter" className="flex gap-3 px-4 pb-3 text-xs">
         <Link href={channelHref(workspaceId, id)} className="text-[var(--accent)] hover:underline">Open threads</Link>
         <Link href={channelHref(workspaceId, id, { filter: 'done' })} className="text-[var(--accent)] hover:underline">Completed threads</Link>
+        <TasksFilterLink ws={workspaceId} channelId={id} />
       </nav>
       <PanelTabs
         key={initialTab ?? 'remembered'}

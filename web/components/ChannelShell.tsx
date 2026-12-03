@@ -15,6 +15,7 @@ import { ThreadRelatedKnowledge } from '@/components/ChannelKnowledge';
 import { ThreadNextSchedule } from '@/components/ThreadNextSchedule';
 import { ThreadView } from '@/components/Thread';
 import { ThreadHeader } from '@/components/ThreadHeader';
+import { ThreadTaskHeader } from '@/components/ThreadTasks';
 import { ErrorNote } from '@/components/ui';
 import { markThreadRead, setThreadDone, setThreadPublic } from '@/lib/actions';
 import type { ActivityItem, Agent, Channel } from '@/lib/hub';
@@ -133,6 +134,8 @@ export function ChannelShell({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [, setTick] = useState(0);
+  // Bumped after setThreadDone resolves: the hub resets the task on reopen, so the task header must refetch.
+  const [taskRefresh, setTaskRefresh] = useState(0);
 
   const controllerRef = useRef<{
     key: string;
@@ -366,6 +369,7 @@ export function ChannelShell({
                   const nextDone = !isThreadDone;
                   controller.updateThreadMeta(postId, { done: nextDone });
                   await setThreadDone(ws, channel.id, postId, nextDone, showDone ? 'done' : undefined);
+                  setTaskRefresh((n) => n + 1);
                 }
               : undefined
           }
@@ -382,6 +386,7 @@ export function ChannelShell({
               : undefined
           }
         />
+        <ThreadTaskHeader key={`task:${postId}`} ws={ws} channelId={channel.id} post={postId} done={isThreadDone} people={mergedPeople} showDoneButton={!canToggleThreadDone} onDone={(done) => controller.updateThreadMeta(postId, { done })} refresh={`${taskRefresh}:${lastSeq}`} />
         <ScrollToBottom key={postId} count={open.replies.length} latest={open.replies.at(-1)?.seq} target="thread-pane-scroll" />
         {markReadKeyRef.current === `${conversationKey}:${postId}:${lastSeq}` && (
           <MarkRead

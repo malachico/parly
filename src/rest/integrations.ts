@@ -443,6 +443,13 @@ export function integrationsRoutes(router: Router, hub: HubService): void {
     }),
   );
 
+  /** Thread tasks in a channel, for members: `{enabled, tasks: [{post, task, done, text}]}`, newest update first; `?post=` for one thread. `enabled: false` (no tasks) when the threadTasks flag is off. */
+  router.get(
+    '/channels/:id/tasks',
+    requireAgent,
+    json(async (req) => hub.threadTasks.list(agentOf(req)!, String(req.params.id), str(req.query.post) || undefined)),
+  );
+
   /** A thread anyone can read: shared on its own, or in a public channel with its post made after it went public. */
   router.get(
     '/public/channels/:id/threads/:post',

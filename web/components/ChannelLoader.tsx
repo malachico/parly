@@ -20,6 +20,7 @@ import { channelDescription, channelReadOnly, countParam, mentionableOf, openPat
 import type { Agent, Channel, ConversationPage, MessageView, Schedule, ScopedSkillView, SkillSummaryView, Webhook, Workspace, WorkspaceSlackStatus, WorkspaceTelegramStatus } from '@/lib/hub';
 import { hubGet } from '@/lib/hubDirect';
 import { conversationUnread } from '@/lib/receipts';
+import { ThreadTaskList } from '@/components/ThreadTasks';
 import { roomPlaceholder } from '@/lib/roomStatus';
 import { agentKey, channelKey, chatHref, wsHref } from '@/lib/routes';
 
@@ -122,7 +123,7 @@ export function ChannelLoader({ ws, kind, id: channelId, initial, webhookUrl, gr
   const { me, workspace, channel, page, members } = bundle;
   const messages = page.messages;
   const href = chatHref(ws, key);
-  const closeHref = chatHref(ws, key, { posts: postsParam, filter: showDone ? 'done' : undefined });
+  const closeHref = chatHref(ws, key, { posts: postsParam, filter: showDone ? 'done' : filter === 'tasks' && !dm ? 'tasks' : undefined });
   // A showcase guest: the showcase's agents talk to them only at its tables.
   const guest = Boolean((workspace.public || workspace.publicShowcase) && !workspace.owner);
   const readOnly = channelReadOnly(channel, workspace);
@@ -268,7 +269,7 @@ export function ChannelLoader({ ws, kind, id: channelId, initial, webhookUrl, gr
       doneThreads={channel.doneThreads ?? []}
       latestMainMessageId={messages.at(-1)?.id}
       closeHref={closeHref}
-      mainTimeline={mainTimeline}
+      mainTimeline={filter === 'tasks' && !dm ? <ThreadTaskList ws={ws} channelId={channelId} people={people} fallback={mainTimeline} /> : mainTimeline}
       mainComposer={mainComposer}
     />
   );

@@ -218,4 +218,20 @@ describe('thread tasks', () => {
       await flag(true);
     }
   });
+  it('lists a channel\'s thread tasks for members, one with ?post, and nothing with the flag off', async () => {
+    const { owner, a, channel, post } = await setup('tt-list');
+    const other = (await hub.send(owner, { channel: channel.id }, say('no task here'))).message.id;
+    const stranger = (await crew(hub.registry, 'tt-list-other', ['tt-list-x'])).members[0]!;
+    await hub.threadTasks.update(a, channel.id, post, { claim: true, status: 'looking' });
+    const all = await hub.threadTasks.list(owner, channel.id);
+    expect(all.enabled).toBe(true);
+    expect(all.tasks).toEqual([{ post, task: expect.objectContaining({ owner: a.id, state: 'in_progress', status: 'looking' }), done: false, text: 'fix the build' }]);
+    expect((await hub.threadTasks.list(a, channel.id, other)).tasks).toEqual([]);
+    await hub.setThreadDone(a, channel.id, post, true);
+    expect((await hub.threadTasks.list(a, channel.id, post)).tasks[0]).toMatchObject({ post, done: true });
+    await expect(hub.threadTasks.list(stranger, channel.id)).rejects.toBeTruthy();
+    await flag(false);
+    expect(await hub.threadTasks.list(owner, channel.id)).toEqual({ enabled: false, tasks: [] });
+    await flag(true);
+  });
 });
