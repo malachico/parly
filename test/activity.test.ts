@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
 import { threadKey } from '../src/chat/chat.js';
+import { ChatStore } from '../src/chat/store.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { crew, testConfig, testDb } from './helpers.js';
 
@@ -123,7 +124,45 @@ describe('live agent activity', () => {
   });
 });
 
-describe('live agent activity, one per agent in a channel', () => {
+describe('live agent activity, one per agent per thread', () => {
+  it('keeps two threads of a channel apart, and posting in one clears only that one', async () => {
+    const hub = createHub({ db: testDb(), config: testConfig() });
+    const { owner, channel, members } = await crew(hub.registry, 'act-two', ['twin']);
+    const bot = members[0]!;
+    const a = (await hub.send(owner, { channel: channel.id }, say('first'))).message;
+    const b = (await hub.send(owner, { channel: channel.id }, say('second'))).message;
+    const [ta, tb] = [threadKey(channel.id, a.id), threadKey(channel.id, b.id)];
+    await hub.setStatus(bot, ta, 'on A');
+    await hub.setStatus(bot, tb, 'on B');
+    expect((await hub.chat.page(owner, ta, 20)).activity).toMatchObject([{ agentId: bot.id, text: 'on A' }]);
+    expect((await hub.chat.page(owner, tb, 20)).activity).toMatchObject([{ agentId: bot.id, text: 'on B' }]);
+    const onChannel = (await hub.chat.page(owner, `channel:${channel.id}`, 20)).activity;
+    expect(onChannel.map((x) => x.thread).sort()).toEqual([a.id, b.id].sort());
+
+    await hub.send(bot, { channel: channel.id, thread: a.id }, say('A done'));
+    expect((await hub.chat.page(owner, ta, 20)).activity).toEqual([]);
+    expect((await hub.chat.page(owner, tb, 20)).activity).toMatchObject([{ agentId: bot.id, text: 'on B' }]);
+    expect((await hub.chat.page(owner, `channel:${channel.id}`, 20)).activity).toMatchObject([{ agentId: bot.id, thread: b.id }]);
+  });
+
+  it("a thread marked done clears that thread's activity, and an old channel-keyed doc for it", async () => {
+    const db = testDb();
+    const hub = createHub({ db, config: testConfig() });
+    const { owner, channel, members } = await crew(hub.registry, 'act-legacy', ['old', 'new']);
+    const [old, neu] = members as [typeof members[0], typeof members[0]];
+    const post = (await hub.send(owner, { channel: channel.id }, say('q'))).message;
+    const other = (await hub.send(owner, { channel: channel.id }, say('q2'))).message;
+    const t = threadKey(channel.id, post.id);
+    // Written before per-thread keys: the thread's state under the channel's doc id.
+    const now = Date.now();
+    await new ChatStore(db).setActivity(`${old!.id}|channel:${channel.id}`, { agentId: old!.id, conversationId: t, channelId: channel.id, state: 'working', atMs: now, untilMs: now + 60_000 });
+    await hub.setStatus(neu!, threadKey(channel.id, other.id), 'elsewhere');
+    expect((await hub.chat.page(owner, t, 20)).activity.map((x) => x.agentId)).toEqual([old!.id]);
+    await hub.chat.activity!.clearThread(channel.id, post.id);
+    expect((await hub.chat.page(owner, t, 20)).activity).toEqual([]);
+    expect((await hub.chat.page(owner, threadKey(channel.id, other.id), 20)).activity.map((x) => x.agentId)).toEqual([neu!.id]);
+  });
+
   it('a thread state replaces the channel one, and stopping wakes the feed', async () => {
     const hub = createHub({ db: testDb(), config: testConfig() });
     const { owner, channel, members } = await crew(hub.registry, 'act-one', ['solo']);

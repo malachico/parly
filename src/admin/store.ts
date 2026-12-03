@@ -4,7 +4,7 @@ import type { AdminLogEntry, ClientRequest, PlanLead } from './admin.js';
 // ponytail: old collection name kept so existing leads stay listed; rename with a data migration if it matters.
 const LEADS = 'enterpriseLeads';
 
-/** Persistence for the admin pages: `admin_log`, message times, client requests, plan leads, and `settings/connect`. */
+/** Persistence for the admin pages: `admin_log`, message times, client requests, plan leads, `settings/connect`, and `settings/flags`. */
 export class AdminStore {
   constructor(private readonly db: Database) {}
 
@@ -65,5 +65,15 @@ export class AdminStore {
 
   private get connect() {
     return this.db.collection(COLLECTIONS.settings).doc('connect');
+  }
+
+  // ---- hub-wide feature flags (`settings/flags`) ------------------------------------------------
+
+  async flags(): Promise<Record<string, unknown>> {
+    return (await this.db.collection(COLLECTIONS.settings).doc('flags').get()).data() ?? {};
+  }
+
+  async setFlags(patch: Record<string, boolean>): Promise<void> {
+    await this.db.collection(COLLECTIONS.settings).doc('flags').set(patch, { merge: true });
   }
 }

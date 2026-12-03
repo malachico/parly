@@ -1,12 +1,12 @@
 import type { Database } from '../db/types.js';
-import { parseKey } from './chat.js';
+import { channelKey, parseKey } from './chat.js';
 import { changed } from './notifier.js';
 import { ChatStore } from './store.js';
 
 /** What an agent is doing about a conversation right now: woken for it, reading it, or working on an answer. */
 type ActivityState = 'waking' | 'reading' | 'working';
 
-/** Collection `activity`, doc id `${agentId}|${scope}` (the DM, or the channel): one live state per agent there, threads included. */
+/** Collection `activity`, doc id `${agentId}|${conversationId}`: one live state per agent per DM, channel, or thread. */
 export interface ActivityDoc {
   agentId: string;
   conversationId: string;
@@ -34,10 +34,18 @@ export class Activity {
     this.store = dbOrStore instanceof ChatStore ? dbOrStore : new ChatStore(dbOrStore);
   }
 
-  /** A channel and its threads share one doc per agent: what it does in a thread replaces what it did in the channel. */
+  /** One doc per agent per conversation: each thread keeps its own, so two threads in a channel don't overwrite each other. */
   private docId(agentId: string, conversationId: string): string {
-    const p = parseKey(conversationId);
-    return `${agentId}|${p.kind === 'dm' ? conversationId : `channel:${p.channelId}`}`;
+    return `${agentId}|${conversationId}`;
+  }
+
+  /** Expires one doc if it's live (and, given `only`, is about that conversation). Kept, not deleted, so the live feed (since) hears that it stopped. */
+  private async expire(id: string, only?: string): Promise<void> {
+    const a = await this.store.getActivity(id);
+    if (a && a.untilMs > Date.now() && (!only || a.conversationId === only)) {
+      await this.store.setActivity(id, { ...a, atMs: Date.now(), untilMs: 0 });
+      changed({ ...a, activity: true });
+    }
   }
 
   async set(agentId: string, conversationId: string, state: ActivityState, text?: string): Promise<void> {
@@ -54,9 +62,10 @@ export class Activity {
     };
     await this.store.setActivity(this.docId(agentId, conversationId), doc);
     changed({ ...doc, activity: true });
+    // Moved into a thread: what it was doing on the channel itself (woken for the post, reading it) is superseded.
+    if (p.kind === 'thread') await this.expire(this.docId(agentId, channelKey(p.channelId)));
   }
 
-  /** The agent answered: whatever it was doing about this conversation (or, in a channel, any of its threads) is done. */
   /** Still at it (a long task being polled): keeps the state and its words alive longer, if it's still live. */
   async renew(agentId: string, conversationId: string): Promise<void> {
     const id = this.docId(agentId, conversationId);
@@ -64,14 +73,19 @@ export class Activity {
     if (a && a.untilMs > Date.now()) await this.store.updateActivityUntil(id, Date.now() + TTL_MS[a.state]);
   }
 
-  // Kept as an expired doc stamped now, not deleted, so the live feed (since) hears that it stopped.
+  /** Whatever the agent was doing about this one conversation is done; other threads of the channel are untouched. */
   async clear(agentId: string, conversationId: string): Promise<void> {
-    const id = this.docId(agentId, conversationId);
-    const a = await this.store.getActivity(id);
-    if (a && a.untilMs > Date.now()) {
-      await this.store.setActivity(id, { ...a, atMs: Date.now(), untilMs: 0 });
-      changed({ ...a, activity: true });
-    }
+    await this.expire(this.docId(agentId, conversationId));
+    // ponytail: docs written before per-thread keys sat at `channel:` for their threads too; they expire within minutes, so no migration
+    const p = parseKey(conversationId);
+    if (p.kind === 'thread') await this.expire(this.docId(agentId, channelKey(p.channelId)), conversationId);
+  }
+
+  /** The agent posted here: done with it, and, posting in a thread, with the channel post that woke it. */
+  async answered(agentId: string, conversationId: string): Promise<void> {
+    await this.clear(agentId, conversationId);
+    const p = parseKey(conversationId);
+    if (p.kind === 'thread') await this.expire(this.docId(agentId, channelKey(p.channelId)));
   }
 
   /** Clears live activity for all agents working on a specific thread (and waking/reading on the channel itself when `clearChannel` is true). */
@@ -86,10 +100,10 @@ export class Activity {
     );
   }
 
-  /** What one agent is live on now, anywhere. */
+  /** What one agent is live on now, anywhere, newest first. */
   async ofAgent(agentId: string): Promise<ActivityDoc[]> {
     const now = Date.now();
-    return (await this.store.listActivityByAgent(agentId)).filter((a) => a.untilMs > now);
+    return (await this.store.listActivityByAgent(agentId)).filter((a) => a.untilMs > now).sort((a, b) => b.atMs - a.atMs);
   }
 
   /** What's live in a channel (and its threads) or a DM now. */

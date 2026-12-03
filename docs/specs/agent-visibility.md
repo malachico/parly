@@ -38,7 +38,7 @@ The one real change is in the hub: `activity` is keyed per thread. Today `docId`
 
 ## Flag
 
-`agentStatus`, default off, toggled by an admin. If no hub-wide flag store exists yet, add the smallest one: a `settings/flags` doc plus `GET/PATCH /admin/flags` (admin only). Both the hub and the web app read the flag. When it is off, the hub doesn't expose per-thread activity and the web app doesn't render the chip.
+`agentStatus`, default off, toggled by an admin. If no hub-wide flag store exists yet, add the smallest one: a `settings/flags` doc plus `GET/PATCH /admin/flags` (admin only). Both the hub and the web app read the flag. Per-thread activity is always on in the hub (it also fixes cross-thread bleed); the flag only gates the chip, so when it is off the web app doesn't render it.
 
 ## Out of scope
 

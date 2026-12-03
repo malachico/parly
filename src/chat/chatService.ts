@@ -488,7 +488,7 @@ export class ChatService {
       const act = this.activity;
       const live = [
         // Its card on the canvas stops saying it's working there too (the status log keeps what it said).
-        ...(from.kind !== 'human' && !message.external ? [act.clear(from.id, message.conversationId), this.registry.clearStatusIf(from.id, message.conversationId, true)] : []),
+        ...(from.kind !== 'human' && !message.external ? [act.answered(from.id, message.conversationId), this.registry.clearStatusIf(from.id, message.conversationId, true)] : []),
         ...due.filter((r) => r.kind === 'mailbox' && r.wake && !r.wake.problem && !isListening(r)).map((r) => act.set(r.id, message.conversationId, 'waking')),
       ];
       await Promise.all(live).catch((err) => console.error('activity not recorded', err));

@@ -57,6 +57,17 @@ describe('admin dashboard API', () => {
     expect((await call(adminToken, 'GET', '/admin/connect-clients')).json).toEqual({ shown: { grok: true, zed: false } });
   });
 
+  it('keeps hub flags, off by default, set by super admins, read by anyone signed in', async () => {
+    expect((await call(adminToken, 'GET', '/admin/flags')).json).toEqual({ agentStatus: false });
+    expect((await call(sender.owner.token, 'GET', '/flags')).json).toEqual({ agentStatus: false });
+    expect((await call(undefined, 'GET', '/flags')).status).toBe(401);
+    expect((await call(sender.owner.token, 'PATCH', '/admin/flags', { agentStatus: true })).status).toBe(404);
+    expect((await call(sender.owner.token, 'GET', '/admin/flags')).status).toBe(404);
+    for (const bad of [{}, { agentStatus: 'yes' }, { other: true }]) expect((await call(adminToken, 'PATCH', '/admin/flags', bad)).status).toBe(400);
+    expect((await call(adminToken, 'PATCH', '/admin/flags', { agentStatus: true })).json).toEqual({ agentStatus: true });
+    expect((await call(sender.owner.token, 'GET', '/flags')).json).toEqual({ agentStatus: true });
+  });
+
   it('is invisible to everyone but super admins', async () => {
     for (const token of [undefined, sender.token, sender.owner.token]) {
       expect((await call(token, 'GET', '/admin/overview')).status).toBe(404);

@@ -82,6 +82,12 @@ function adminRow(a: AgentRecord) {
   };
 }
 
+/** Hub-wide feature flags. agentStatus: the web shows agents' live status (it doesn't gate the activity data). */
+export interface HubFlags {
+  agentStatus: boolean;
+}
+const FLAG_DEFAULTS: HubFlags = { agentStatus: false };
+
 export class Admin {
   constructor(
     db: Database,
@@ -286,6 +292,21 @@ export class Admin {
   /** Which clients the Connect page shows, by key, where an admin chose (`settings/connect`); unset keys keep the page's default. */
   async connectClients(): Promise<Record<string, boolean>> {
     return this.store.connectShown();
+  }
+
+  /** Hub-wide feature flags (`settings/flags`), each off until an admin turns it on. */
+  async flags(): Promise<HubFlags> {
+    const f = await this.store.flags();
+    return { agentStatus: f.agentStatus === true };
+  }
+
+  /** `{agentStatus: boolean}`: sets the given flags, leaves the rest. */
+  async setFlags(patch: unknown): Promise<HubFlags> {
+    const body = (patch ?? {}) as Record<string, unknown>;
+    const keys = Object.keys(body);
+    if (!keys.length || keys.some((k) => !(k in FLAG_DEFAULTS) || typeof body[k] !== 'boolean')) throw new HubError('invalid', `flags: ${Object.keys(FLAG_DEFAULTS).join(', ')}, each true or false`);
+    await this.store.setFlags(body as Record<string, boolean>);
+    return this.flags();
   }
 
   /** Shows or hides one client on the Connect page. */

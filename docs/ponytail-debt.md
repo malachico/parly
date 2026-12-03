@@ -91,6 +91,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/chat/activity.ts`
 
+- docs written before per-thread keys sat at `channel:` for their threads too; they expire within minutes, so no migration
 - reads up to 500 activity changes since the cursor (oldest first, so the cursor resumes past them) and filters in memory; an index on (channelId, atMs) when it's busy
 
 ## `src/chat/chatService.ts`
@@ -455,4 +456,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**164 markers, 34 with no trigger.**
+**165 markers, 34 with no trigger.**
