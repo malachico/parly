@@ -21,6 +21,8 @@ const sweep = setInterval(() => {
   void hub.scheduleService.runSchedules().catch((err) => console.error('scheduled messages failed', err));
   // Seat recounts and Pro cancel undos that Paddle refused (retryBilling logs its own errors).
   void retryBilling(hub);
+  // Thread tasks past their next check: remind the owner, then escalate (threadTasks flag).
+  void hub.threadTasks.sweep().catch((err) => console.error('thread task sweep failed', err));
 }, config.wakeSweepMs);
 sweep.unref();
 

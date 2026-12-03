@@ -1,6 +1,7 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHub } from '../src/app.js';
 import { threadKey } from '../src/chat/chat.js';
+import { isFor } from '../src/chat/chatService.js';
 import { COLLECTIONS, type Database } from '../src/db/types.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { crew, testConfig, testDb, testPerson } from './helpers.js';
@@ -233,5 +234,88 @@ describe('thread tasks', () => {
     await flag(false);
     expect(await hub.threadTasks.list(owner, channel.id)).toEqual({ enabled: false, tasks: [] });
     await flag(true);
+  });
+
+  describe('sweep', () => {
+    // Due in 2001: no other test's task is due then.
+    const due = '2001-01-01T00:00:00.000Z';
+    const at = (min: number) => new Date(Date.parse(due) + min * 60_000);
+    const task = (channelId: string, post: string) => hub.chat.store.conversation(threadKey(channelId, post)).then((c) => c?.task);
+
+    it('reminds the owner once, then escalates to the channel owners once and marks it stuck', async () => {
+      const { owner, a, channel, post } = await setup('tt-sweep');
+      await hub.threadTasks.update(a, channel.id, post, { claim: true, status: 'waiting on CI', nextCheckAt: due });
+      const v = (await task(channel.id, post))!.version;
+
+      expect(await Promise.all([hub.threadTasks.sweep(at(1)), hub.threadTasks.sweep(at(1))]).then((n) => n[0]! + n[1]!)).toBe(1);
+      const remind = (await hub.chat.store.message(`task-remind-${post}-v${v}`))!;
+      expect(remind).toMatchObject({ fromId: 'parly', external: true, mentions: [a.id], meta: { system: true } });
+      expect(remind.parts[0]!.text).toContain(`@${a.name} reminder`);
+      expect(isFor(a, remind)).toBe(true);
+      const reminded = (await task(channel.id, post))!;
+      expect(reminded).toMatchObject({ version: v + 1, remindedAt: at(1).toISOString(), nextCheckAt: at(31).toISOString(), updatedBy: a.id });
+
+      expect(await hub.threadTasks.sweep(at(20))).toBe(0);
+      expect(await hub.threadTasks.sweep(at(32))).toBe(1);
+      expect(await hub.threadTasks.sweep(at(33))).toBe(0);
+      const stuck = (await hub.chat.store.message(`task-stuck-${post}-v${v + 1}`))!;
+      expect(stuck).toMatchObject({ fromId: 'parly', mentions: [owner.id] });
+      expect((await task(channel.id, post))!).toMatchObject({ state: 'stuck', version: v + 2 });
+      expect((await task(channel.id, post))!.nextCheckAt).toBeUndefined();
+    });
+
+    it("restarts the cycle when the owner updates, and skips when a concurrent update wins", async () => {
+      const { a, channel, post } = await setup('tt-sweep-cas');
+      await hub.threadTasks.update(a, channel.id, post, { claim: true, nextCheckAt: due });
+      await hub.threadTasks.sweep(at(1));
+      // An update after the reminder drops it: the next due check reminds again rather than escalating.
+      const t = await hub.threadTasks.update(a, channel.id, post, { status: 'still on it', nextCheckAt: due });
+      expect(t.remindedAt).toBeUndefined();
+
+      const stale = (await hub.chat.store.conversation(threadKey(channel.id, post)))!;
+      await hub.threadTasks.update(a, channel.id, post, { status: 'raced' });
+      const spy = vi.spyOn(hub.chat.store, 'dueThreadTasks').mockResolvedValueOnce([stale]);
+      expect(await hub.threadTasks.sweep(at(2))).toBe(0);
+      spy.mockRestore();
+      expect(await hub.chat.store.message(`task-remind-${post}-v${t.version}`)).toBeUndefined();
+      expect((await task(channel.id, post))!).toMatchObject({ version: t.version + 1, status: 'raced' });
+      expect((await task(channel.id, post))!.remindedAt).toBeUndefined();
+    });
+
+    it('ignores done threads (and clears their check) and does nothing with the flag off', async () => {
+      const { a, channel, post } = await setup('tt-sweep-done');
+      await hub.threadTasks.update(a, channel.id, post, { claim: true, nextCheckAt: due });
+      await flag(false);
+      expect(await hub.threadTasks.sweep(at(1))).toBe(0);
+      expect((await task(channel.id, post))!.remindedAt).toBeUndefined();
+      await flag(true);
+
+      const stale = (await hub.chat.store.conversation(threadKey(channel.id, post)))!;
+      await hub.setThreadDone(a, channel.id, post, true);
+      const spy = vi.spyOn(hub.chat.store, 'dueThreadTasks').mockResolvedValueOnce([stale]);
+      expect(await hub.threadTasks.sweep(at(1))).toBe(0);
+      spy.mockRestore();
+      expect(await hub.chat.store.message(`task-remind-${post}-v${stale.task!.version}`)).toBeUndefined();
+      expect((await hub.chat.store.conversation(threadKey(channel.id, post)))!.doneAt).toBeDefined();
+    });
+
+    it('clears due-but-done threads so they cannot fill the batch and starve a live task', async () => {
+      const { a, channel, post } = await setup('tt-sweep-starve');
+      const early = '2000-01-01T00:00:00.000Z';
+      // More done threads than one sweep batch (20), all due, written before the live one.
+      for (let i = 0; i < 25; i++) {
+        const id = threadKey(channel.id, `starve-${i}`);
+        await db.collection(COLLECTIONS.conversations).doc(id).set({
+          id, kind: 'thread', channelId: channel.id, post: `starve-${i}`, doneAt: early, doneBy: a.id,
+          task: { owner: a.id, state: 'in_progress', nextCheckAt: early, version: 1, updatedAt: early, updatedBy: a.id },
+        });
+      }
+      const live = await hub.threadTasks.update(a, channel.id, post, { claim: true, nextCheckAt: early });
+      const now = new Date(Date.parse(early) + 60_000);
+      await hub.threadTasks.sweep(now);
+      await hub.threadTasks.sweep(now);
+      expect(await hub.chat.store.message(`task-remind-${post}-v${live.version}`)).toBeDefined();
+      expect((await hub.chat.store.conversation(threadKey(channel.id, 'starve-0')))!.task!.nextCheckAt).toBeUndefined();
+    });
   });
 });

@@ -33,6 +33,8 @@ export interface ThreadTask {
   /** ISO time to look at it again. */
   nextCheckAt?: string;
   pr?: string;
+  /** When the sweeper reminded the owner that nextCheckAt passed; any update clears it. */
+  remindedAt?: string;
   /** Bumped on every write. */
   version: number;
   updatedAt: string;
@@ -123,7 +125,7 @@ export interface MessageDoc {
   /** Channel posts: whether the thread is marked as done, so `page()` can filter `threads=open|done` in the query. */
   done?: boolean;
   /** `webhook`: posted by a channel's incoming webhook (an outside service) as the person who made it. */
-  meta?: { roomThread?: string; agent?: string; webhook?: { id: string; name: string }; scheduled?: boolean; skills?: SkillShown[] };
+  meta?: { roomThread?: string; agent?: string; webhook?: { id: string; name: string }; scheduled?: boolean; skills?: SkillShown[]; system?: boolean };
   /** Its copies in Slack (the Slack bridge): where it was written, or where the bridge posted it. */
   slack?: SlackCopy[];
   /** Its copies in Telegram (the Telegram bridge): where it was written, or where the bridge posted it. */

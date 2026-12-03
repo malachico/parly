@@ -167,7 +167,8 @@ export function isFor(agent: Pick<AgentRecord, 'id' | 'kind'>, m: MessageDoc): b
   // agent (24 "branch changed" in your own conversation aren't news to you; what the agent says about them is).
   // An agent's own trigger (⏰) is its cue to work, like a webhook's post.
   if (m.fromId === agent.id && !(m.meta?.scheduled && agent.kind !== 'human') && (!m.meta?.webhook || m.conversationId.startsWith('dm:'))) return false;
-  if (m.external && agent.kind !== 'human') return false;
+  // The hub's own task reminders (meta.system) reach the agents they tag.
+  if (m.external && !m.meta?.system && agent.kind !== 'human') return false;
   // Addressed (a room's turn): the room keeps its own count of turns.
   if (m.to) return m.to.includes(agent.id);
   if (m.forAgents && agent.kind !== 'human' && !m.forAgents.includes(agent.id)) return false;
@@ -254,7 +255,8 @@ export class ChatService {
       quote = await this.quote(input.replyTo, key, post.id);
       const existing = await this.store.conversation(key);
       if (isDoneThread(channel, post.id) || existing?.doneAt) {
-        if ((from.kind !== 'human' && !input.external) || Boolean(input.meta?.webhook)) {
+        // System posts (the task sweeper's reminders) never reopen a done thread.
+        if ((from.kind !== 'human' && !input.external) || Boolean(input.meta?.webhook || input.meta?.system)) {
           await this.activity?.clear(from.id, key).catch(() => {});
           throw new HubError('invalid', 'Thread is marked as done');
         }

@@ -198,6 +198,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - `no-trigger` three failures in a row pause it; the owner sees why in the channel panel
 
+## `src/hub/threadTaskService.ts`
+
+- fixed batch, because every post spends the hub-wide 'parly' sender's 60/min budget; a dedicated limiter bucket if more is due per tick.
+
 ## `src/hub/triggers.ts`
 
 - `no-trigger` depth 3, 25 lines, 300 characters a value; enough to know what happened, the agent can look up the rest.
@@ -464,4 +468,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**167 markers, 34 with no trigger.**
+**168 markers, 34 with no trigger.**

@@ -197,6 +197,6 @@ describe('scheduled messages', () => {
   it('/tick runs only with the secret', async () => {
     expect((await call(undefined, 'POST', '/tick')).status).toBe(404);
     expect((await call(undefined, 'POST', '/tick', undefined, { 'x-tick-secret': 'wrong-secret-of-same-len' })).status).toBe(404);
-    expect((await call(undefined, 'POST', '/tick', undefined, { 'x-tick-secret': SECRET })).json).toEqual({ ran: 0, woken: 0, slept: 0, appEvents: 0 });
+    expect((await call(undefined, 'POST', '/tick', undefined, { 'x-tick-secret': SECRET })).json).toEqual({ ran: 0, woken: 0, slept: 0, appEvents: 0, tasks: 0 });
   });
 });

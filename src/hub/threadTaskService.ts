@@ -1,5 +1,6 @@
 import { channelKey, threadKey, type ThreadTask, type ThreadTaskState } from '../chat/chat.js';
 import type { TaskMutate } from '../chat/store.js';
+import { isDoneThread } from '../registry/types.js';
 import { HubError } from '../lib/errors.js';
 import { nowIso, textOf } from '../lib/wire.js';
 import type { AgentRecord } from '../registry/types.js';
@@ -9,6 +10,9 @@ const STATES: ThreadTaskState[] = ['open', 'in_progress', 'waiting', 'stuck'];
 const STATUS_MAX = 200;
 const WAITING_MAX = 200;
 const PR_MAX = 500;
+const REMIND_GRACE_MS = 30 * 60_000;
+// ponytail: fixed batch, because every post spends the hub-wide 'parly' sender's 60/min budget; a dedicated limiter bucket if more is due per tick.
+const SWEEP_BATCH = 20;
 
 /** A change to a thread's task. `null` or `''` clears a field; unset leaves it. `claim`: become its owner if it has none. `expectedVersion`: apply only if the task is at that version (0: no task yet). */
 export interface ThreadTaskPatch {
@@ -128,5 +132,59 @@ export class ThreadTaskService {
       return Object.fromEntries(Object.entries(stamped).filter(([, v]) => v !== undefined)) as Omit<ThreadTask, 'version'>;
     };
     return { workspaceId: channel.workspaceId, mutate };
+  }
+
+  /**
+   * Tasks past nextCheckAt: the first time, one reminder tagging the owner and a 30-minute grace; if nothing changed
+   * since, the task goes stuck with one escalation tagging the channel's owners. Every write is a compare-and-set on
+   * the task's version (a concurrent update wins, the sweep skips), and message ids are fixed per version, so a
+   * doubled tick posts once. The hub posts as "Parly", not as a person.
+   */
+  async sweep(now = new Date()): Promise<number> {
+    if (!(await this.enabled())) return 0;
+    const { registry, chat } = this.hub;
+    let acted = 0;
+    for (const conv of await chat.store.dueThreadTasks(now.toISOString(), SWEEP_BATCH)) {
+      const task = conv.task!;
+      const { nextCheckAt: _, ...rest } = task;
+      try {
+        const channel = conv.channelId ? await registry.channelDoc(conv.channelId) : undefined;
+        if (!channel || channel.archived || !conv.post || conv.doneAt || isDoneThread(channel, conv.post)) {
+          await chat.store.casThreadTask(conv.id, task.version, { ...rest, version: task.version + 1 });
+          continue;
+        }
+        const active = async (id?: string) => {
+          const a = id ? await registry.get(id) : undefined;
+          return a && !a.archived && (a.channels ?? []).includes(channel.id) ? a : undefined;
+        };
+        const owner = await active(task.owner);
+        const admins = (await Promise.all([...new Set([channel.ownerId, ...(channel.ownerIds ?? [])])].map(active))).filter((a) => !!a);
+        // Posting needs a member to post through; the message itself is the hub's (external 'parly').
+        const via = owner ?? admins[0];
+        const escalate = !!task.remindedAt; // owner writes rebuild the task without it
+        const next: ThreadTask = escalate
+          ? { ...rest, state: 'stuck', version: task.version + 1 }
+          : { ...task, remindedAt: now.toISOString(), nextCheckAt: new Date(now.getTime() + REMIND_GRACE_MS).toISOString(), version: task.version + 1 };
+        if (!(await chat.store.casThreadTask(conv.id, task.version, next))) continue;
+        if (!via) {
+          console.warn('thread task sweep: no active member to post through', conv.id);
+          continue;
+        }
+        const tags = (escalate ? admins : owner ? [owner] : []).map((a) => `@${a.name}`).join(' ');
+        const text = escalate
+          ? `${tags} this task is stuck: no update since the reminder.`.trim()
+          : `${tags} reminder: this task is past its check time${task.status ? ` (status: ${task.status})` : ''}. Update it or mark the thread done.`.trim();
+        await chat.post(via, { channelId: channel.id, thread: conv.post }, {
+          id: `task-${escalate ? 'stuck' : 'remind'}-${conv.post}-v${task.version}`,
+          parts: [{ text }],
+          external: { id: 'parly', name: 'Parly' },
+          meta: { system: true },
+        });
+        acted++;
+      } catch (err) {
+        console.error('thread task sweep', conv.id, err);
+      }
+    }
+    return acted;
   }
 }

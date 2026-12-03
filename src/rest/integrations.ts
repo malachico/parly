@@ -374,16 +374,17 @@ export function integrationsRoutes(router: Router, hub: HubService): void {
       const secret = req.app.locals.tickSecret as string | undefined;
       const given = req.get('x-tick-secret') ?? '';
       if (!secret || given.length !== secret.length || !timingSafeEqual(Buffer.from(given), Buffer.from(secret))) throw new HubError('not_found', 'Not found');
-      const [ran, woken, slept, slack, telegram, appEvents] = await Promise.all([
+      const [ran, woken, slept, slack, telegram, appEvents, tasks] = await Promise.all([
         hub.scheduleService.runSchedules(),
         hub.wakeService.wakeSweep(),
         hub.computers.sweep(),
         hub.slack?.sweep() ?? 0,
         hub.telegram?.sweep() ?? 0,
         hub.appEvents.sweep(),
+        hub.threadTasks.sweep(),
         retryBilling(hub),
       ]);
-      return { ran, woken, slept, appEvents, ...(hub.slack ? { slack } : {}), ...(hub.telegram ? { telegram } : {}) };
+      return { ran, woken, slept, appEvents, tasks, ...(hub.slack ? { slack } : {}), ...(hub.telegram ? { telegram } : {}) };
     }),
   );
 
