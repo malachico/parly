@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
+import { headers } from 'next/headers';
 import { Analytics } from '@vercel/analytics/next';
 import { SITE_URL } from '@/lib/site';
 import './globals.css';
@@ -28,12 +29,15 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, view
 const THEME_SCRIPT = `(function(){var m=matchMedia('(prefers-color-scheme: dark)');function a(){var t;try{t=localStorage.getItem('parly.theme')}catch(e){}document.documentElement.dataset.theme=t==='dark'||(t!=='light'&&m.matches)?'dark':'light'}a();m.addEventListener('change',a);window.addEventListener('parly-theme',a)})()`;
 
 /** Fonts and the page; the chat window's rail lives in app/(window)/layout.tsx. */
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // The CSP nonce from proxy.ts; reading it makes every page render per request.
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     // The theme script sets data-theme before React hydrates.
     <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
       <head>
         <script
+          nonce={nonce}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: static theme-init script, no user input; must run inline before first paint to avoid a flash
           dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }}
         />
