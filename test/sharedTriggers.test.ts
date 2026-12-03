@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
@@ -8,12 +8,16 @@ const TYPES = [{ slug: 'GITHUB_PULL_REQUEST_EVENT', name: 'Pull Request Event', 
 /** A hub whose Composio knows one GitHub account and trigger type, and records what it was asked. */
 async function setup() {
   const calls: string[] = [];
+  const accounts = [{ id: 'ca_gh', status: 'ACTIVE', toolkit: { slug: 'github' } }];
   const composioFetch = (async (url: string, init?: RequestInit) => {
     const u = new URL(url);
     calls.push(`${init?.method ?? 'GET'} ${u.pathname.replace('/api/v3.1', '')}`);
-    if (u.pathname.endsWith('/connected_accounts')) return Response.json({ items: [{ id: 'ca_gh', status: 'ACTIVE', toolkit: { slug: 'github' } }] });
+    if (u.pathname.endsWith('/connected_accounts')) return Response.json({ items: accounts });
     if (u.pathname.endsWith('/triggers_types')) return Response.json({ items: TYPES });
-    if (u.pathname.endsWith('/upsert')) return Response.json({ trigger_id: 'ti_pr' });
+    if (u.pathname.endsWith('/upsert')) {
+      const account = JSON.parse(String(init?.body)).connected_account_id;
+      return Response.json({ trigger_id: account === 'ca_gh' ? 'ti_pr' : `ti_${account}` });
+    }
     return Response.json({ status: 'deleted' });
   }) as typeof fetch;
   const cloudFetch = (async () => Response.json({ candidates: [{ content: { parts: [{ text: 'PASS' }] } }] })) as typeof fetch;
@@ -27,7 +31,7 @@ async function setup() {
   person = (await hub.registry.get(person.id))!;
   const event = (id: string, text: string) => ({ id, type: 'composio.trigger.message', metadata: { trigger_id: 'ti_pr' }, data: { action: 'opened', pull_request: { title: text } } });
   const page = async (key: string) => (await hub.chat.page(person, key, 20)).messages.filter((m) => m.meta?.webhook);
-  return { hub, calls, person, dev, rev: (await hub.registry.get(rev.id))!, event, page };
+  return { hub, calls, accounts, person, dev, rev: (await hub.registry.get(rev.id))!, event, page };
 }
 
 describe('shared triggers: sources and listeners', () => {
@@ -99,6 +103,39 @@ describe('shared triggers: sources and listeners', () => {
     expect(calls.filter((c) => c.endsWith('/upsert'))).toHaveLength(2);
     // Turning Rev's listener back on by hand checks the same: its agent is archived, so no.
     await expect(hub.triggerService.updateListener(person, source.id, revInDev.id, { enabled: true })).rejects.toThrow(/archived/);
+  });
+
+  it('two accounts of one app: says which to pick, watches the one picked, each its own source', async () => {
+    const { hub, calls, accounts, person } = await setup();
+    accounts.push({ id: 'ca_gh2', status: 'ACTIVE', toolkit: { slug: 'github' } });
+    const pr = { slug: 'GITHUB_PULL_REQUEST_EVENT', config: { owner: 'acme', repo: 'web' } };
+    await expect(hub.triggerService.ensureSource(person, pr)).rejects.toThrow(/Which GitHub account\? .*ca_gh, ca_gh2/);
+    await expect(hub.triggerService.ensureSource(person, { ...pr, account: 'nope' })).rejects.toThrow(/No GitHub account "nope"/);
+    expect(calls.filter((c) => c.endsWith('/upsert'))).toHaveLength(0);
+    const second = await hub.triggerService.ensureSource(person, { ...pr, account: 'ca_gh2' });
+    const first = await hub.triggerService.ensureSource(person, { ...pr, account: 'ca_gh' });
+    expect([first.connectedAccountId, first.composioId, second.connectedAccountId, second.composioId]).toEqual(['ca_gh', 'ti_pr', 'ca_gh2', 'ti_ca_gh2']);
+    expect((await hub.triggerService.ensureSource(person, { ...pr, account: 'ca_gh2' })).id).toBe(second.id);
+  });
+
+  it('two accounts with the same label (any case): asks which by id, never picks one', async () => {
+    const { hub, person } = await setup();
+    vi.spyOn(hub.composio!, 'accounts').mockResolvedValue([
+      { id: 'ca_1', toolkit: 'github', status: 'ACTIVE', label: 'Work' },
+      { id: 'ca_2', toolkit: 'github', status: 'ACTIVE', label: 'work' },
+    ] as never);
+    const pr = { slug: 'GITHUB_PULL_REQUEST_EVENT', config: { owner: 'acme', repo: 'web' } };
+    await expect(hub.triggerService.ensureSource(person, { ...pr, account: 'WORK' })).rejects.toThrow(/Several GitHub accounts are called "WORK".*ca_1, ca_2/);
+    expect((await hub.triggerService.ensureSource(person, { ...pr, account: 'ca_2' })).connectedAccountId).toBe('ca_2');
+  });
+
+  it("restore re-watches the same account, never another one of the app", async () => {
+    const { hub, calls, accounts, person } = await setup();
+    const source = await hub.triggerService.ensureSource(person, { slug: 'GITHUB_PULL_REQUEST_EVENT', config: { owner: 'acme', repo: 'web' } });
+    await hub.triggerService.archiveSource(person, source.id);
+    accounts.splice(0, 1, { id: 'ca_other', status: 'ACTIVE', toolkit: { slug: 'github' } });
+    await expect(hub.triggerService.restoreSource(person, source.id)).rejects.toThrow(/Connect GitHub in Tools again/);
+    expect(calls.filter((c) => c.endsWith('/upsert'))).toHaveLength(1);
   });
 
   it('turning the last listener off archives the source and releases Composio; the old routes still work', async () => {

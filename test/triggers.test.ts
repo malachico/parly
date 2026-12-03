@@ -179,6 +179,7 @@ describe('triggers', () => {
     expect((await hub.triggerService.triggerTypes(person)).map((a) => [a.app, a.types.map((t) => t.slug)])).toEqual([
       ['Gmail', ['GMAIL_NEW_GMAIL_MESSAGE']],
     ]);
+    expect((await hub.triggerService.triggerTypes(person))[0]!.accounts).toEqual([{ id: 'ca_gmail', label: 'ca_gmail' }]);
     await expect(hub.triggerService.createTrigger(person, agent.id, { slug: 'GITHUB_PULL_REQUEST_EVENT', config: { owner: 'acme' } })).rejects.toThrow(/Fill in repo/);
     await expect(hub.triggerService.createTrigger(person, agent.id, { slug: 'SLACK_NEW_MESSAGE' })).rejects.toThrow(/Connect the app/);
     const t = await hub.triggerService.createTrigger(person, agent.id, {

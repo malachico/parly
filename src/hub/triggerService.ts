@@ -62,17 +62,19 @@ export class TriggerService {
   private static readonly MAX_TRIGGERS = 100;
 
   /** What the owner's connected apps can tell an agent about (GET /me/trigger-types): each app's triggers, by app. */
-  async triggerTypes(person: AgentRecord): Promise<{ toolkit: string; app: string; types: TriggerType[] }[]> {
-    const out: { toolkit: string; app: string; types: TriggerType[] }[] = [];
+  async triggerTypes(person: AgentRecord): Promise<{ toolkit: string; app: string; types: TriggerType[]; accounts?: { id: string; label: string }[] }[]> {
+    const out: { toolkit: string; app: string; types: TriggerType[]; accounts?: { id: string; label: string }[] }[] = [];
     if (this.githubTriggersEnabled) {
       out.push({ toolkit: 'github', app: appName('github'), types: GITHUB_TRIGGER_TYPES });
     }
     if (!this.composio) return out;
-    const apps = [...new Set((await this.composio.accounts(person.id)).filter((a) => a.status === 'ACTIVE').map((a) => a.toolkit))].filter(
+    const active = (await this.composio.accounts(person.id)).filter((a) => a.status === 'ACTIVE');
+    const apps = [...new Set(active.map((a) => a.toolkit))].filter(
       (t) => t !== 'github' && !out.some((g) => g.toolkit === t),
     );
     const lists = await Promise.all(apps.map((t) => this.composio!.triggerTypes(t).catch(() => [] as TriggerType[])));
-    return [...out, ...apps.map((toolkit, i) => ({ toolkit, app: appName(toolkit), types: lists[i]! })).filter((a) => a.types.length)];
+    const accounts = (toolkit: string) => active.filter((a) => a.toolkit === toolkit).map((a) => ({ id: a.id, label: accountLabel(a) }));
+    return [...out, ...apps.map((toolkit, i) => ({ toolkit, app: appName(toolkit), types: lists[i]!, accounts: accounts(toolkit) })).filter((a) => a.types.length)];
   }
 
   /**
@@ -83,12 +85,12 @@ export class TriggerService {
   async createTrigger(
     person: AgentRecord,
     agentId: string,
-    input: { slug?: unknown; kind?: unknown; config?: unknown; from?: unknown; subject?: unknown; contains?: unknown; channelId?: unknown; task?: unknown; grantTool?: unknown },
+    input: { slug?: unknown; kind?: unknown; config?: unknown; account?: unknown; from?: unknown; subject?: unknown; contains?: unknown; channelId?: unknown; task?: unknown; grantTool?: unknown },
   ): Promise<AgentTrigger> {
     const agent = await this.hub.ownedBot(person, agentId);
     if (agent.webhookChannel) throw new HubError('invalid', "An incoming webhook isn't told about events");
     const slug = typeof input.slug === 'string' && input.slug ? input.slug : input.kind === 'gmail' || input.kind === undefined ? GMAIL_SLUG : '';
-    const source = await this.ensureSource(person, { slug, config: input.config });
+    const source = await this.ensureSource(person, { slug, config: input.config, account: input.account });
     const listener = await this.addListener(person, source.id, {
       agentId: agent.id,
       channelId: input.channelId,
@@ -107,7 +109,7 @@ export class TriggerService {
    * The source for an app event with these settings (POST /me/triggers): the owner's active one if it's already
    * there, else Composio starts watching. Settings are checked against the trigger type's schema.
    */
-  async ensureSource(person: AgentRecord, input: { slug?: unknown; config?: unknown }): Promise<TriggerSource> {
+  async ensureSource(person: AgentRecord, input: { slug?: unknown; config?: unknown; account?: unknown }): Promise<TriggerSource> {
     if (!this.triggersEnabled) throw new HubError('unavailable', "This hub doesn't receive app events yet");
     const slug = typeof input.slug === 'string' ? input.slug : '';
     if (!/^[A-Z0-9_]{3,120}$/.test(slug)) throw new HubError('invalid', `Unknown trigger "${slug}"`);
@@ -124,9 +126,11 @@ export class TriggerService {
     const type = toolkit ? (await this.composio.triggerTypes(toolkit)).find((t) => t.slug === slug) : undefined;
     if (!type) throw new HubError('invalid', `Connect the app for "${slug}" in Tools first`);
     const config = triggerConfig(type.config, input.config && typeof input.config === 'object' ? (input.config as Record<string, unknown>) : {});
-    const account = accounts.find((a) => a.toolkit === type.toolkit)!;
+    const picked = await this.resolveAccount(person, type.toolkit, typeof input.account === 'string' ? input.account : undefined);
+    if ('error' in picked) throw new AccountChoiceError(picked.error, picked.accounts);
+    const account = picked;
     return this.triggers.ensureActiveSource(
-      { ownerId: person.id, slug, toolkit: type.toolkit, label: type.name, ...(Object.keys(config).length ? { config } : {}) },
+      { ownerId: person.id, slug, toolkit: type.toolkit, label: type.name, connectedAccountId: account.id, ...(Object.keys(config).length ? { config } : {}) },
       async () => ({ composioId: await this.composio!.upsertTrigger(slug, person.id, account.id, config), connectedAccountId: account.id }),
       async (extra) => {
         if (extra.composioId) await this.composio?.deleteTrigger(extra.composioId);
@@ -223,6 +227,24 @@ export class TriggerService {
   }
 
   /**
+   * Which of the owner's connected accounts of `toolkit` to watch: `account` (its id or label) if given; the only one
+   * if there's one; else the accounts to choose from.
+   */
+  // ponytail: id/label match against Composio's list; swap for T0's appAccounts.resolveAccount (adds email) on rebase.
+  private async resolveAccount(person: AgentRecord, toolkit: string, account?: string): Promise<{ id: string } | { error: string; accounts: { id: string; label: string }[] }> {
+    const mine = (await this.composio!.accounts(person.id)).filter((a) => a.toolkit === toolkit && a.status === 'ACTIVE');
+    const want = account?.trim().toLowerCase();
+    // An exact id wins; a label counts only when exactly one account has it (Work/work must not silently pick one).
+    const byLabel = want ? mine.filter((a) => accountLabel(a).toLowerCase() === want) : [];
+    const hit = want ? (mine.find((a) => a.id === account?.trim()) ?? (byLabel.length === 1 ? byLabel[0] : undefined)) : mine.length === 1 ? mine[0] : undefined;
+    if (hit) return { id: hit.id };
+    const accounts = mine.map((a) => ({ id: a.id, label: accountLabel(a) }));
+    if (!mine.length) return { error: `Connect ${appName(toolkit)} in Tools first`, accounts };
+    if (byLabel.length > 1) return { error: `Several ${appName(toolkit)} accounts are called "${account}"; say which by id: ${byLabel.map((a) => a.id).join(', ')}`, accounts };
+    return { error: want ? `No ${appName(toolkit)} account "${account}". Pick one of: ${accounts.map((a) => a.label).join(', ')}` : `Which ${appName(toolkit)} account? Pass account: ${accounts.map((a) => a.label).join(', ')}`, accounts };
+  }
+
+  /**
    * Turns an archived source back on (POST /me/triggers/:id/restore): its account must still be connected, and each
    * listener comes back only if its agent and channel still check out (within the plan). Composio starts watching
    * again from now: nothing that happened while it was off is delivered.
@@ -233,8 +255,8 @@ export class TriggerService {
     if (!this.triggersEnabled) throw new HubError('unavailable', "This hub doesn't receive app events yet");
     if (source.composioId || source.toolkit !== 'github') {
       if (!this.composio) throw new HubError('unavailable', "This hub doesn't receive app events yet");
-      const account = (await this.composio.accounts(person.id)).find((a) => a.id === source.connectedAccountId && a.status === 'ACTIVE') ??
-        (await this.composio.accounts(person.id)).find((a) => a.toolkit === source.toolkit && a.status === 'ACTIVE');
+      // The account it watched, never another one of the same app (that would watch someone else's inbox).
+      const account = (await this.composio.accounts(person.id)).find((a) => a.id === source.connectedAccountId && a.status === 'ACTIVE');
       if (!account) throw new HubError('invalid', `Connect ${appName(source.toolkit)} in Tools again first`);
       const composioId = await this.composio.upsertTrigger(source.slug, person.id, account.id, source.config ?? {});
       await this.triggers.restoreSource(sourceId, { composioId, connectedAccountId: account.id });
@@ -328,7 +350,7 @@ export class TriggerService {
   }
 
   /** The agent turns on a trigger for itself, because its owner asked it to in their DM. `channel`: a channel's name or id. */
-  async agentWatch(agent: AgentRecord, input: { trigger?: unknown; settings?: unknown; mentions?: unknown; from?: unknown; subject?: unknown; channel?: unknown; task?: unknown }): Promise<unknown> {
+  async agentWatch(agent: AgentRecord, input: { trigger?: unknown; settings?: unknown; account?: unknown; mentions?: unknown; from?: unknown; subject?: unknown; channel?: unknown; task?: unknown }): Promise<unknown> {
     const owner = await this.askedByOwner(agent);
     let channelId: string | undefined;
     if (typeof input.channel === 'string' && input.channel.trim()) {
@@ -337,7 +359,13 @@ export class TriggerService {
       channelId = [...mine.values()].find((c) => c.id === input.channel || c.name.toLowerCase() === want)?.id;
       if (!channelId) throw new HubError('invalid', `You're not in a channel "${input.channel}"`);
     }
-    const t = await this.createTrigger(owner, agent.id, { slug: input.trigger, config: input.settings, contains: input.mentions, from: input.from, subject: input.subject, channelId, task: input.task });
+    let t: AgentTrigger;
+    try {
+      t = await this.createTrigger(owner, agent.id, { slug: input.trigger, config: input.settings, account: input.account, contains: input.mentions, from: input.from, subject: input.subject, channelId, task: input.task });
+    } catch (err) {
+      if (err instanceof AccountChoiceError) return { ok: false, error: err.message, accounts: err.accounts };
+      throw err;
+    }
     return { ok: true, id: t.id, watching: t.label, in: channelId ? `#${(await this.registry.channelsById([channelId])).get(channelId)?.name}` : 'your DM with your owner', card: this.hub.toolsLink(agent).replace('#tools', '#when') };
   }
 
@@ -485,3 +513,12 @@ export class TriggerService {
     return delivered ? 'delivered' : 'filtered';
   }
 }
+
+/** No single account to watch: the message, and the accounts to choose from (the watch tool returns them). */
+class AccountChoiceError extends HubError {
+  constructor(message: string, readonly accounts: { id: string; label: string }[]) {
+    super('invalid', message);
+  }
+}
+
+const accountLabel = (a: { id: string; label?: string }) => a.label ?? a.id;

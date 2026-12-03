@@ -33,7 +33,7 @@ export class TriggerStore {
   }
 
   /**
-   * Returns an existing active source for `(ownerId, slug, config)` or creates one so concurrent
+   * Returns an existing active source for `(ownerId, slug, config, connectedAccountId)` or creates one so concurrent
    * `ensureSource` calls never duplicate active sources or Composio watches. Upsert runs before the
    * DB write; on upsert failure nothing is stored. Same-process racers share one in-flight promise.
    */
@@ -44,10 +44,12 @@ export class TriggerStore {
     abandon?: (extra: Pick<TriggerSource, 'composioId' | 'connectedAccountId'>) => Promise<void>,
   ): Promise<TriggerSource> {
     const cfgKey = configKey(s.config);
-    const matches = (x: TriggerSource) => !x.archivedAt && x.slug === s.slug && configKey(x.config) === cfgKey;
+    // One watch per account: two Gmail accounts watching the same thing are two sources.
+    const matches = (x: TriggerSource) =>
+      !x.archivedAt && x.slug === s.slug && configKey(x.config) === cfgKey && (!s.connectedAccountId || x.connectedAccountId === s.connectedAccountId);
     const existing = (await this.sourcesOf(s.ownerId)).find(matches);
     if (existing) return existing;
-    const inflightKey = `${s.ownerId}\0${s.slug}\0${cfgKey}`;
+    const inflightKey = `${s.ownerId}\0${s.slug}\0${cfgKey}\0${s.connectedAccountId ?? ''}`;
     const pending = this.ensureInflight.get(inflightKey);
     if (pending) return pending;
     const work = (async () => {

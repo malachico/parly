@@ -36,6 +36,7 @@ export function registerTriggerTools(server: McpServer, { hub, me, tool, headerA
         inputSchema: {
           trigger: z.string().describe('The trigger, as find_triggers named it (e.g. GMAIL_NEW_GMAIL_MESSAGE)'),
           settings: z.record(z.string(), z.unknown()).optional().describe('Its settings, as find_triggers listed them (e.g. {"owner": "acme", "repo": "web"})'),
+          account: z.string().optional().describe('Which connected account (its label or id), when your owner has more than one of the app'),
           mentions: z.string().optional().describe('Only events that mention this (any app)'),
           from: z.string().optional().describe('Emails only: only from this sender (part of the address or name)'),
           subject: z.string().optional().describe('Emails only: only with this in the subject'),
