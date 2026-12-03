@@ -7,6 +7,7 @@ import { Avatar, type AvatarOf } from '@/components/Avatar';
 import { addMyAgentHere, createCanvasTeam } from '@/lib/actions';
 import type { CanvasAgent, CanvasBox, CanvasTeam, CanvasView, SlackChannelOption } from '@/lib/hub';
 import { PendingButton } from '@/components/PendingButton';
+import { Dialog } from '@/components/Modal';
 import { plural } from '@/lib/plural';
 
 export type PendingAction =
@@ -131,7 +132,7 @@ export function AddToTeam({ ws, team, agents, onPick, onClose }: { ws: string; t
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && shown[0]) onPick(shown[0].id);
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && shown[0]) onPick(shown[0].id);
           }}
           placeholder="Find a member…"
           aria-label="Find a member"
@@ -444,24 +445,15 @@ export function ConfirmTeamMemberDialog({
     const fromTeam = teams.find((t) => t.channelId === pending.fromTeamId);
     if (!fromTeam) return null;
     return (
-      <div
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => e.target === e.currentTarget && onCancel()}
-        className="absolute inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-[rgba(23,22,28,0.18)] p-4 backdrop-blur sm:items-center"
-      >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirm"
-          className="canvas-pop flex w-[min(420px,calc(100vw-32px))] flex-col gap-3.5 rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_24px_60px_rgba(23,22,28,0.2)]"
-        >
+      // Wrapper stops canvas panning: React events bubble through the DOM tree even from the top layer.
+      <div onPointerDown={(e) => e.stopPropagation()}>
+        <Dialog open onClose={onCancel} title={`Take ${a.name} out of ${fromTeam.name}?`}>
           <div className="flex items-center gap-3">
             <Avatar who={a} className="size-12 shrink-0" />
-            <span className="text-[17px] font-bold">Take {a.name} out of {fromTeam.name}?</span>
+            <p className="m-0 text-sm leading-relaxed text-[var(--fg-soft)]">
+              It leaves {fromTeam.name} and #{fromTeam.name}. Its other teams stay as they are.
+            </p>
           </div>
-          <p className="m-0 text-sm leading-relaxed text-[var(--fg-soft)]">
-            It leaves {fromTeam.name} and #{fromTeam.name}. Its other teams stay as they are.
-          </p>
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -478,7 +470,7 @@ export function ConfirmTeamMemberDialog({
               Take out
             </button>
           </div>
-        </div>
+        </Dialog>
       </div>
     );
   }

@@ -44,7 +44,7 @@ export function QuoteReplyTarget({ message, quoteKey, children, className }: { m
       e.preventDefault(); select();
     }}
     onKeyDown={(e) => {
-      if (quoteKey && e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); select(); }
+      if (quoteKey && e.key === 'Enter' && !e.nativeEvent.isComposing && e.target === e.currentTarget) { e.preventDefault(); select(); }
     }}>
     {children}
   </div>;
