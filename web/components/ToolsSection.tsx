@@ -48,7 +48,8 @@ export function ToolsSection({ ws, agent, tools, query, hired, error, only }: { 
         {tools.connected.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[var(--border)] px-3 py-4 text-center text-[13px] text-[var(--muted)]">No apps connected yet. Add one below.</p>
         ) : (
-          <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+          // ponytail: Capped + scrolls so "Let it act" and Save tools stay on screen with many apps/accounts.
+          <ul className="max-h-[50vh] divide-y divide-[var(--border)] overflow-y-auto rounded-xl border border-[var(--border)]">
             {tools.connected.map((t) => {
               const accounts = accountsOf(t);
               const live = accounts.some((a) => a.status === 'ACTIVE') || t.account?.status === 'ACTIVE';

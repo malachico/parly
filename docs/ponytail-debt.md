@@ -424,6 +424,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/components/ToolsSection.tsx`
 
+- Capped + scrolls so "Let it act" and Save tools stay on screen with many apps/accounts.
 - /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
 
 ## `web/lib/agentNames.ts`
@@ -481,4 +482,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**172 markers, 35 with no trigger.**
+**173 markers, 35 with no trigger.**

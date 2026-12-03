@@ -91,12 +91,13 @@ export default async function AppPage({ params, searchParams }: Props) {
           <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
             {accounts.map((a, i) => (
               <li key={a.id} className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-sm">
-                <span className="min-w-0 flex-1">
+                {/* Phone: the name gets its own line (long emails wrap) so the rename box can't overlap it. */}
+                <span className="w-full min-w-0 [overflow-wrap:anywhere] sm:w-auto sm:flex-1">
                   <span className="font-medium">{accountLabel(a, `${app.name} ${i + 1}`)}</span>
                   <span className="ml-2 text-xs text-[var(--muted)]">{a.status === 'ACTIVE' ? 'connected' : a.status.toLowerCase()}</span>
                 </span>
                 {!isNative && (
-                  <form action={renameAppAccount.bind(null, ws, app.toolkit, a.id)} className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <form action={renameAppAccount.bind(null, ws, app.toolkit, a.id)} className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-initial">
                     <input
                       name="label"
                       defaultValue={a.label ?? ''}
