@@ -90,6 +90,8 @@ export const COLLECTIONS = {
   mcpEventSubs: 'mcpEventSubs',
   settings: 'settings',
   githubInstalls: 'github_installs',
+  /** Names of a person's connected app accounts, keyed by Composio connected account id. */
+  appAccounts: 'appAccounts',
   /** Single-use OAuth `state` docs for GET /github/install → /github/callback. */
   githubOauthStates: 'github_oauth_states',
   slackInstalls: 'slack_installs',

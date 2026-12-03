@@ -46,11 +46,15 @@ interface Toolkit {
 const KEY_SCHEMES = ['API_KEY', 'BEARER_TOKEN', 'BASIC', 'BASIC_WITH_JWT'];
 
 /** One of a person's connected accounts. */
-interface ToolAccount {
+export interface ToolAccount {
   authConfigId?: string;
   id: string;
   toolkit: string;
   status: string;
+  /** What the person calls it (usually the account email); from `appAccounts`, not Composio. */
+  label?: string;
+  /** The account's verified email, from `appAccounts`; matchable even after the label is renamed. */
+  email?: string;
 }
 
 /** A tool as an agent finds it: what it does, its arguments (JSON Schema), and whether it only reads. */

@@ -17,6 +17,7 @@ import { TriggerService } from './triggerService.js';
 import { CanvasNotes } from './canvasNotes.js';
 import { ToolUsage } from './toolUsage.js';
 import { TriggerStore } from './triggers.js';
+import { AppAccounts } from './appAccounts.js';
 import { HubStore } from './hubStore.js';
 import type { Database } from '../db/types.js';
 import { channelKey, dmWith, threadKey, type MessageDoc, type ThreadTask } from '../chat/chat.js';
@@ -185,6 +186,8 @@ export class HubService {
   readonly schedules: Schedules;
   readonly webhooks: Webhooks;
   readonly triggers: TriggerStore;
+  /** Names of each person's connected app accounts (several per app). */
+  readonly appAccounts: AppAccounts;
   readonly toolUsage: ToolUsage;
   /** Triggers (Composio events): sources, listeners, agents' own, and the events that arrive. */
   readonly triggerService = new TriggerService(this);
@@ -253,6 +256,7 @@ export class HubService {
     this.schedules = new Schedules(db);
     this.webhooks = new Webhooks(db);
     this.triggers = new TriggerStore(db);
+    this.appAccounts = new AppAccounts(db);
     this.toolUsage = new ToolUsage(db);
     this.mcpEvents = deps.mcpEvents ?? new McpEvents(db);
     this.wakeService = new WakeService(this, queue, waker, wakeTiming);

@@ -34,6 +34,8 @@ export async function myApps(
     connectable?: boolean;
     installUrl?: string;
     account: { id: string; status: string };
+    /** Every working account of this app; `account` is the first of them. */
+    accounts?: { id: string; label: string; status: string }[];
     agents: { id: string; name: string; avatar?: string; enabled: boolean; act: boolean; use?: Omit<ToolUse, 'ownerId' | 'agentId' | 'toolkit'> }[];
   }[]
 > {
