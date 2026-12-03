@@ -294,6 +294,7 @@ export async function saveAgentTools(ws: string, agentId: string, form: FormData
 function triggerBody(slug: string, form: FormData) {
   const config: Record<string, string | boolean> = {};
   for (const [k, v] of form.entries()) if (k.startsWith('cfg.') && typeof v === 'string') config[k.slice(4)] = v === 'on' ? true : v;
+  const account = field(form, 'account');
   return {
     slug,
     config,
@@ -302,6 +303,7 @@ function triggerBody(slug: string, form: FormData) {
     contains: field(form, 'contains'),
     channelId: field(form, 'channelId'),
     task: field(form, 'task') || undefined,
+    ...(account ? { account } : {}),
   };
 }
 
@@ -363,6 +365,21 @@ export async function reconnectApp(ws: string, toolkit: string) {
 export async function disconnectApp(ws: string, accountId: string) {
   await attempt(appsHref(ws), () => hub(`/me/tools/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' }));
   revalidatePath(appsHref(ws), 'layout');
+}
+
+/** Renames one connected account for an app (`PATCH /me/apps/:toolkit/accounts/:id`). */
+export async function renameAppAccount(ws: string, toolkit: string, accountId: string, form: FormData) {
+  const back = appsHref(ws, toolkit);
+  const label = field(form, 'label').slice(0, 80);
+  if (!label) redirect(`${back}?error=${encodeURIComponent('Give the account a name')}`);
+  await attempt(back, () =>
+    hub(`/me/apps/${encodeURIComponent(toolkit)}/accounts/${encodeURIComponent(accountId)}`, {
+      method: 'PATCH',
+      body: { label },
+    }),
+  );
+  revalidatePath(appsHref(ws), 'layout');
+  redirect(back);
 }
 
 /** Triggers panel: turns on a trigger of type `slug` for the agent picked in the form (its settings are `cfg.*`), then back to the list. */

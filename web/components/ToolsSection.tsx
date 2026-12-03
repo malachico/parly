@@ -1,6 +1,8 @@
 import Link from 'next/link';
+import { AccountPicker } from '@/components/AccountPicker';
 import { connectTool, createTrigger, deleteTrigger, disconnectTool, saveAgentTools } from '@/lib/actions';
 import type { Agent, AgentTrigger, MyApp, MyTools, TriggerTypeGroup } from '@/lib/hub';
+import { accountLabel, accountsOf } from '@/lib/appAccounts';
 import { agentHref, dmHref } from '@/lib/routes';
 import { ErrorNote } from '@/components/ui';
 import { AppSearch } from '@/components/AppSearch';
@@ -48,31 +50,49 @@ export function ToolsSection({ ws, agent, tools, query, hired, error, only }: { 
         ) : (
           <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
             {tools.connected.map((t) => {
-              const live = t.account?.status === 'ACTIVE';
+              const accounts = accountsOf(t);
+              const live = accounts.some((a) => a.status === 'ACTIVE') || t.account?.status === 'ACTIVE';
               const isNative = Boolean(t.native || t.slug === 'github');
               return (
-                <li key={t.slug} className="flex min-h-12 items-center gap-3 px-3 py-2">
-                  <label className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <input type="checkbox" name="toolkit" value={t.slug} defaultChecked={agent.tools?.toolkits.includes(t.slug)} disabled={!live && !isNative} className="size-4" />
-                    <AppLogo app={t} />
-                    <span className="truncate font-medium">{t.name}</span>
-                    {!live && !isNative && <span className="text-xs text-[var(--muted)]">{t.account ? t.account.status.toLowerCase() : ''}</span>}
-                  </label>
-                  {isNative ? (
-                    live ? (
-                      <span className="shrink-0 text-xs font-medium text-[var(--ok-fg)]">Connected</span>
-                    ) : t.connectable !== false ? (
-                      // ponytail: /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
-                      <PendingButton formAction={connectTool.bind(null, ws, agent.id, t.slug)} className="btn min-h-8 shrink-0 px-2.5 text-xs">
-                        Connect
-                      </PendingButton>
-                    ) : null
-                  ) : (
-                    t.account && (
-                      <PendingButton formAction={disconnectTool.bind(null, ws, agent.id, t.account.id)} className="btn-ghost min-h-8 px-2.5 text-xs" title={`Disconnect your ${t.name} from all your agents`}>
-                        Disconnect
-                      </PendingButton>
-                    )
+                <li key={t.slug} className="space-y-1.5 px-3 py-2">
+                  <div className="flex min-h-10 items-center gap-3">
+                    <label className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <input type="checkbox" name="toolkit" value={t.slug} defaultChecked={agent.tools?.toolkits.includes(t.slug)} disabled={!live && !isNative} className="size-4" />
+                      <AppLogo app={t} />
+                      <span className="truncate font-medium">{t.name}</span>
+                      {!live && !isNative && accounts[0] && <span className="text-xs text-[var(--muted)]">{accounts[0].status.toLowerCase()}</span>}
+                    </label>
+                    {isNative ? (
+                      live ? (
+                        <span className="shrink-0 text-xs font-medium text-[var(--ok-fg)]">Connected</span>
+                      ) : t.connectable !== false ? (
+                        // ponytail: /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
+                        <PendingButton formAction={connectTool.bind(null, ws, agent.id, t.slug)} className="btn min-h-8 shrink-0 px-2.5 text-xs">
+                          Connect
+                        </PendingButton>
+                      ) : null
+                    ) : (
+                      t.connectable !== false && (
+                        <PendingButton formAction={connectTool.bind(null, ws, agent.id, t.slug)} className="btn-ghost min-h-8 shrink-0 px-2.5 text-xs" title={`Connect another ${t.name} account`}>
+                          {accounts.length ? 'Connect another' : 'Connect'}
+                        </PendingButton>
+                      )
+                    )}
+                  </div>
+                  {!isNative && accounts.length > 0 && (
+                    <ul className="ml-7 space-y-1 border-l border-[var(--border)] pl-3">
+                      {accounts.map((a, i) => (
+                        <li key={a.id} className="flex items-center gap-2 text-xs">
+                          <span className="min-w-0 flex-1 truncate text-[var(--muted)]">
+                            {accountLabel(a, `${t.name} ${i + 1}`)}
+                            {a.status !== 'ACTIVE' ? ` · ${a.status.toLowerCase()}` : ''}
+                          </span>
+                          <PendingButton formAction={disconnectTool.bind(null, ws, agent.id, a.id)} className="btn-ghost min-h-7 px-2 text-xs text-[var(--bad-fg)]" title={`Disconnect this ${t.name} account from all your agents`}>
+                            Disconnect
+                          </PendingButton>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </li>
               );
@@ -220,6 +240,12 @@ export function TriggersSection({
   const restTypes = sortedGroupTypes.slice(topCount);
   const isGmail = type?.slug === 'GMAIL_NEW_GMAIL_MESSAGE';
   const hasTool = typeGroup ? Boolean(agent.tools?.toolkits.includes(typeGroup.toolkit)) : true;
+  const triggerAccounts = typeGroup
+    ? accountsOf({
+        accounts: typeGroup.accounts,
+        account: connected.find((c) => c.slug === typeGroup.toolkit)?.account ?? typeGroup.accounts?.[0],
+      })
+    : [];
   return (
     <section id="when" className="card scroll-mt-6 space-y-3">
       <div>
@@ -341,6 +367,7 @@ export function TriggersSection({
               {type.description && <p className="text-[13px] text-[var(--muted)]">{type.description}</p>}
             </div>
           </div>
+          <AccountPicker accounts={triggerAccounts} appName={typeGroup.app} />
           <TriggerFields type={type} />
           {isGmail ? (
             <div className="grid gap-2 sm:grid-cols-2">

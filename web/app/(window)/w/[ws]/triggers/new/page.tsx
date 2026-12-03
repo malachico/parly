@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { AccountPicker } from '@/components/AccountPicker';
 import { Icon } from '@/components/Icon';
 import { appsHref, triggersHref } from '@/lib/routes';
 import { AppSearch } from '@/components/AppSearch';
@@ -8,6 +9,7 @@ import { ErrorNote, PageHeader } from '@/components/ui';
 import { WherePicker } from '@/components/WherePicker';
 import { addScheduleTrigger, addTrigger } from '@/lib/actions';
 import { ScheduleForm } from '@/components/ScheduleForm';
+import { accountsOf } from '@/lib/appAccounts';
 import { hub, meOrLogin, type Agent, type TriggerTypeGroup } from '@/lib/hub';
 import { PendingButton } from '@/components/PendingButton';
 import { PanelPage } from '@/components/PanelPage';
@@ -26,8 +28,9 @@ export default async function NewTrigger({ params, searchParams }: Props) {
     hub<TriggerTypeGroup[]>('/me/trigger-types').catch(() => [] as TriggerTypeGroup[]),
     hub<Agent[]>('/agents/bots').catch(() => [] as Agent[]),
   ]);
-  const all = groups.flatMap((g) => g.types.map((t) => ({ ...t, toolkit: g.toolkit, app: g.app })));
+  const all = groups.flatMap((g) => g.types.map((t) => ({ ...t, toolkit: g.toolkit, app: g.app, accounts: g.accounts })));
   const picked = slug ? all.find((t) => t.slug === slug) : undefined;
+  const pickedAccounts = picked ? accountsOf({ accounts: picked.accounts }) : [];
   // Not an app's event but a time: "On a schedule" (it needs no app).
   const timed = slug === 'schedule';
   const events = tq?.trim().toLowerCase();
@@ -139,6 +142,7 @@ export default async function NewTrigger({ params, searchParams }: Props) {
                 {agentMatches.length > 0 && (
                   <AgentChoices agents={agentMatches} />
                 )}
+                <AccountPicker accounts={pickedAccounts} appName={picked.app} />
                 <TriggerFields type={picked} />
                 <WherePicker label="3. Where?" dmLabel="The agent's DM with you" channels={channels} />
                 <label className="block space-y-1.5">

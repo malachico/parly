@@ -92,6 +92,8 @@ export interface AgentTrigger {
 export interface TriggerTypeGroup {
   toolkit: string;
   app: string;
+  /** Connected accounts for this toolkit (multi-account); omit on older hubs. */
+  accounts?: { id: string; label?: string; status: string }[];
   types: {
     slug: string;
     name: string;
@@ -490,7 +492,10 @@ export type MyApp = {
   keyed?: boolean;
   native?: boolean;
   installUrl?: string;
-  account?: { id: string; status: string };
+  /** First ACTIVE account (back-compat). */
+  account?: { id: string; status: string; label?: string };
+  /** All connected accounts for this toolkit (multi-account). */
+  accounts?: { id: string; status: string; label?: string }[];
 };
 export type MyTools = { available: boolean; searchable?: boolean; triggers?: boolean; connected: MyApp[]; popular: MyApp[]; results?: MyApp[] };
 
@@ -539,7 +544,10 @@ export interface MyAppView {
   /** False when this hub can't start connecting it (e.g. GitHub OAuth unset): don't offer Connect. */
   connectable?: boolean;
   installUrl?: string;
-  account: { id: string; status: string };
+  /** First ACTIVE account (back-compat). */
+  account: { id: string; status: string; label?: string };
+  /** All connected accounts for this toolkit (multi-account). */
+  accounts?: { id: string; status: string; label?: string }[];
   agents: { id: string; name: string; avatar?: string; enabled: boolean; act: boolean; use?: { uses: number; failures?: number; lastAt: string; lastTool: string } }[];
 }
 
