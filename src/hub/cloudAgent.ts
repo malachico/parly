@@ -12,6 +12,7 @@ import { AWARD_CREDITS_TOOL, FETCH_URL_TOOL, WEB_SEARCH_TOOL, isShowcaseJudge, r
 import type { WebSearch } from './webSearch.js';
 import type { ForwardResult, Forwarder } from './forward.js';
 import { compactArgs, type KnownTool } from './toolUsage.js';
+import type { AppAccounts } from './appAccounts.js';
 import { PICKED_RESULT_MAX, appsOf, compact, hasGitHubToolkit, useAppTool, type Attachment } from './cloudTools.js';
 
 // Tools safe to run again if Cloud Tasks replays the whole turn: reads and idempotent/keyed calls. Anything NOT here is
@@ -48,6 +49,8 @@ interface CloudAgentOptions {
   accessToken?: () => Promise<string>;
   /** Tools from the owner's connected accounts (hub/composio.ts), when the hub has a Composio key. */
   composio?: Composio;
+  /** Each connected account's name and email, so run_tool's `account` can say "work" or an address. */
+  appAccounts?: Pick<AppAccounts, 'label'>;
   /** Parly's native GitHub App client (`github_comment`, `github_open_pr`), when `GITHUB_APP_ID` + `GITHUB_APP_PRIVATE_KEY` are configured. */
   github?: GitHubApp;
   /** Which GitHub install each owner may use (github_installs); without one, GitHub tools only read public repos. */
@@ -206,6 +209,7 @@ const META_TOOLS = [
       properties: {
         tool: { type: 'string', description: 'The tool\'s slug, e.g. GITHUB_LIST_ISSUES' },
         arguments: { type: 'object', description: 'Its arguments, as find_tools described them' },
+        account: { type: 'string', description: 'Which of your owner\'s accounts in that app, when they have several (run_tool lists them if needed)' },
         fields: {
           type: 'array',
           items: { type: 'string' },
@@ -726,7 +730,7 @@ export class CloudAgents {
       }
       return runGitHubCloudTool(this.opts.github, await this.opts.githubInstalls?.forOwner(owner), name, args);
     }
-    const out = await useAppTool(this.opts.composio, owner, apps, act, name, args, credits, billing?.payer ?? owner);
+    const out = await useAppTool(this.opts.composio, owner, apps, act, name, args, credits, billing?.payer ?? owner, this.opts.appAccounts);
     // What it found, it keeps: next turn it runs these without finding them again.
     const found = name === 'find_tools' ? (out as { tools?: { tool: string; app: string; does?: string; arguments?: unknown; writes?: boolean }[] }).tools : undefined;
     if (found?.length && this.opts.tools)

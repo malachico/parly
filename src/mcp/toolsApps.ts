@@ -39,6 +39,7 @@ export function registerAppTools(server: McpServer, { hub, me, tool, headerAgent
         inputSchema: {
           tool: z.string().describe("The tool's slug, e.g. GITHUB_LIST_ISSUES"),
           arguments: z.record(z.string(), z.unknown()).optional().describe('Its arguments, as find_tools described them'),
+          account: z.string().optional().describe("Which of your owner's accounts in that app, when they have several (run_tool lists them if needed)"),
           fields: z.array(z.string()).optional().describe('Only these fields of the result, found at any depth (e.g. ["title", "number"])'),
         },
         annotations: { openWorldHint: true },

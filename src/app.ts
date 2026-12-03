@@ -148,6 +148,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         composio,
         github,
         githubInstalls: { forOwner: async (ownerId) => hub.githubInstalls?.forOwner(ownerId) },
+        appAccounts: { label: (ownerId, list) => hub.appAccounts.label(ownerId, list) },
         publicTurnLimiter: new RateLimiter(config.publicTurnLimitPerHour, 60 * 60 * 1000, 'public showcase turns'),
         publicDailyCeilingMicros: Math.round(config.publicDailySpendCeilingUsd * 1_000_000),
         showcaseJudgeAgentIds: config.showcaseJudgeAgentIds,

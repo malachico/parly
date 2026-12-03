@@ -136,7 +136,7 @@ export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_t
     };
   }
   const owner = agent.ownerId ?? agent.id;
-  const out = (await useAppTool(hub.composio, owner, composioApps, act, name, args, hub.llm, await hub.llm.payerOf(agent))) as { ok?: boolean };
+  const out = (await useAppTool(hub.composio, owner, composioApps, act, name, args, hub.llm, await hub.llm.payerOf(agent), hub.appAccounts)) as { ok?: boolean };
   // What it ran shows in its day, as a cloud agent's does.
   if (name === 'run_tool') {
     const app = toolkitOf(String(args.tool ?? ''), composioApps);

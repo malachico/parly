@@ -399,7 +399,7 @@ describe('cloud agents', () => {
     expect(await reply('what issues are open?')).toBe('Result: {"ok":true,"data":{"issues":[{"title":"Bug"}]}}');
     expect(seen[0]!.declared).toEqual(expect.arrayContaining(['parly_read_channel', 'send_message', 'read_thread', 'find_tools', 'run_tool']));
     expect(seen[1]!.last.functionResponse.response.tools.map((t: { tool: string }) => t.tool)).toEqual(['LINEAR_LIST_ISSUES']);
-    expect(executed).toEqual([{ slug: 'LINEAR_LIST_ISSUES', body: { user_id: person.id, arguments: { repo: 'parly' } } }]);
+    expect(executed).toEqual([{ slug: 'LINEAR_LIST_ISSUES', body: { user_id: person.id, arguments: { repo: 'parly' }, connected_account_id: 'ca_1' } }]);
     // What it found, it keeps: the next turn starts knowing the tools (names, compact arguments), not looking again.
     expect(seen[0]!.system).not.toContain('LINEAR_LIST_ISSUES');
     const turns = seen.length;
@@ -759,6 +759,7 @@ describe('cloud agents', () => {
   it('run_tool: the tool named under another key still runs; no name at all says so', async () => {
     const ran: string[] = [];
     const composio = {
+      accounts: async () => [{ id: 'ca_1', status: 'ACTIVE', toolkit: 'linear' }],
       tool: async (slug: string) => ({ slug, readOnly: true }),
       execute: async (_owner: string, slug: string) => (ran.push(slug), { ok: true, data: {} }),
     } as unknown as Parameters<typeof useAppTool>[0];
@@ -770,6 +771,7 @@ describe('cloud agents', () => {
     const executedAs: string[] = [];
     const charged: string[] = [];
     const composio = {
+      accounts: async () => [{ id: 'ca_1', status: 'ACTIVE', toolkit: 'linear' }],
       tool: async (slug: string) => ({ slug, readOnly: true }),
       execute: async (owner: string, slug: string) => (executedAs.push(owner), { ok: true, data: { slug } }),
     } as unknown as Parameters<typeof useAppTool>[0];
@@ -784,6 +786,30 @@ describe('cloud agents', () => {
       ok: false,
       error: expect.stringMatching(/credits/),
     });
+  });
+  it('run_tool picks the account: the one given, the only one, or the choices', async () => {
+    const used: (string | undefined)[] = [];
+    const composio = {
+      accounts: async (owner: string) =>
+        owner === 'owner'
+          ? [{ id: 'ca_work', status: 'ACTIVE', toolkit: 'linear' }, { id: 'ca_home', status: 'ACTIVE', toolkit: 'linear' }, { id: 'ca_old', status: 'EXPIRED', toolkit: 'linear' }]
+          : [{ id: 'ca_theirs', status: 'ACTIVE', toolkit: 'linear' }],
+      tool: async (slug: string) => ({ slug, readOnly: true }),
+      execute: async (_owner: string, _slug: string, _args: unknown, accountId?: string) => (used.push(accountId), { ok: true, data: {} }),
+    } as unknown as Parameters<typeof useAppTool>[0];
+    const run = (owner: string, account?: string) => useAppTool(composio, owner, ['linear'], true, 'run_tool', { tool: 'LINEAR_GET_ISSUE', ...(account ? { account } : {}) });
+    expect(await run('owner')).toMatchObject({ ok: false, accounts: [{ id: 'ca_work' }, { id: 'ca_home' }] });
+    expect(await run('owner', 'ca_home')).toMatchObject({ ok: true });
+    expect(await run('other')).toMatchObject({ ok: true });
+    // Someone else's account, or one no longer connected, isn't used.
+    expect(await run('owner', 'ca_theirs')).toMatchObject({ ok: false, error: expect.stringMatching(/No Linear account "ca_theirs"/) });
+    expect(await run('owner', 'ca_old')).toMatchObject({ ok: false });
+    // With stored names: by label or email; two called the same → the list, not a guess.
+    const labels = { label: async (_o: string, l: { id: string }[]) => l.map((a) => ({ ...a, label: 'Work', ...(a.id === 'ca_home' ? { email: 'me@home.dev' } : {}) })) } as never;
+    const named = (account: string) => useAppTool(composio, 'owner', ['linear'], true, 'run_tool', { tool: 'LINEAR_GET_ISSUE', account }, undefined, 'owner', labels);
+    expect(await named('ME@home.dev')).toMatchObject({ ok: true });
+    expect(await named('work')).toMatchObject({ ok: false, error: expect.stringMatching(/Several Linear accounts are called/), accounts: [{ id: 'ca_work', label: 'Work' }, { id: 'ca_home', label: 'Work' }] });
+    expect(used).toEqual(['ca_home', 'ca_theirs', 'ca_home']);
   });
   it("keeps the fields an agent picked whole, even in a long list (each file's patch of a 6-file PR)", () => {
     const files = Array.from({ length: 6 }, (_, i) => ({ filename: `f${i}.ts`, patch: '@@ -1,2 +1,3 @@\n-old\n+new' }));

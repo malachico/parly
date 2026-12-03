@@ -1,6 +1,7 @@
 import type { LlmMeter } from '../llm/llm.js';
 import { readBodyCapped } from '../lib/publicFetch.js';
 import type { AgentRecord } from '../registry/types.js';
+import { pickAccount, type AppAccounts } from './appAccounts.js';
 import { toolkitOf, type Composio } from './composio.js';
 
 /** The same when the agent picked its fields or read a file: what it asked for, whole (a PR's patches, a file). */
@@ -117,6 +118,7 @@ export async function useAppTool(
   args: Record<string, unknown>,
   credits?: Pick<LlmMeter, 'hasCredits' | 'charge'>,
   payer = owner,
+  labels?: Pick<AppAccounts, 'label'>,
 ): Promise<unknown> {
   if (!composio) return { ok: false, error: `No function ${name}` };
   if (name === 'find_tools') {
@@ -140,7 +142,10 @@ export async function useAppTool(
     if (!tool.readOnly && !act) return { ok: false, error: 'This tool changes things, and your owner lets you only read. Write out what you would do and ask them.' };
     if (credits && !(await credits.hasCredits(payer)))
       return { ok: false, error: "Your owner's Parly credits for this month are used up, so apps are paused until they upgrade, top up or the month renews." };
-    const out = await composio.execute(owner, slug, (args.arguments as Record<string, unknown> | undefined) ?? {});
+    const list = await composio.accounts(owner);
+    const account = pickAccount(labels ? await labels.label(owner, list) : list, app, typeof args.account === 'string' ? args.account : undefined);
+    if ('error' in account) return { ok: false, ...account };
+    const out = await composio.execute(owner, slug, (args.arguments as Record<string, unknown> | undefined) ?? {}, account.id);
     if (credits && out.ok) await credits.charge(payer, 0.1);
     const files: Attachment[] = [];
     if (out.ok && (await readFiles(out.data, files))) return { ...out, whole: true, ...(files.length ? { files } : {}) };
