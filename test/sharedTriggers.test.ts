@@ -109,7 +109,10 @@ describe('shared triggers: sources and listeners', () => {
     const { hub, calls, accounts, person } = await setup();
     accounts.push({ id: 'ca_gh2', status: 'ACTIVE', toolkit: { slug: 'github' } });
     const pr = { slug: 'GITHUB_PULL_REQUEST_EVENT', config: { owner: 'acme', repo: 'web' } };
-    await expect(hub.triggerService.ensureSource(person, pr)).rejects.toThrow(/Which GitHub account\? .*ca_gh, ca_gh2/);
+    await expect(hub.triggerService.ensureSource(person, pr)).rejects.toMatchObject({
+      message: expect.stringMatching(/Several GitHub accounts are connected/),
+      accounts: [{ id: 'ca_gh', label: 'GitHub' }, { id: 'ca_gh2', label: 'GitHub 2' }],
+    });
     await expect(hub.triggerService.ensureSource(person, { ...pr, account: 'nope' })).rejects.toThrow(/No GitHub account "nope"/);
     expect(calls.filter((c) => c.endsWith('/upsert'))).toHaveLength(0);
     const second = await hub.triggerService.ensureSource(person, { ...pr, account: 'ca_gh2' });
@@ -125,7 +128,10 @@ describe('shared triggers: sources and listeners', () => {
       { id: 'ca_2', toolkit: 'github', status: 'ACTIVE', label: 'work' },
     ] as never);
     const pr = { slug: 'GITHUB_PULL_REQUEST_EVENT', config: { owner: 'acme', repo: 'web' } };
-    await expect(hub.triggerService.ensureSource(person, { ...pr, account: 'WORK' })).rejects.toThrow(/Several GitHub accounts are called "WORK".*ca_1, ca_2/);
+    await expect(hub.triggerService.ensureSource(person, { ...pr, account: 'WORK' })).rejects.toMatchObject({
+      message: expect.stringMatching(/Several GitHub accounts are called "WORK"; say which by id/),
+      accounts: [{ id: 'ca_1', label: 'Work' }, { id: 'ca_2', label: 'work' }],
+    });
     expect((await hub.triggerService.ensureSource(person, { ...pr, account: 'ca_2' })).connectedAccountId).toBe('ca_2');
   });
 

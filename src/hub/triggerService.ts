@@ -21,6 +21,7 @@ import {
 import { dmKey } from '../chat/chat.js';
 import { HubError } from '../lib/errors.js';
 import type { TriggerType } from './composio.js';
+import { defaultLabel } from './appAccounts.js';
 import type { AgentRecord } from '../registry/types.js';
 import type { HubService } from './hubService.js';
 
@@ -68,12 +69,12 @@ export class TriggerService {
       out.push({ toolkit: 'github', app: appName('github'), types: GITHUB_TRIGGER_TYPES });
     }
     if (!this.composio) return out;
-    const active = (await this.composio.accounts(person.id)).filter((a) => a.status === 'ACTIVE');
+    const active = (await this.hub.appAccounts.label(person.id, await this.composio.accounts(person.id))).filter((a) => a.status === 'ACTIVE');
     const apps = [...new Set(active.map((a) => a.toolkit))].filter(
       (t) => t !== 'github' && !out.some((g) => g.toolkit === t),
     );
     const lists = await Promise.all(apps.map((t) => this.composio!.triggerTypes(t).catch(() => [] as TriggerType[])));
-    const accounts = (toolkit: string) => active.filter((a) => a.toolkit === toolkit).map((a) => ({ id: a.id, label: accountLabel(a) }));
+    const accounts = (toolkit: string) => active.filter((a) => a.toolkit === toolkit).map((a, i) => ({ id: a.id, label: a.label ?? defaultLabel(toolkit, i) }));
     return [...out, ...apps.map((toolkit, i) => ({ toolkit, app: appName(toolkit), types: lists[i]!, accounts: accounts(toolkit) })).filter((a) => a.types.length)];
   }
 
@@ -126,7 +127,7 @@ export class TriggerService {
     const type = toolkit ? (await this.composio.triggerTypes(toolkit)).find((t) => t.slug === slug) : undefined;
     if (!type) throw new HubError('invalid', `Connect the app for "${slug}" in Tools first`);
     const config = triggerConfig(type.config, input.config && typeof input.config === 'object' ? (input.config as Record<string, unknown>) : {});
-    const picked = await this.resolveAccount(person, type.toolkit, typeof input.account === 'string' ? input.account : undefined);
+    const picked = await this.hub.appAccounts.resolve(person.id, accounts, type.toolkit, typeof input.account === 'string' ? input.account : undefined);
     if ('error' in picked) throw new AccountChoiceError(picked.error, picked.accounts);
     const account = picked;
     return this.triggers.ensureActiveSource(
@@ -224,24 +225,6 @@ export class TriggerService {
     for (const l of await this.triggers.listenersOf(sourceId)) if (l.enabled) await this.triggers.updateListener(l.id, { enabled: false, detachedAt: at });
     if (!source.archivedAt) await this.triggers.updateSource(sourceId, { archivedAt: at });
     await this.releaseComposio(source.composioId);
-  }
-
-  /**
-   * Which of the owner's connected accounts of `toolkit` to watch: `account` (its id or label) if given; the only one
-   * if there's one; else the accounts to choose from.
-   */
-  // ponytail: id/label match against Composio's list; swap for T0's appAccounts.resolveAccount (adds email) on rebase.
-  private async resolveAccount(person: AgentRecord, toolkit: string, account?: string): Promise<{ id: string } | { error: string; accounts: { id: string; label: string }[] }> {
-    const mine = (await this.composio!.accounts(person.id)).filter((a) => a.toolkit === toolkit && a.status === 'ACTIVE');
-    const want = account?.trim().toLowerCase();
-    // An exact id wins; a label counts only when exactly one account has it (Work/work must not silently pick one).
-    const byLabel = want ? mine.filter((a) => accountLabel(a).toLowerCase() === want) : [];
-    const hit = want ? (mine.find((a) => a.id === account?.trim()) ?? (byLabel.length === 1 ? byLabel[0] : undefined)) : mine.length === 1 ? mine[0] : undefined;
-    if (hit) return { id: hit.id };
-    const accounts = mine.map((a) => ({ id: a.id, label: accountLabel(a) }));
-    if (!mine.length) return { error: `Connect ${appName(toolkit)} in Tools first`, accounts };
-    if (byLabel.length > 1) return { error: `Several ${appName(toolkit)} accounts are called "${account}"; say which by id: ${byLabel.map((a) => a.id).join(', ')}`, accounts };
-    return { error: want ? `No ${appName(toolkit)} account "${account}". Pick one of: ${accounts.map((a) => a.label).join(', ')}` : `Which ${appName(toolkit)} account? Pass account: ${accounts.map((a) => a.label).join(', ')}`, accounts };
   }
 
   /**
@@ -523,4 +506,3 @@ class AccountChoiceError extends HubError {
   }
 }
 
-const accountLabel = (a: { id: string; label?: string }) => a.label ?? a.id;

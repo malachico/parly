@@ -213,7 +213,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/hub/triggerService.ts`
 
 - `no-trigger` a quiet cap of 100 listeners against scripts or a runaway agent
-- id/label match against Composio's list; swap for T0's appAccounts.resolveAccount (adds email) on rebase.
 - a retried event counts twice here (the message itself is stored once).
 
 ## `src/hub/wake.ts`
@@ -473,4 +472,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**170 markers, 34 with no trigger.**
+**169 markers, 34 with no trigger.**
