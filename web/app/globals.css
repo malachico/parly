@@ -562,6 +562,24 @@ a.card:hover {
   display: flex;
 }
 
+/* ChannelShell channel↔thread: named snapshots so the main column and thread aside morph.
+   Names only when motion is allowed; JS also skips startViewTransition under reduce. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-main] {
+    view-transition-name: channel-main;
+  }
+  aside[aria-label='Thread'] {
+    view-transition-name: channel-thread;
+  }
+  ::view-transition-old(channel-main),
+  ::view-transition-new(channel-main),
+  ::view-transition-old(channel-thread),
+  ::view-transition-new(channel-thread) {
+    animation-duration: 180ms;
+    animation-timing-function: ease;
+  }
+}
+
 /* The landing page keeps its light look in dark mode. */
 .theme-light {
   background: var(--bg);

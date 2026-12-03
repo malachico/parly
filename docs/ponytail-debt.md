@@ -446,6 +446,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - one runnable check for the readyToApprove gate (seq-1768 bug). Run: node --import tsx lib/roomStatus.check.ts
 
+## `web/lib/viewTransition.check.ts`
+
+- one runnable check for the view-transition gate. Run: node --import tsx web/lib/viewTransition.check.ts
+
 ## `web/proxy.ts`
 
 - short timeout — middleware must not hang the request if the hub is down (#18)
@@ -456,4 +460,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**165 markers, 34 with no trigger.**
+**166 markers, 34 with no trigger.**

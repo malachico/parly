@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { BackToConversations } from '@/components/BackToConversations';
 import type { People } from '@/components/Avatar';
 import { ChannelHeader } from '@/components/ChannelHeader';
@@ -28,6 +29,7 @@ import {
   type ThreadNavController,
   type ThreadPayload,
 } from '@/lib/thread-nav';
+import { runViewTransition } from '@/lib/viewTransition';
 
 type ChannelShellProps = {
   ws: string;
@@ -198,13 +200,33 @@ export function ChannelShell({
     }
   }, [controller, initialThread, replyCount]);
 
+  // Same-document channel↔thread navigations (pushState / Esc / back). flushSync so the
+  // View Transition captures the DOM after React paints the new side pane.
+  const navigateSide = useCallback(
+    (url: string) => {
+      runViewTransition(() => {
+        flushSync(() => {
+          controller.navigate(url);
+        });
+      });
+    },
+    [controller],
+  );
+
   // Listen to browser Back/Forward (`popstate`).
   useEffect(() => {
-    const onPopState = () => {
-      const next = controller.onPopState(window.location.search);
-      if (next.kind === 'panel' && !isPanelReady(next.panel)) {
-        router.replace(window.location.pathname + window.location.search, { scroll: false });
-      }
+    const onPopState = (e: PopStateEvent) => {
+      const apply = () => {
+        flushSync(() => {
+          const next = controller.onPopState(window.location.search);
+          if (next.kind === 'panel' && !isPanelReady(next.panel)) {
+            router.replace(window.location.pathname + window.location.search, { scroll: false });
+          }
+        });
+      };
+      // Swipe-back already animated in the UA — don't stack a second transition.
+      if ((e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) apply();
+      else runViewTransition(apply);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -454,12 +476,13 @@ export function ChannelShell({
         const nextDest = resolveSideDestination(next);
         if (nextDest.kind === 'thread' || nextDest.kind === 'none') {
           e.preventDefault();
-          controller.navigate(to.pathname + to.search);
+          navigateSide(to.pathname + to.search);
           return;
         }
         if (nextDest.kind === 'panel') {
           e.preventDefault();
           if (isPanelReady(nextDest.panel)) {
+            // Panel open/close is not the channel↔thread transition; keep it instant.
             controller.navigate(to.pathname + to.search);
           } else {
             controller.syncExternalSearch(to.search);
@@ -515,7 +538,7 @@ export function ChannelShell({
             if (from === 'canvas' && viewState.kind === 'panel' && viewState.panel === 'channel') {
               router.push(wsHref(ws), { scroll: false });
             } else {
-              controller.navigate(closeHref);
+              navigateSide(closeHref);
             }
           }}
         />
