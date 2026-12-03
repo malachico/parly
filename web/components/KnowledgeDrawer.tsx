@@ -33,7 +33,7 @@ export function KnowledgeDrawer({ ws, id }: { ws: string; id: string }) {
   const [trail, setTrail] = useState<string[]>([]);
   const titles = useRef(new Map<string, string>());
   const latest = useRef(0);
-  const box = useRef<HTMLElement>(null);
+  const box = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   // Full screen below md (Tailwind's 768px) it is a modal dialog; as a side panel the page stays reachable.
   const [modal, setModal] = useState(false);
@@ -45,24 +45,20 @@ export function KnowledgeDrawer({ ws, id }: { ws: string; id: string }) {
     return () => mq.removeEventListener('change', on);
   }, []);
 
-  // Modal: everything outside the drawer is inert, so screen readers can't wander into the covered page.
-  useEffect(() => {
-    if (!modal) return;
-    const off: Element[] = [];
-    for (let el = box.current; el && el !== document.body; el = el.parentElement)
-      for (const s of el.parentElement?.children ?? []) if (s !== el && !s.hasAttribute('inert')) off.push(s);
-    for (const s of off) s.setAttribute('inert', '');
-    return () => {
-      for (const s of off) s.removeAttribute('inert');
-    };
-  }, [modal]);
-
-  // Focus moves into the drawer on open and back where it was on close.
+  // Focus goes back where it was on close. Read before the dialog effect below focuses the dialog.
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    box.current?.focus();
     return () => prev?.focus?.();
   }, []);
+  // Native <dialog>: showModal() makes the page behind inert and traps Tab; show() leaves it reachable.
+  useEffect(() => {
+    const d = box.current;
+    if (!d) return;
+    if (modal) d.showModal();
+    else d.show();
+    d.focus();
+    return () => d.close();
+  }, [modal]);
   // A connection click unmounts the focused button; keep focus in the drawer.
   useEffect(() => {
     if (load.state !== 'loading' && document.activeElement === document.body) box.current?.focus();
@@ -95,26 +91,13 @@ export function KnowledgeDrawer({ ws, id }: { ws: string; id: string }) {
   const node = load.state === 'ok' ? load.details.node : undefined;
 
   return (
-    <aside
+    <dialog
       ref={box}
       tabIndex={-1}
-      {...(modal ? { role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId } : { 'aria-label': node ? node.title : 'Knowledge entry' })}
-      onKeyDown={(e) => {
-        // Modal: Tab and Shift+Tab cycle inside.
-        if (e.key !== 'Tab' || !modal) return;
-        const f = [...e.currentTarget.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input,select,textarea,[tabindex]:not([tabindex="-1"])')];
-        const [first, last] = [f[0], f[f.length - 1]];
-        if (!first || !last) return e.preventDefault();
-        const at = document.activeElement;
-        if (e.shiftKey && (at === first || at === e.currentTarget)) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && at === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }}
-      className="canvas-pop outline-none fixed inset-0 z-[70] flex flex-col overflow-hidden bg-[var(--surface)] md:inset-auto md:top-4 md:right-4 md:bottom-4 md:w-[min(560px,calc(100vw-32px))] md:rounded-[22px] md:border md:border-[var(--border)] md:shadow-[0_18px_40px_rgba(23,22,28,0.12)]"
+      aria-labelledby={titleId}
+      // EscClose handles Esc (and keeps the URL in step); don't let the browser close the dialog behind React's back.
+      onCancel={(e) => e.preventDefault()}
+      className="canvas-pop outline-none fixed inset-0 z-[70] m-0 max-h-none max-w-none border-0 p-0 text-[var(--fg)] open:flex flex-col overflow-hidden bg-[var(--surface)] md:inset-auto md:top-4 md:right-4 md:bottom-4 md:w-[min(560px,calc(100vw-32px))] md:rounded-[22px] md:border md:border-[var(--border)] md:shadow-[0_18px_40px_rgba(23,22,28,0.12)]"
     >
       <EscClose href={entryUrl(ws, '', null)} onClose={close} />
       <div className="flex items-start gap-3 border-b border-[var(--subtle)] px-5 pt-4.5 pb-3.5">
@@ -160,7 +143,7 @@ export function KnowledgeDrawer({ ws, id }: { ws: string; id: string }) {
         )}
         {load.state === 'ok' && <Details ws={ws} details={load.details} depth={depth} setDepth={setDepth} />}
       </div>
-    </aside>
+    </dialog>
   );
 }
 

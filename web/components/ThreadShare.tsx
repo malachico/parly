@@ -25,7 +25,7 @@ export function ThreadShare({ publicHref, shared, channelPublic, updateAction }:
       <Dialog open={open} onClose={() => setOpen(false)} title="Share thread">
         <label className="flex min-h-11 items-center justify-between gap-4 font-medium">
           Public
-          <span className="relative inline-flex h-6 w-10 shrink-0"><input type="checkbox" role="switch" className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-default" aria-describedby={explanation} checked={channelPublic || isPublic} disabled={pending || channelPublic || !updateAction} onChange={(e) => {
+          <span className="relative inline-flex h-6 w-10 shrink-0"><input type="checkbox" {...{ switch: '' }} /* native switch (Safari 17.4+); not in React's types yet */ role="switch" className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-default" aria-describedby={explanation} checked={channelPublic || isPublic} disabled={pending || channelPublic || !updateAction} onChange={(e) => {
             const next = e.currentTarget.checked;
             setError('');
             startTransition(async () => {
