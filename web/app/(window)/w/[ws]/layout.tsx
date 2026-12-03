@@ -9,6 +9,7 @@ import { HireAgentDialog } from '@/components/HireAgentDialog';
 import { NewChannelDialog } from '@/components/NewChannelDialog';
 import { NewWorkspaceDialog } from '@/components/NewWorkspaceDialog';
 import { PanelSlot } from '@/components/PanelSlot';
+import { Notifier } from '@/components/Notifier';
 import { RememberWorkspace } from '@/components/RememberWorkspace';
 import { RoomBar } from '@/components/RoomBar';
 import { meOrLogin } from '@/lib/hub';
@@ -33,6 +34,7 @@ export default async function WorkspaceLayout({ children, params }: Props) {
   return (
     <>
       <RememberWorkspace workspaceId={workspace.id} />
+      <Notifier meId={user.id} ws={workspace.id} channels={(workspace.channels ?? []).map((c) => c.id)} />
       {workspace.room ? (
         <div className="flex h-full min-w-0 flex-1 flex-col overflow-clip">
           {/* Its own boundary: the chat never waits for the bar's data. */}

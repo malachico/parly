@@ -386,6 +386,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `web/components/AccountMenu.tsx`
 
 - `no-trigger` a deleted app's rooms (appId, no app) show nowhere in the menu; they stay reachable by link.
+- `no-trigger` English label for "הפעל התראות"; the app has no i18n yet.
 
 ## `web/components/Knowledge.tsx`
 
@@ -454,6 +455,14 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - fixed caps for conversations nobody is showing (every thread in every channel lands here); tune if a remounted view ever needs more than its last few live messages.
 
+## `web/lib/notify.check.ts`
+
+- assert-based check of the notify-or-not decision. Run: node --import tsx lib/notify.check.ts
+
+## `web/lib/notify.ts`
+
+- threads joined before this tab opened are unknown until I post or am mentioned again; upgrade: the hub sends thread participants (or a per-viewer flag) on the live event.
+
 ## `web/lib/roomStatus.check.ts`
 
 - one runnable check for the readyToApprove gate (seq-1768 bug). Run: node --import tsx lib/roomStatus.check.ts
@@ -472,4 +481,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**169 markers, 34 with no trigger.**
+**172 markers, 35 with no trigger.**

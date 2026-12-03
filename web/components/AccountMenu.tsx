@@ -110,9 +110,20 @@ export function AccountMenu({ me, logout, billing }: { me: { id: string; name: s
       <Link href="/docs" className={row}>Documentation</Link>
       {me.admin && <Link href="/admin" className={row}>Admin</Link>}
       <ThemeSwitch />
+      <NotifySwitch />
       <form action={logout} onSubmit={forgetLive}><button className={`${row} w-full cursor-pointer text-left text-[var(--muted)]`}>Log out</button></form>
     </CanvasMenu>
   );
+}
+
+/** Asks for notification permission only on a click (never on load); if blocked, says how to allow it again. */
+function NotifySwitch() {
+  const [perm, setPerm] = useState<string>();
+  useEffect(() => setPerm(typeof Notification === 'undefined' ? undefined : Notification.permission), []);
+  if (!perm) return null;
+  // ponytail: English label for "הפעל התראות"; the app has no i18n yet.
+  if (perm === 'default') return <button type="button" aria-expanded={false} onClick={() => void Notification.requestPermission().then(setPerm)} className={`${row} w-full cursor-pointer text-left`}>Enable notifications</button>;
+  return <div className="px-2.5 py-2 text-xs text-[var(--muted)]">{perm === 'granted' ? 'Notifications on' : 'Notifications blocked: allow them in your browser\'s site settings (the icon left of the address), then reload.'}</div>;
 }
 
 const THEMES = [
