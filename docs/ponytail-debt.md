@@ -326,6 +326,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - modest coverage floors in CI (55/50/40/55); raise as suite coverage grows
 
+## `web/app/(site)/admin/flags/page.tsx`
+
+- labels by hand; generate from the hub when there are more than a few flags.
+
 ## `web/app/(site)/layout.tsx`
 
 - signed-in state is learned client-side (session cookie is httpOnly, no PPR here) so docs/legal stay static.
@@ -460,4 +464,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**166 markers, 34 with no trigger.**
+**167 markers, 34 with no trigger.**
