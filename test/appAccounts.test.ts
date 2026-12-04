@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { AppAccounts, pickAccount } from '../src/hub/appAccounts.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
+import { connectedAccounts } from '../src/hub/hubApps.js';
+import { httpCaller, testConfig, testDb, testPerson } from './helpers.js';
 
 const gmail = (id: string, label?: string, status = 'ACTIVE') => ({ id, toolkit: 'gmail', status, ...(label ? { label } : {}) });
 
@@ -106,5 +107,59 @@ describe('several accounts of one app', () => {
     await hub.renameAppAccount(person, 'gmail', 'ca_g5', 'New');
     await hub.myApps(person);
     expect((await hub.appAccounts.ofOwner(person.id)).find((a) => a.id === 'ca_g5')).toMatchObject({ label: 'New', email: 'me@new.test', labelSource: 'user' });
+  });
+});
+
+describe('connected accounts (the Tools panel)', () => {
+  it("labels each by who it is (Composio's displayName) and leaves out half-done and expired sign-ins", async () => {
+    const { hub } = createApp({ db: testDb(), config: testConfig({ composioApiKey: 'ak_test' }), composioFetch: (async () => Response.json({ items: [] })) as typeof fetch });
+    const person = await testPerson(hub.registry, 'Dana');
+    const byApp = await connectedAccounts(hub, person.id, [
+      { id: 'ca_r', toolkit: 'reddit', status: 'ACTIVE' },
+      { id: 'ca_gh', toolkit: 'github', status: 'ACTIVE', displayName: 'dana' },
+      { id: 'ca_l', toolkit: 'linkedin', status: 'ACTIVE', displayName: 'dana@home.test' },
+      { id: 'ca_g1', toolkit: 'gmail', status: 'INITIATED' },
+      { id: 'ca_s', toolkit: 'slack', status: 'EXPIRED', displayName: 'dana' },
+    ]);
+    expect(Object.fromEntries(byApp)).toEqual({
+      reddit: [{ id: 'ca_r', label: 'Reddit', status: 'ACTIVE' }],
+      linkedin: [{ id: 'ca_l', label: 'dana@home.test', status: 'ACTIVE' }],
+    });
+  });
+
+  it('GET /me/tools hides an expired account, tells two apart, and upgrades an older default label', async () => {
+    const accounts = [
+      { id: 'ca_l1', status: 'ACTIVE', toolkit: { slug: 'linkedin' }, data: { displayName: 'dana@work.test' } },
+      { id: 'ca_l2', status: 'ACTIVE', toolkit: { slug: 'linkedin' }, data: { displayName: 'dana@home.test' } },
+      { id: 'ca_l3', status: 'EXPIRED', toolkit: { slug: 'linkedin' }, data: { displayName: 'dana@old.test' } },
+      { id: 'ca_ga', status: 'ACTIVE', toolkit: { slug: 'google_analytics' } },
+    ];
+    const composioFetch = (async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/connected_accounts')) return Response.json({ items: accounts });
+      if (u.pathname.endsWith('/toolkits')) return Response.json({ items: [{ slug: 'google_analytics', name: 'Google Analytics' }, { slug: 'linkedin', name: 'LinkedIn' }] });
+      return Response.json({ items: [] });
+    }) as typeof fetch;
+    const { app, hub } = createApp({ db: testDb(), config: testConfig({ composioApiKey: 'ak_test', cloudAgents: { model: 'm', project: 'p', location: 'global', prices: { input: 2, output: 12 } } }), composioFetch, cloudToken: async () => 't' });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((r) => server.once('listening', r));
+    try {
+      const call = httpCaller(() => `http://127.0.0.1:${(server.address() as { port: number }).port}`);
+      const { agent, token } = await hub.registry.signInWithGoogle('dev:dana@tools.test');
+      // Labelled before Composio said who it is: kept as the app's default name.
+      await hub.appAccounts.setLabel({ id: 'ca_l1', ownerId: agent.id, toolkit: 'linkedin', label: 'LinkedIn', labelSource: 'default' });
+      const res = await call(token, 'GET', '/me/tools');
+      expect(res.status, res.text).toBe(200);
+      const bySlug = Object.fromEntries((res.json.connected as { slug: string; accounts: unknown }[]).map((t) => [t.slug, t.accounts]));
+      expect(bySlug).toEqual({
+        linkedin: [
+          { id: 'ca_l1', label: 'dana@work.test', status: 'ACTIVE' },
+          { id: 'ca_l2', label: 'dana@home.test', status: 'ACTIVE' },
+        ],
+        google_analytics: [{ id: 'ca_ga', label: 'Google Analytics', status: 'ACTIVE' }],
+      });
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
   });
 });

@@ -55,6 +55,8 @@ export interface ToolAccount {
   label?: string;
   /** The account's verified email, from `appAccounts`; matchable even after the label is renamed. */
   email?: string;
+  /** Who the account is, as the app told Composio (an email, a username); absent for some apps. */
+  displayName?: string;
 }
 
 /** A tool as an agent finds it: what it does, its arguments (JSON Schema), and whether it only reads. */
@@ -271,8 +273,14 @@ export class Composio {
 
   /** A person's connected accounts (only working ones count for their agents). */
   async accounts(userId: string): Promise<ToolAccount[]> {
-    const list = await this.call<{ items: { id: string; status: string; toolkit: { slug: string }; auth_config?: { id: string } }[] }>('GET', `/connected_accounts?user_ids=${encodeURIComponent(userId)}&limit=200`);
-    return list.items.map((a) => ({ id: a.id, toolkit: a.toolkit.slug, status: a.status, ...(a.auth_config?.id ? { authConfigId: a.auth_config.id } : {}) }));
+    const list = await this.call<{ items: { id: string; status: string; toolkit: { slug: string }; auth_config?: { id: string }; data?: { displayName?: unknown } }[] }>(
+      'GET',
+      `/connected_accounts?user_ids=${encodeURIComponent(userId)}&limit=200`,
+    );
+    return list.items.map((a) => {
+      const displayName = typeof a.data?.displayName === 'string' ? a.data.displayName.trim() : '';
+      return { id: a.id, toolkit: a.toolkit.slug, status: a.status, ...(a.auth_config?.id ? { authConfigId: a.auth_config.id } : {}), ...(displayName ? { displayName } : {}) };
+    });
   }
 
   /** Turns a trigger on for one of a person's connected accounts (Composio watches it and posts to our webhook). */

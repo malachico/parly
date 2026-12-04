@@ -4,6 +4,7 @@ import { agentOf, bearer, ipOf, requireAgent } from '../lib/auth.js';
 import { HubError } from '../lib/errors.js';
 import { githubInstallUrl, POPULAR } from '../hub/composio.js';
 import { GITHUB_CLOUD_TOOLS, GITHUB_NATIVE_LOGO, GITHUB_NATIVE_NAME } from '../hub/github.js';
+import { connectedAccounts } from '../hub/hubApps.js';
 import { isSuperAdmin } from '../lib/admin.js';
 import { agentView } from '../lib/present.js';
 import { isCompanyOwner } from '../billing/company.js';
@@ -225,6 +226,7 @@ export function accountRoutes(router: Router, hub: HubService): void {
               status: ghInstall ? 'ACTIVE' : 'NOT_INSTALLED',
               ...(ghInstall ? { login: ghInstall.accountLogin } : {}),
             },
+            accounts: ghInstall ? [{ id: `github-app:${ghInstall.installationId}`, label: ghInstall.accountLogin || GITHUB_NATIVE_NAME, status: 'ACTIVE' }] : [],
           }
         : undefined;
       if (!composio && !ghEntry) return { available: false, connected: [], popular: [] };
@@ -235,12 +237,14 @@ export function accountRoutes(router: Router, hub: HubService): void {
             composio.popular(),
           ])
         : [[], [], []];
+      // Connected means ACTIVE: a sign-in left half way or an expired one isn't listed (nor offered to pick).
+      const connected = await connectedAccounts(hub, me.id, accounts);
       const withAccount = <T extends { slug: string }>(t: T) => {
-        const account = accounts.find((a) => a.toolkit === t.slug && a.status === 'ACTIVE') ?? accounts.find((a) => a.toolkit === t.slug);
-        return { ...t, ...(account ? { account } : {}) };
+        const list = connected.get(t.slug);
+        return { ...t, ...(list ? { account: { id: list[0]!.id, toolkit: t.slug, status: list[0]!.status }, accounts: list } : {}) };
       };
       const mine = await Promise.all(
-        [...new Set(accounts.filter((a) => a.toolkit.toLowerCase() !== 'github').map((a) => a.toolkit))].map(
+        [...connected.keys()].map(
           async (slug) => (await composio?.app(slug).catch(() => undefined)) ?? { slug, name: POPULAR[slug] ?? slug, tools: 0, connectable: true },
         ),
       );

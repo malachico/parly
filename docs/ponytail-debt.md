@@ -191,7 +191,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/hub/hubApps.ts`
 
-- Gmail only; add an app's profile tool here when people connect two of it.
+- Composio has no displayName for some apps (Reddit, Google Analytics); they keep "<App>".
 
 ## `src/hub/hubService.ts`
 

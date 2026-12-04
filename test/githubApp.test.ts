@@ -695,6 +695,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
             name: 'GitHub',
             logo: '/github-mark.svg',
             native: true,
+            accounts: [],
           }),
         ],
       });

@@ -2,7 +2,7 @@ import { dmKey } from '../chat/chat.js';
 import { HubError } from '../lib/errors.js';
 import { isPublicWorkspace, type AgentRecord } from '../registry/types.js';
 import { appsOf, hasGitHubToolkit, pick, useAppTool } from './cloudTools.js';
-import { githubInstallUrl, toolkitOf } from './composio.js';
+import { githubInstallUrl, toolkitOf, type ToolAccount } from './composio.js';
 import {
   GITHUB_CLOUD_TOOLS,
   GITHUB_NATIVE_LOGO,
@@ -59,26 +59,17 @@ export async function myApps(
         ...(u ? { use: { uses: u.uses, ...(u.failures ? { failures: u.failures } : {}), lastAt: u.lastAt, lastTool: u.lastTool } } : {}),
       };
     });
-  const byApp = new Map<string, { id: string; status: string }[]>();
-  // Only apps that are connected: a sign-in left half way (INITIATED) or a lost connection isn't one of your apps.
-  // Composio's github is excluded here; GitHub uses the native "GitHub (Parly App)" entry below.
-  for (const a of accounts) {
-    if (a.status === 'ACTIVE' && a.toolkit.toLowerCase() !== 'github') {
-      byApp.set(a.toolkit, [...(byApp.get(a.toolkit) ?? []), { id: a.id, status: a.status }]);
-    }
-  }
-  const labels = new Map<string, AppAccount>(byApp.size ? (await hub.appAccounts.ofOwner(person.id)).map((a) => [a.id, a]) : []);
+  const byApp = await connectedAccounts(hub, person.id, accounts);
   const composioApps = await Promise.all(
     [...byApp].map(async ([toolkit, list]) => {
       const app = await hub.composio?.app(toolkit).catch(() => undefined);
       const name = app?.name ?? appName(toolkit);
-      const labelled = await labelAccounts(hub, person.id, toolkit, name, list, labels);
       return {
         toolkit,
         name,
         ...(app?.logo ? { logo: app.logo } : {}),
-        account: list[0]!,
-        accounts: labelled,
+        account: { id: list[0]!.id, status: list[0]!.status },
+        accounts: list,
         agents: mapAgents(toolkit),
       };
     }),
@@ -118,6 +109,29 @@ export async function renameAppAccount(hub: HubService, person: AgentRecord, too
 }
 
 /**
+ * `person`'s connected accounts by toolkit, each labelled. Only ACTIVE ones: a sign-in left half way (INITIATED) or a
+ * lost connection isn't connected. Composio's github is excluded; GitHub is the native "GitHub (Parly App)" entry.
+ */
+export async function connectedAccounts(
+  hub: HubService,
+  ownerId: string,
+  accounts: ToolAccount[],
+): Promise<Map<string, { id: string; label: string; status: string }[]>> {
+  const byApp = new Map<string, ToolAccount[]>();
+  for (const a of accounts) {
+    if (a.status === 'ACTIVE' && a.toolkit.toLowerCase() !== 'github') byApp.set(a.toolkit, [...(byApp.get(a.toolkit) ?? []), a]);
+  }
+  if (!byApp.size) return new Map();
+  const labels = new Map<string, AppAccount>((await hub.appAccounts.ofOwner(ownerId)).map((a) => [a.id, a]));
+  const out = new Map<string, { id: string; label: string; status: string }[]>();
+  for (const [toolkit, list] of byApp) {
+    const name = (await hub.composio?.app(toolkit).catch(() => undefined))?.name ?? appName(toolkit);
+    out.set(toolkit, await labelAccounts(hub, ownerId, toolkit, name, list, labels));
+  }
+  return out;
+}
+
+/**
  * Each account with its label. One seen for the first time gets one: its email when the app says (Gmail), else
  * "<App> N"; kept in appAccounts so a rename sticks.
  */
@@ -126,7 +140,7 @@ async function labelAccounts(
   ownerId: string,
   toolkit: string,
   name: string,
-  list: { id: string; status: string }[],
+  list: ToolAccount[],
   labels: Map<string, AppAccount>,
 ): Promise<{ id: string; label: string; status: string }[]> {
   const taken = new Set(list.map((a) => labels.get(a.id)?.label).filter(Boolean));
@@ -134,7 +148,7 @@ async function labelAccounts(
   for (const a of list) {
     let rec = labels.get(a.id);
     if (!rec) {
-      const email = await profileEmail(hub, ownerId, toolkit, a.id);
+      const email = await identity(hub, ownerId, toolkit, a);
       let label = email;
       for (let n = 1; !label || taken.has(label); n++) label = n === 1 && list.length === 1 ? name : `${name} ${n}`;
       taken.add(label);
@@ -142,22 +156,23 @@ async function labelAccounts(
       await hub.appAccounts.setLabel(rec).catch((err) => console.error('app account label', err));
     } else if (!rec.email) {
       // The profile lookup failed before, or it was renamed before ever being listed: try again. A user's label stays.
-      const email = await profileEmail(hub, ownerId, toolkit, a.id);
+      const email = await identity(hub, ownerId, toolkit, a);
       if (email) {
         rec = { ...rec, email, ...(rec.labelSource === 'default' && !taken.has(email) ? { label: email, labelSource: 'profile' as const } : {}) };
         await hub.appAccounts.setLabel(rec).catch((err) => console.error('app account label', err));
       }
     }
-    out.push({ ...a, label: rec.label });
+    out.push({ id: a.id, status: a.status, label: rec.label });
   }
   return out;
 }
 
-/** The address of a connected account, for the apps that tell it. */
-async function profileEmail(hub: HubService, ownerId: string, toolkit: string, accountId: string): Promise<string | undefined> {
-  // ponytail: Gmail only; add an app's profile tool here when people connect two of it.
+/** Who a connected account is (an email, a username): what the app told Composio, else Gmail's profile. */
+async function identity(hub: HubService, ownerId: string, toolkit: string, account: ToolAccount): Promise<string | undefined> {
+  if (account.displayName) return account.displayName;
+  // ponytail: Composio has no displayName for some apps (Reddit, Google Analytics); they keep "<App>".
   if (toolkit.toLowerCase() !== 'gmail' || !hub.composio) return undefined;
-  const out = await hub.composio.execute(ownerId, 'GMAIL_GET_PROFILE', {}, accountId).catch(() => undefined);
+  const out = await hub.composio.execute(ownerId, 'GMAIL_GET_PROFILE', {}, account.id).catch(() => undefined);
   const email = (out?.data as { emailAddress?: unknown } | undefined)?.emailAddress;
   return out?.ok && typeof email === 'string' && email ? email : undefined;
 }
