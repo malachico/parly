@@ -70,7 +70,7 @@ export class ChatStore {
     await this.db.runTransaction(async (tx) => {
       const pending = ((await tx.get(ref)).data()?.loads ?? []) as SkillLoad[];
       const same = (l: SkillLoad) => l.id === load.id && l.conversation === load.conversation && l.messageId === load.messageId;
-      // ponytail: the list lives in one doc, kept small by expiry; thousands of distinct loads in 30 minutes would hit the 1 MB limit.
+      // ponytail: the list lives in one doc, kept small by expiry; tens of thousands of distinct loads in 30 minutes would hit Mongo's 16 MB document limit.
       tx.set(ref, { loads: [...keptSkillLoads(pending, Date.now()).filter((l) => !same(l)), load] });
     });
   }
