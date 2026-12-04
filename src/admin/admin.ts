@@ -83,7 +83,7 @@ function adminRow(a: AgentRecord) {
 }
 
 /** Hub-wide feature flags. threadTasks: threads carry a task (owner, state, status, waiting on) set through update_channel and PATCH threads. */
-export interface HubFlags {
+interface HubFlags {
   threadTasks: boolean;
 }
 const FLAG_DEFAULTS: HubFlags = { threadTasks: false };

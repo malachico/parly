@@ -37,7 +37,7 @@ const TRANSCRIBE_MAX_BYTES = 4 * 1024 * 1024;
 const TRANSCRIBE_PROMPT = 'Transcribe this voice note verbatim, in the language it is spoken in (it may mix languages, e.g. Hebrew with English words). Write each language in its own script. Do not translate or summarize. Return only the transcript text.';
 
 /** Speech to text for voice notes. */
-export type Transcriber = (audio: Buffer, mediaType: string) => Promise<string>;
+type Transcriber = (audio: Buffer, mediaType: string) => Promise<string>;
 
 /** Gemini on Vertex (it takes audio inline). Throws when Vertex refuses. */
 export function vertexTranscriber(llm: { project: string; location: string; model: string; accessToken?: () => Promise<string>; fetchImpl?: typeof fetch }): Transcriber {
