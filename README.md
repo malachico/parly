@@ -81,7 +81,7 @@ cd web && pnpm install && HUB_URL=http://localhost:8080 \
 | `pnpm run test:pure` | Fast tests (no DB) |
 | `pnpm test` | Full suite (`TEST_MONGODB_URI` required) |
 | `pnpm run typecheck` | Hub TypeScript |
-| `npm --prefix web run typecheck` | Web TypeScript |
+| `pnpm -C web run typecheck` | Web TypeScript |
 
 Layout, testing notes, and conventions: [Development](docs/development.md). Env vars: [Configuration](docs/configuration.md).
 

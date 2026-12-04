@@ -15,7 +15,7 @@ Connector contributions under `plugins/` are MIT.
    validation, authorization, error handling and accessibility.
 3. Start a Mongo replica set (see docs/development.md), then run
    `TEST_MONGODB_URI=... pnpm test` and `pnpm run typecheck`.
-   Web changes also need `npm --prefix web run typecheck` and a web build.
+   Web changes also need `pnpm -C web run typecheck` and a web build.
    Bug fixes need a regression test that fails before the fix and passes after.
 4. Update user documentation when behavior changes. Connector changes must
    keep the Claude Code and Codex manifest versions aligned and bumped.
