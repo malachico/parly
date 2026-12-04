@@ -221,6 +221,38 @@ describe('thread tasks', () => {
       await flag(true);
     }
   });
+  it('tells agents in their inbox to claim an unowned thread task, and not once it is owned, done, a DM, or the flag is off', async () => {
+    const { owner, a, b, channel, post } = await setup('tt-note');
+    const inbox = async (agent: typeof a) => hub.inboxView(agent, await hub.chat.take(agent, 20));
+    const noteOf = (views: Array<Record<string, unknown>>, conversation: string) => views.find((v) => v.conversation === conversation)?.taskNote;
+    // The top-level post: no task yet, so b is told how to claim it.
+    const first = await inbox(b);
+    const postNote = String(first.find((v) => v.messageId === post)?.taskNote);
+    expect(postNote).toContain(`update_channel(channel: "${channel.id}", thread: "${post}", claim: true)`);
+    expect(postNote).toContain('already claimed by');
+    expect(postNote).toContain('done: true');
+    // A reply in an unowned thread carries it too.
+    await hub.send(owner, { replyTo: post }, say('any takers?'));
+    expect(noteOf(await inbox(b), threadKey(channel.id, post))).toBeDefined();
+    // Once a claims it, nobody is told to claim it.
+    await hub.threadTasks.update(a, channel.id, post, { claim: true });
+    await hub.send(owner, { replyTo: post }, say('thanks a'));
+    expect(noteOf(await inbox(b), threadKey(channel.id, post))).toBeUndefined();
+    // A done thread, a DM, and the flag off: no note.
+    const other = (await hub.send(owner, { channel: channel.id }, say('second job'))).message.id;
+    await hub.setThreadDone(owner, channel.id, other, true);
+    expect((await inbox(b)).find((v) => v.messageId === other)?.taskNote).toBeUndefined();
+    const dm = (await hub.send(owner, { to: b.id }, say('hi'))).message;
+    expect((await inbox(b)).find((v) => v.messageId === dm.id)?.taskNote).toBeUndefined();
+    const third = (await hub.send(owner, { channel: channel.id }, say('third job'))).message.id;
+    await flag(false);
+    try {
+      expect((await inbox(b)).find((v) => v.messageId === third)?.taskNote).toBeUndefined();
+    } finally {
+      await flag(true);
+    }
+  });
+
   it('lists a channel\'s thread tasks for members, one with ?post, and nothing with the flag off', async () => {
     const { owner, a, channel, post } = await setup('tt-list');
     const other = (await hub.send(owner, { channel: channel.id }, say('no task here'))).message.id;
