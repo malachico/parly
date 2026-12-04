@@ -22,6 +22,7 @@ privateOnly('cloudbuild/ci-hub.yaml')('CI stops before npm when Mongo never beco
   executable(join(bin, 'docker'), 'case "$*" in *isWritablePrimary*) exit 1;; *) exit 0;; esac');
   executable(join(bin, 'sleep'), 'exit 0');
   executable(join(bin, 'npm'), 'echo npm-ran');
+  executable(join(bin, 'pnpm'), 'exit 0');
   executable(join(bin, 'apt-get'), 'exit 0');
   const yaml = readFileSync('cloudbuild/ci-hub.yaml', 'utf8');
   const script = yaml.split('      - |\n').slice(1).map((part) => part.split(/\n  - name:|\ntimeout:/)[0]).join('\n').replaceAll('$$', '$');

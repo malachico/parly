@@ -14,7 +14,7 @@ Connector contributions under `plugins/` are MIT.
 2. Read the affected callers and nearby tests. Keep fixes small and preserve
    validation, authorization, error handling and accessibility.
 3. Start a Mongo replica set (see docs/development.md), then run
-   `TEST_MONGODB_URI=... npm test` and `npm run typecheck`.
+   `TEST_MONGODB_URI=... pnpm test` and `pnpm run typecheck`.
    Web changes also need `npm --prefix web run typecheck` and a web build.
    Bug fixes need a regression test that fails before the fix and passes after.
 4. Update user documentation when behavior changes. Connector changes must

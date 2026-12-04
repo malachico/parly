@@ -1,6 +1,6 @@
 import type { NextConfig } from 'next';
 
-// The repo root has its own package-lock.json; pin the app root so Next doesn't guess.
+// The repo root has its own pnpm-lock.yaml; pin the app root so Next doesn't guess.
 const config: NextConfig = {
   turbopack: { root: __dirname },
   // The self-host Docker image (web/Dockerfile) runs the standalone server; Vercel builds as usual.

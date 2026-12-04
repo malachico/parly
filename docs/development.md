@@ -3,13 +3,13 @@
 ## Testing
 
 ```bash
-npm run test:pure                               # unit suites that never touch the database
+pnpm run test:pure                               # unit suites that never touch the database
 export TEST_MONGODB_URI='mongodb://127.0.0.1:27019/?replicaSet=rs0&directConnection=true'
-npm test                                        # pure + Mongo projects (registry, hub, MCP, plugin scripts, e2e)
-npm run test:mongo                              # only the Mongo-backed suites
-npm run test:coverage                           # same as npm test, with coverage + modest thresholds
-npm run lint                                    # biome; warnings fail CI (`--error-on-warnings`)
-npm run typecheck
+pnpm test                                        # pure + Mongo projects (registry, hub, MCP, plugin scripts, e2e)
+pnpm run test:mongo                              # only the Mongo-backed suites
+pnpm run test:coverage                           # same as pnpm test, with coverage + modest thresholds
+pnpm run lint                                    # biome; warnings fail CI (`--error-on-warnings`)
+pnpm run typecheck
 ```
 
 Lint: recommended Biome rules that still fire across the tree are deferred to `off` in
@@ -17,7 +17,7 @@ Lint: recommended Biome rules that still fire across the tree are deferred to `o
 
 Database suites each use their own Mongo database, so runs don't interfere with each other.
 Start the disposable replica set below before running them; without `TEST_MONGODB_URI`,
-database suites fail immediately. `npm run test:pure` needs no database.
+database suites fail immediately. `pnpm run test:pure` needs no database.
 
 ## Mongo adapter
 
@@ -32,7 +32,7 @@ Mongo does not support transactions):
 docker run -d --name parly-test-mongo --ulimit nofile=65536:65536 -p 127.0.0.1:27019:27017 mongo:7 --replSet rs0 --bind_ip_all
 docker exec parly-test-mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
 # Wait for db.hello().isWritablePrimary in mongosh, then:
-TEST_MONGODB_URI='mongodb://127.0.0.1:27019/?replicaSet=rs0&directConnection=true' npm run test:mongo
+TEST_MONGODB_URI='mongodb://127.0.0.1:27019/?replicaSet=rs0&directConnection=true' pnpm run test:mongo
 ```
 
 Tests create and remove unique `test_*` databases; use a disposable local server.
@@ -64,7 +64,7 @@ An explicitly configured project or test token still takes precedence.
 cases in `test/fixtures/graph-quality.json`; the fixture's `_doc` says how a case passes. By
 default it only checks the fixture and the prompt. To call the model, sign in with
 `gcloud auth application-default login` and run
-`GRAPH_QUALITY=1 VERTEX_PROJECT=<project> npx vitest run --project pure test/graphQuality.test.ts`
+`GRAPH_QUALITY=1 VERTEX_PROJECT=<project> pnpm exec vitest run --project pure test/graphQuality.test.ts`
 (`GRAPH_MODEL` overrides `gemini-3.5-flash-lite`). It fails below 80%. Run it after changing
 the prompt or the model, and add a case for each extraction bug you fix.
 
@@ -83,7 +83,7 @@ leaving or editing domains never unlinks it. Budget, portal and Team-webhook rig
 is added to owners, while an unverified top-up never adds one. Per-agent usage rows are keyed by
 agent, month and payer, and older rows without a payer still count. Pool webhooks fill name and
 owners when missing. Name comes from the workspace name, else its first domain, else its id. For
-older pools, run `MONGODB_URI=<uri> npx tsx scripts/backfill-companies.ts` to see what would
+older pools, run `MONGODB_URI=<uri> pnpm exec tsx scripts/backfill-companies.ts` to see what would
 change, then add `--apply` to write it. `MONGODB_DB` overrides `parly`. Re-running is safe, since
 only missing fields are set.
 

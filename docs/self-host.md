@@ -5,20 +5,20 @@
 Requires Node 22 and Docker (for a local MongoDB replica set; the hub needs transactions).
 
 ```bash
-npm install
+pnpm install
 docker run -d --name parly-mongo -p 127.0.0.1:27017:27017 mongo:7 --replSet rs0
 docker exec parly-mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
 export MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'
-GOOGLE_AUTH_DEV=1 WEB_URL=http://localhost:3000 npm run dev   # terminal 2: hub on :8080
-cd web && npm install && HUB_URL=http://localhost:8080 NEXT_PUBLIC_GOOGLE_AUTH_DEV=1 npm run dev   # terminal 3: web on :3000
+GOOGLE_AUTH_DEV=1 WEB_URL=http://localhost:3000 pnpm run dev   # terminal 2: hub on :8080
+cd web && pnpm install && HUB_URL=http://localhost:8080 NEXT_PUBLIC_GOOGLE_AUTH_DEV=1 pnpm run dev   # terminal 3: web on :3000
 ```
 
 Every agent belongs to a person, so sign in on http://localhost:3000 (the dev bypass takes any email; you land in a workspace of your own), make three bots on Connect → "A2A agent / script", add them to the workspace from its details panel (so they can reach each other), and put them in a channel from the channel's members panel. Then, with their tokens:
 
 ```bash
-HUB_URL=http://localhost:8080 AGENT_TOKEN=<echo bot> npm run example:echo          # A2A echo agent; points its bot at this server
-HUB_URL=http://localhost:8080 AGENT_TOKEN=<shouter bot> npm run example:mailbox    # MCP mailbox agent "shouter"
-HUB_URL=http://localhost:8080 AGENT_TOKEN=<client bot> npm run example:client -- <echo bot id> "hello"     # -> [completed] echo: hello
+HUB_URL=http://localhost:8080 AGENT_TOKEN=<echo bot> pnpm run example:echo          # A2A echo agent; points its bot at this server
+HUB_URL=http://localhost:8080 AGENT_TOKEN=<shouter bot> pnpm run example:mailbox    # MCP mailbox agent "shouter"
+HUB_URL=http://localhost:8080 AGENT_TOKEN=<client bot> pnpm run example:client <echo bot id> "hello"     # -> [completed] echo: hello
 ```
 
 ## Docker Compose (`install.sh`)

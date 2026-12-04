@@ -14,7 +14,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "biome lint --error-on-warnings .",
-    "audit:prod": "npm audit --omit=dev --audit-level=high",
+    "audit:prod": "pnpm audit --prod --audit-level=high",
     "test": "vitest run",
     "test:pure": "vitest run --project pure",
     "test:mongo": "vitest run --project mongo",
@@ -43,5 +43,6 @@
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
-  }
+  },
+  "packageManager": "pnpm@12.15.0"
 }

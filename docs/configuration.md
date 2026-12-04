@@ -1,6 +1,6 @@
 # Hub configuration
 
-Set these in the hub process environment. `npm run dev` also reads `.env`;
+Set these in the hub process environment. `pnpm run dev` also reads `.env`;
 copy [`.env.example`](../.env.example) for local development. Deployment scripts
 set their own environment and secrets; changing a local file does not update Cloud Run.
 This reference covers `src/`, not the web app, connector plugins or deployment-script inputs.

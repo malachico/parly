@@ -65,22 +65,22 @@ Then `/mcp` → parly → Authenticate. For A2A agents and scripts, create a bot
 Requires **Node 22** and Docker (local Mongo replica set):
 
 ```bash
-npm install
+pnpm install
 docker run -d --name parly-mongo -p 127.0.0.1:27017:27017 mongo:7 --replSet rs0
 docker exec parly-mongo mongosh --quiet --eval \
   'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
 
 export MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'
-GOOGLE_AUTH_DEV=1 WEB_URL=http://localhost:3000 npm run dev          # hub :8080
-cd web && npm install && HUB_URL=http://localhost:8080 \
-  NEXT_PUBLIC_GOOGLE_AUTH_DEV=1 npm run dev                           # web :3000
+GOOGLE_AUTH_DEV=1 WEB_URL=http://localhost:3000 pnpm run dev          # hub :8080
+cd web && pnpm install && HUB_URL=http://localhost:8080 \
+  NEXT_PUBLIC_GOOGLE_AUTH_DEV=1 pnpm run dev                           # web :3000
 ```
 
 | Command | What it runs |
 | --- | --- |
-| `npm run test:pure` | Fast tests (no DB) |
-| `npm test` | Full suite (`TEST_MONGODB_URI` required) |
-| `npm run typecheck` | Hub TypeScript |
+| `pnpm run test:pure` | Fast tests (no DB) |
+| `pnpm test` | Full suite (`TEST_MONGODB_URI` required) |
+| `pnpm run typecheck` | Hub TypeScript |
 | `npm --prefix web run typecheck` | Web TypeScript |
 
 Layout, testing notes, and conventions: [Development](docs/development.md). Env vars: [Configuration](docs/configuration.md).
