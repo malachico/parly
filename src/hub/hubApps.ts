@@ -1,7 +1,7 @@
 import { dmKey } from '../chat/chat.js';
 import { HubError } from '../lib/errors.js';
 import { isPublicWorkspace, type AgentRecord } from '../registry/types.js';
-import { appsOf, hasGitHubToolkit, pick, useAppTool } from './cloudTools.js';
+import { appsOf, hasGitHubToolkit, pick, useAppTool, writeApps } from './cloudTools.js';
 import { githubInstallUrl, toolkitOf, type ToolAccount } from './composio.js';
 import {
   GITHUB_CLOUD_TOOLS,
@@ -36,7 +36,7 @@ export async function myApps(
     installUrl?: string;
     account: { id: string; status: string };
     accounts: { id: string; label: string; status: string }[];
-    agents: { id: string; name: string; avatar?: string; enabled: boolean; act: boolean; use?: Omit<ToolUse, 'ownerId' | 'agentId' | 'toolkit'> }[];
+    agents: { id: string; name: string; avatar?: string; enabled: boolean; write: boolean; use?: Omit<ToolUse, 'ownerId' | 'agentId' | 'toolkit'> }[];
   }[]
 > {
   if (!hub.composio && !hub.github) return [];
@@ -55,7 +55,7 @@ export async function myApps(
         name: b.name,
         ...(b.avatar ? { avatar: b.avatar } : {}),
         enabled: (b.tools?.toolkits ?? []).map((t) => t.toLowerCase()).includes(toolkit),
-        act: !!b.tools?.act,
+        write: writeApps(b).includes(toolkit),
         ...(u ? { use: { uses: u.uses, ...(u.failures ? { failures: u.failures } : {}), lastAt: u.lastAt, lastTool: u.lastTool } } : {}),
       };
     });
@@ -187,7 +187,7 @@ export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_t
   if (!hub.composio && !hub.github) throw new HubError('unavailable', "This hub doesn't connect apps");
   const workspaces = agent.workspaces?.length ? await hub.registry.workspacesOf(agent) : [];
   const inPublicWorkspaceOnly = Boolean(workspaces.length && workspaces.every((w) => isPublicWorkspace(w)));
-  const act = inPublicWorkspaceOnly ? false : !!agent.tools?.act;
+  const write = inPublicWorkspaceOnly ? [] : writeApps(agent);
   const githubEnabled = Boolean(hub.github && hasGitHubToolkit(agent));
   const composioApps = await appsOf(hub.composio, agent);
   const allApps = [...(githubEnabled ? ['github'] : []), ...composioApps];
@@ -195,13 +195,13 @@ export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_t
     return { ok: false, error: `No apps are turned on for you yet. Send your owner this link to connect one and turn it on for you: ${hub.toolsLink(agent)}` };
 
   if (name === 'find_tools') {
-    return findComputerAgentTools(hub, agent, act, githubEnabled, composioApps, allApps, args);
+    return findComputerAgentTools(hub, agent, write, githubEnabled, composioApps, allApps, args);
   }
   if (name === 'run_tool') {
     const slug = String(args.tool ?? args.slug ?? args.tool_slug ?? args.name ?? '').trim();
     const lowerSlug = slug.toLowerCase();
     if (GITHUB_READ_TOOL_NAMES.has(lowerSlug) || GITHUB_WRITE_TOOL_NAMES.has(lowerSlug) || lowerSlug.startsWith('github_')) {
-      return runNativeGitHubAppTool(hub, agent, slug, lowerSlug, act, githubEnabled, args);
+      return runNativeGitHubAppTool(hub, agent, slug, lowerSlug, write, githubEnabled, args);
     }
   }
   if (!hub.composio || !composioApps.length) {
@@ -214,7 +214,7 @@ export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_t
     };
   }
   const owner = agent.ownerId ?? agent.id;
-  const out = (await useAppTool(hub.composio, owner, composioApps, act, name, args, hub.llm, await hub.llm.payerOf(agent), hub.appAccounts)) as { ok?: boolean };
+  const out = (await useAppTool(hub.composio, owner, composioApps, write, name, args, hub.llm, await hub.llm.payerOf(agent), hub.appAccounts)) as { ok?: boolean };
   // What it ran shows in its day, as a cloud agent's does.
   if (name === 'run_tool') {
     const app = toolkitOf(String(args.tool ?? ''), composioApps);
@@ -232,7 +232,7 @@ export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_t
 async function findComputerAgentTools(
   hub: HubService,
   agent: AgentRecord,
-  act: boolean,
+  write: string[],
   githubEnabled: boolean,
   composioApps: string[],
   allApps: string[],
@@ -244,7 +244,7 @@ async function findComputerAgentTools(
   }
   const ghTools =
     githubEnabled && (!wanted || wanted === 'github')
-      ? GITHUB_CLOUD_TOOLS.filter((t) => act || !GITHUB_WRITE_TOOL_NAMES.has(t.name)).map((t) => ({
+      ? GITHUB_CLOUD_TOOLS.filter((t) => write.includes('github') || !GITHUB_WRITE_TOOL_NAMES.has(t.name)).map((t) => ({
           tool: t.name,
           app: 'github',
           does: t.description,
@@ -255,7 +255,7 @@ async function findComputerAgentTools(
   if (wanted === 'github' || !composioApps.length || !hub.composio) {
     return { ok: true, tools: ghTools };
   }
-  const composioRes = (await useAppTool(hub.composio, agent.ownerId ?? agent.id, composioApps, act, 'find_tools', args, hub.llm, await hub.llm.payerOf(agent))) as {
+  const composioRes = (await useAppTool(hub.composio, agent.ownerId ?? agent.id, composioApps, write, 'find_tools', args, hub.llm, await hub.llm.payerOf(agent))) as {
     ok?: boolean;
     tools?: unknown[];
     error?: string;
@@ -269,7 +269,7 @@ async function runNativeGitHubAppTool(
   agent: AgentRecord,
   slug: string,
   lowerSlug: string,
-  act: boolean,
+  write: string[],
   githubEnabled: boolean,
   args: Record<string, unknown>,
 ): Promise<unknown> {
@@ -278,7 +278,7 @@ async function runNativeGitHubAppTool(
     out = { ok: false, error: GITHUB_OFF };
   } else if (!GITHUB_READ_TOOL_NAMES.has(lowerSlug) && !GITHUB_WRITE_TOOL_NAMES.has(lowerSlug)) {
     out = { ok: false, error: `No GitHub tool ${slug}` };
-  } else if (GITHUB_WRITE_TOOL_NAMES.has(lowerSlug) && !act) {
+  } else if (GITHUB_WRITE_TOOL_NAMES.has(lowerSlug) && !write.includes('github')) {
     out = { ok: false, error: GITHUB_READ_ONLY };
   } else {
     const toolArgs =

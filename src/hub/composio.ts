@@ -79,7 +79,7 @@ const STOP = new Set(['a', 'an', 'the', 'my', 'me', 'to', 'of', 'in', 'on', 'for
 
 /**
  * Whether a tool only reads: Composio's MCP hints when it has them, else its name (…_GET_…, …_LIST_…). Unknown counts
- * as a write, which an agent only gets when its owner lets it act.
+ * as a write, which an agent only gets when its owner gives it Write in that app.
  */
 function isReadOnly(t: { slug: string; tags?: string[] }): boolean {
   if (t.tags?.some((h) => h === 'destructiveHint' || h === 'createHint' || h === 'updateHint')) return false;
@@ -340,10 +340,10 @@ export class Composio {
   }
 
   /**
-   * Tools of these apps that match what the agent is looking for, best first; read-only ones only, unless it may act.
+   * Tools of these apps that match what the agent is looking for, best first; read-only ones, plus the rest in the apps it may write in.
    * Ranked here by the words of the query (Composio's own search misses plain phrases like "list open issues").
    */
-  async findTools(toolkits: string[], query: string, opts: { act: boolean; limit?: number }): Promise<ToolSpec[]> {
+  async findTools(toolkits: string[], query: string, opts: { write: string[]; limit?: number }): Promise<ToolSpec[]> {
     const allowed = toolkits.filter((tk) => tk.toLowerCase() !== 'github');
     if (!allowed.length) return [];
     const limit = opts.limit ?? 8;
@@ -353,7 +353,7 @@ export class Composio {
       await Promise.all(allowed.map((tk) => this.index(tk).then((list) => list.map((t) => ({ ...t, tk })), () => [])))
     )
       .flat()
-      .filter((t) => opts.act || t.readOnly)
+      .filter((t) => t.readOnly || opts.write.includes(t.tk.toLowerCase()))
       .map((t) => ({ t, score: words.reduce((n, w) => n + (t.text.includes(stem(w)) ? (t.slug.toLowerCase().includes(stem(w)) ? 3 : 1) : 0), 0) + (t.important ? 0.5 : 0) }))
       .filter((x) => x.score >= 1)
       .sort((a, b) => b.score - a.score)

@@ -197,7 +197,7 @@ describe('triggers', () => {
       filter: { contains: 'opened' },
       task: 'Review the diff and post a summary',
     });
-    expect((await hub.registry.get(agent.id))?.tools).toEqual({ toolkits: ['github'], act: false }); // its read/act setting is the owner's own
+    expect((await hub.registry.get(agent.id))?.tools).toEqual({ toolkits: ['github'], write: [] }); // its read/act setting is the owner's own
     expect(upserts[0]).toMatchObject({ user_id: person.id, connected_account_id: 'ca_gh', trigger_config: { owner: 'acme', repo: 'web' } });
     // Refused (a channel it isn't in): the new trigger made for it doesn't stay on with nobody listening.
     await expect(hub.triggerService.createTrigger(person, agent.id, { slug: 'GITHUB_PULL_REQUEST_EVENT', config: { owner: 'acme', repo: 'api' }, channelId: 'not-mine' })).rejects.toThrow(/in that channel/);

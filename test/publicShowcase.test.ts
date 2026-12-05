@@ -302,7 +302,7 @@ describe('public showcase workspace v1', () => {
       workspaceId: ws.id,
       channelId: channel.id,
     });
-    await showcaseHub.setAgentTools(owner, judge.id, { toolkits: ['gmail', 'github'], act: true });
+    await showcaseHub.setAgentTools(owner, judge.id, { toolkits: ['gmail', 'github'], write: ['gmail', 'github'] });
 
     let visitor1 = await testPerson(showcaseHub.registry, 'AliceVisitor');
     await showcaseHub.registry.joinChannel(visitor1, channel.id);
@@ -335,7 +335,7 @@ describe('public showcase workspace v1', () => {
       workspaceId: privWs.id,
       channelId: pubReadOnlyCh.id,
     });
-    await showcaseHub.setAgentTools(owner, teamBot.id, { toolkits: ['gmail'], act: true });
+    await showcaseHub.setAgentTools(owner, teamBot.id, { toolkits: ['gmail'], write: ['gmail'] });
     const teamPost = (await showcaseHub.send(owner, { channel: pubReadOnlyCh.id }, [{ text: '@TeamBot status check?' }])).message;
     await showcaseHub.wakeService.idle();
     const teamThread = (await showcaseHub.chat.page(owner, threadKey(pubReadOnlyCh.id, teamPost.id), 10)).messages;

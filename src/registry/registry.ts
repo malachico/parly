@@ -427,9 +427,9 @@ export class Registry {
    */
   async createAppRoomAgent(input: { workspaceId: string; channels: string[]; name: string; description: string; payerId: string }): Promise<AgentRecord> {
     const { agent } = await this.createAgent({ name: cleanName(input.name), description: input.description, kind: 'endpoint', skills: [], public: false, workspaces: [input.workspaceId], channels: input.channels });
-    const extra = { cloud: true, payerId: input.payerId, tools: { toolkits: [], act: false } } as const;
+    const extra = { cloud: true, payerId: input.payerId, tools: { toolkits: [], write: [] } } as const;
     await this.agentStore.update(agent.id, extra);
-    return { ...agent, ...extra, tools: { toolkits: [], act: false } };
+    return { ...agent, ...extra, tools: { toolkits: [], write: [] } };
   }
 
   /** One room agent that won't be used, archived so it never answers. */
@@ -498,7 +498,7 @@ export class Registry {
   }
 
   /** A cloud agent's tools (HubService.setAgentTools). */
-  async setTools(agentId: string, tools: { toolkits: string[]; act: boolean }): Promise<void> {
+  async setTools(agentId: string, tools: { toolkits: string[]; write: string[] }): Promise<void> {
     await this.agentStore.update(agentId, { tools });
   }
 
@@ -507,7 +507,7 @@ export class Registry {
     await this.agentStore.update(agentId, {
       kind: 'endpoint',
       cloud: true,
-      tools: { toolkits: ['github'], act: false },
+      tools: { toolkits: ['github'], write: [] },
     });
   }
 

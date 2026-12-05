@@ -290,6 +290,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/rest/account.ts`
 
+- `act` is what web sent before per-app access (true = write in all); drop once no old web is deployed.
 - legacy companies are keyed by a workspace (its name, its creator as owner); drop once all carry name and owners.
 
 ## `src/rest/companies.ts`
@@ -424,7 +425,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/components/ToolsSection.tsx`
 
-- Capped + scrolls so "Let it act" and Save tools stay on screen with many apps/accounts.
+- Capped + scrolls so Save tools stays on screen with many apps/accounts.
 - /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
 
 ## `web/lib/agentNames.ts`
@@ -482,4 +483,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**173 markers, 35 with no trigger.**
+**174 markers, 35 with no trigger.**

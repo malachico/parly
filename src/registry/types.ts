@@ -172,8 +172,11 @@ export interface AgentRecord {
   followsOwner?: boolean;
   /** A cloud agent (kind `endpoint`): it has no computer; the hub answers for it with Gemini (hub/cloudAgent.ts). */
   cloud?: boolean;
-  /** A cloud agent's tools (hub/composio.ts): the owner's toolkits it may use, and whether it may act (send, create, delete) or only read. */
-  tools?: { toolkits: string[]; act?: boolean };
+  /**
+   * An agent's apps (hub/composio.ts): the owner's toolkits it may use, and those of them it may write in (send, create,
+   * delete); the rest it only reads. `act` is from before access was per app: true meant write in all of them (writeApps).
+   */
+  tools?: { toolkits: string[]; write?: string[]; act?: boolean };
   /** An incoming webhook (POST /hooks/:channelId/:token): the channel it posts into. It only posts; nothing is delivered to it. */
   webhookChannel?: string;
   /** With webhookChannel: the bot that posts the channel's scheduled messages (drawn with a clock). */

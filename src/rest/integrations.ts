@@ -2,7 +2,7 @@ import express, { Router } from 'express';
 import type { HubService } from '../hub/hubService.js';
 import { taskPatchOf } from '../hub/threadTaskService.js';
 import { agentOf, requireAgent } from '../lib/auth.js';
-import { hasGitHubToolkit } from '../hub/cloudTools.js';
+import { hasGitHubToolkit, writeApps } from '../hub/cloudTools.js';
 import { HubError } from '../lib/errors.js';
 import { channelView } from '../lib/present.js';
 import { timingSafeEqual } from 'node:crypto';
@@ -25,7 +25,7 @@ export function integrationsRoutes(router: Router, hub: HubService): void {
   };
 
   /**
-   * A sandboxed agent (`tools.act` + the `github` toolkit) mints a short-lived, repo-scoped GitHub installation
+   * A sandboxed agent (the `github` toolkit, with Write) mints a short-lived, repo-scoped GitHub installation
    * token to `git clone`/`push` via Parly's App — so a hosted computer agent does the full code loop without a
    * standing PAT. Uses the install mapped to the agent's owner (github_installs), contents+pull_requests write; ~1h TTL.
    * Pair with a pod-side git credential helper that calls this per-op so nothing is ever stored in the sandbox.
@@ -39,7 +39,7 @@ export function integrationsRoutes(router: Router, hub: HubService): void {
       const agent = agentOf(req)!;
       if (!hub.github) throw new HubError('not_found', "This hub isn't connected to GitHub");
       if (agent.kind === 'human') throw new HubError('forbidden', 'This endpoint is for agents; people use their own git credentials');
-      if (!agent.tools?.act) throw new HubError('forbidden', 'Only an agent allowed to act may mint a GitHub token');
+      if (!writeApps(agent).includes('github')) throw new HubError('forbidden', 'Only an agent with Write on GitHub may mint a GitHub token');
       if (!hasGitHubToolkit(agent)) throw new HubError('forbidden', 'Turn on the GitHub toolkit for this agent first');
       // Only the install mapped to this agent's owner: never another account's.
       const install = await hub.githubInstalls!.forOwner(agent.ownerId ?? agent.id);

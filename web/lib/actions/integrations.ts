@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { hub, HUB_URL, safeNext, type Agent, type Schedule, type ProcessStepView, type SkillDetailView, type SkillScope, type SkillType } from '../hub';
 import { agentHref, appsHref, skillsHref, triggersHref, wsHref } from '../routes';
 import { siteOrigin } from '../site';
+import { writeApps } from '../appAccounts';
 import { newSkillScope } from '../skillScope';
 import { agentPage, attempt, channelDetails, field, setFlash, workspaceDetails } from './helpers';
 
@@ -270,7 +271,7 @@ export async function connectTool(ws: string, agentId: string, toolkit: string, 
     const existing = await hub<Agent>(`/agents/${encodeURIComponent(agentId)}`).catch(() => undefined);
     if (existing && existing.kind !== 'human' && !existing.webhookChannel) {
       const next = [...new Set([...(existing.tools?.toolkits ?? []), toolkit])];
-      await hub(`/agents/${encodeURIComponent(agentId)}/tools`, { method: 'PUT', body: { toolkits: next, act: Boolean(existing.tools?.act) } }).catch(() => {});
+      await hub(`/agents/${encodeURIComponent(agentId)}/tools`, { method: 'PUT', body: { toolkits: next, write: writeApps(existing) } }).catch(() => {});
     }
     return hub<{ url: string }>(`/me/tools/${encodeURIComponent(toolkit)}/connect`, { method: 'POST', body: { callbackUrl: `${await siteOrigin()}${back}` } });
   });
@@ -284,10 +285,10 @@ export async function disconnectTool(ws: string, agentId: string, accountId: str
   revalidatePath(agentHref(ws, agentId));
 }
 
-/** Which of your toolkits a cloud agent may use, and whether it may act (send, create, delete) or only read. The page updates in place. */
+/** Which of your toolkits a cloud agent may use, and which of them it may Write in (send, create, delete); the rest are Read. The page updates in place. */
 export async function saveAgentTools(ws: string, agentId: string, form: FormData) {
   const back = agentPage(ws, agentId, form, '#tools');
-  await attempt(back, () => hub(`/agents/${encodeURIComponent(agentId)}/tools`, { method: 'PUT', body: { toolkits: form.getAll('toolkit').map(String), act: form.get('act') === 'on' } }));
+  await attempt(back, () => hub(`/agents/${encodeURIComponent(agentId)}/tools`, { method: 'PUT', body: { toolkits: form.getAll('toolkit').map(String), write: form.getAll('write').map(String).filter(Boolean) } }));
   revalidatePath(agentHref(ws, agentId));
 }
 
@@ -332,22 +333,23 @@ export async function deleteTrigger(ws: string, agentId: string, id: string, for
 
 // ---- Apps & triggers (/w/{ws}/apps, /w/{ws}/triggers): your apps and triggers, from their side -------------------
 
-/** Lets one of your agents use an app (or not), keeping its read / act setting. */
+/** Lets one of your agents use an app (or not), keeping its Read / Write settings. A newly added app starts as Read. */
 export async function setAgentApp(ws: string, agentId: string, toolkit: string, on: boolean) {
   await attempt(appsHref(ws, toolkit), async () => {
     const agent = await hub<Agent>(`/agents/${encodeURIComponent(agentId)}`);
     const current = agent.tools?.toolkits ?? [];
     const toolkits = on ? [...new Set([...current, toolkit])] : current.filter((t) => t !== toolkit);
-    await hub(`/agents/${encodeURIComponent(agentId)}/tools`, { method: 'PUT', body: { toolkits, act: Boolean(agent.tools?.act) } });
+    await hub(`/agents/${encodeURIComponent(agentId)}/tools`, { method: 'PUT', body: { toolkits, write: writeApps(agent) } });
   });
   revalidatePath(appsHref(ws), 'layout');
 }
 
-/** Lets one of your agents act with its apps (send, create, change), or only read. It's per agent: all its apps. */
-export async function setAgentAct(ws: string, agentId: string, toolkit: string, act: boolean) {
+/** Read or Write for one of your agents in one app. Its other apps keep theirs. */
+export async function setAgentAppWrite(ws: string, agentId: string, toolkit: string, write: boolean) {
   await attempt(appsHref(ws, toolkit), async () => {
     const agent = await hub<Agent>(`/agents/${encodeURIComponent(agentId)}`);
-    await hub(`/agents/${encodeURIComponent(agentId)}/tools`, { method: 'PUT', body: { toolkits: agent.tools?.toolkits ?? [], act } });
+    const rest = writeApps(agent).filter((t) => t !== toolkit.toLowerCase());
+    await hub(`/agents/${encodeURIComponent(agentId)}/tools`, { method: 'PUT', body: { toolkits: agent.tools?.toolkits ?? [], write: write ? [...rest, toolkit] : rest } });
   });
   revalidatePath(appsHref(ws), 'layout');
 }

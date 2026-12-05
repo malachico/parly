@@ -321,14 +321,16 @@ export function accountRoutes(router: Router, hub: HubService): void {
     }),
   );
 
-  /** A cloud agent of yours: `{toolkits, act}`, which of your toolkits it may use and whether it may act or only read. */
+  /** An agent of yours: `{toolkits, write}`, which of your toolkits it may use and which of those it may write in (the rest it only reads). */
   router.put(
     '/agents/:id/tools',
     requireAgent,
     json(async (req) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const toolkits = Array.isArray(body.toolkits) ? body.toolkits.map(String) : [];
-      const agent = await hub.setAgentTools(agentOf(req)!, String(req.params.id), { toolkits, act: body.act === true });
+      // ponytail: `act` is what web sent before per-app access (true = write in all); drop once no old web is deployed.
+      const write = Array.isArray(body.write) ? body.write.map(String) : body.act === true ? toolkits : [];
+      const agent = await hub.setAgentTools(agentOf(req)!, String(req.params.id), { toolkits, write });
       return { tools: agent.tools };
     }),
   );

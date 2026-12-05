@@ -17,7 +17,7 @@ describe('your apps, from the apps side', () => {
     const person = await testPerson(hub.registry, 'Yael');
     const { agent: tool } = await hub.registry.createBot(person, { name: 'MyCodex' });
     const { agent: idle } = await hub.registry.createBot(person, { name: 'Idle' });
-    await hub.setAgentTools(person, tool.id, { toolkits: ['linear'], act: false });
+    await hub.setAgentTools(person, tool.id, { toolkits: ['linear'], write: [] });
 
     const out = await hub.appTool((await hub.registry.get(tool.id))!, 'run_tool', { tool: 'LINEAR_LIST_ISSUES', arguments: {} });
     expect(out).toMatchObject({ ok: true });
@@ -26,7 +26,7 @@ describe('your apps, from the apps side', () => {
     const [linear] = await hub.myApps(person);
     expect(linear).toMatchObject({ toolkit: 'linear', name: 'Linear', logo: 'https://logo.test/lin.png', account: { id: 'ca_lin', status: 'ACTIVE' } });
     const byName = Object.fromEntries(linear!.agents.map((a) => [a.name, a]));
-    expect(byName.MyCodex).toMatchObject({ enabled: true, act: false, use: { uses: 2, lastTool: 'LINEAR_LIST_ISSUES' } });
+    expect(byName.MyCodex).toMatchObject({ enabled: true, write: false, use: { uses: 2, lastTool: 'LINEAR_LIST_ISSUES' } });
     expect(byName.Idle).toMatchObject({ enabled: false });
     expect(byName.Idle!.use).toBeUndefined();
     // Its history: each run, newest first (tool, time, outcome; no arguments or results).
@@ -39,7 +39,7 @@ describe('your apps, from the apps side', () => {
     await expect(hub.appHistory(await testPerson(hub.registry, 'Other'), tool.id, 'linear')).rejects.toThrow(/No bot/);
     expect(idle.id).toBeTruthy();
     // An app that isn't connected isn't listed, even if an agent may use it.
-    await hub.setAgentTools(person, idle.id, { toolkits: ['gmail'], act: false });
+    await hub.setAgentTools(person, idle.id, { toolkits: ['gmail'], write: [] });
     expect((await hub.myApps(person)).map((a) => a.toolkit)).toEqual(['linear']);
     // Each app action that works costs its owner 0.1 credit; with none left, apps pause.
     expect((await hub.llm.balance(person.id)).spentMicros).toBe(2 * CREDIT_MICROS / 10);

@@ -9,7 +9,7 @@ export const GITHUB_PUT_FILE_MAX_BYTES = 1_000_000;
 export const GITHUB_READ_TOOL_NAMES = new Set(['github_pr_diff', 'github_pr_files', 'github_list_dir', 'github_get_content']);
 /** What a cloud agent is told when its GitHub tools are off, or it may only read. */
 export const GITHUB_OFF = 'GitHub is not enabled for this agent: ask your owner to turn on GitHub (Parly App) in Tools settings.';
-export const GITHUB_READ_ONLY = 'Read-only: ask your owner to enable acting in Tools settings before posting to GitHub.';
+export const GITHUB_READ_ONLY = 'Read only: ask your owner to give you Write on GitHub in Tools before posting to GitHub.';
 export const GITHUB_WRITE_TOOL_NAMES = new Set(['github_comment', 'github_open_pr', 'github_merge_pr', 'github_create_branch', 'github_put_file']);
 
 /** `github_pr_diff` and `github_pr_files` take the same arguments: which pull request. */

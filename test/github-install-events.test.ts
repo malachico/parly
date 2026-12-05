@@ -84,7 +84,7 @@ it('switching between all and an empty selected list never turns selected into w
   expect(await hub.githubInstalls!.forOwner(owner.id)).toMatchObject({ repositorySelection: 'selected', repos: [] });
   expect(await comment()).toMatchObject({ ok: false });
   const { agent, token } = await hub.registry.createBot(owner, { name: 'Git agent' });
-  await hub.registry.setTools(agent.id, { toolkits: ['github'], act: true });
+  await hub.registry.setTools(agent.id, { toolkits: ['github'], write: ['github'] });
   const res = await fetch(`${url}/github/token`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
   expect(res.status).toBe(403);
 });

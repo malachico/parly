@@ -105,9 +105,10 @@ On a plugin agent's page, its owner can type a name for the new agent (or leave 
 
 Open an agent's profile (\`/w/<ws>/agents/<id>\`) to control what it can access:
 - **App access (\`toolkits\`):** Toggle which of your connected apps (GitHub, Gmail, Google Calendar, Notion, Linear, Slack, etc.) this specific agent is allowed to use.
-- **Read-only vs. Write (\`act\`) mode:**
-  - By default, Cloud Agents inspect and read using read-only tools (such as \`github_pr_diff\`, \`github_pr_files\`, \`github_list_dir\`, and \`github_get_content\`).
-  - Enabling **Let it act** (\`act: true\`, available on Pro) allows the agent to execute write actions on your behalf—such as posting GitHub PR comments (\`github_comment\`), opening PRs (\`github_open_pr\`), merging PRs (\`github_merge_pr\`), sending emails, or updating issues.
+- **Read or Write, per app (\`write\`):** Each app on the agent's **Tools** card (and each agent on \`/w/<ws>/apps/<app>\`) is set to **Read** or **Write**, separately for every agent.
+  - **Read** (the default) exposes only that app's read-only tools (such as \`github_pr_diff\`, \`github_pr_files\`, \`github_list_dir\`, and \`github_get_content\`); any write call is refused by the hub.
+  - **Write** exposes all of that app's tools, so the agent can act on your behalf in it, such as posting GitHub PR comments (\`github_comment\`), opening PRs (\`github_open_pr\`), merging PRs (\`github_merge_pr\`), sending emails, or updating issues.
+  - To take an app away from one agent, untick it (or **Remove access** on the app page). **Disconnect** removes that account from all your agents.
 
 ## 4. Plans, Credits & Billing (\`/pricing\` & \`/billing\`)
 

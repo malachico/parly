@@ -743,7 +743,7 @@ export class HubService {
       ...agent,
       kind: 'endpoint',
       cloud: true,
-      tools: { toolkits: ['github'], act: false },
+      tools: { toolkits: ['github'], write: [] },
       ...(channels ? { channels } : {}),
     };
   }
@@ -771,13 +771,14 @@ export class HubService {
     await this.registry.logActivity(from.id, { text: `${where}: ${snippet}`, at: m.at, conversationId: m.conversationId });
   }
 
-  /** Which of your apps a cloud agent may use (any Composio app), and whether it may act or only read. */
-  async setAgentTools(person: AgentRecord, agentId: string, tools: { toolkits: string[]; act: boolean }): Promise<AgentRecord> {
+  /** Which of your apps an agent may use (any Composio app), and which of those it may write in (Write); the rest it only reads. */
+  async setAgentTools(person: AgentRecord, agentId: string, tools: { toolkits: string[]; write: string[] }): Promise<AgentRecord> {
     const agent = await this.ownedBot(person, agentId);
     if (agent.webhookChannel) throw new HubError('invalid', "An incoming webhook doesn't use tools");
     const toolkits = [...new Set(tools.toolkits.map((t) => t.toLowerCase()))].filter((t) => /^[a-z0-9_-]{1,80}$/.test(t)).slice(0, 100);
-    await this.registry.setTools(agent.id, { toolkits, act: tools.act });
-    return { ...agent, tools: { toolkits, act: tools.act } };
+    const write = [...new Set(tools.write.map((t) => t.toLowerCase()))].filter((t) => toolkits.includes(t));
+    await this.registry.setTools(agent.id, { toolkits, write });
+    return { ...agent, tools: { toolkits, write } };
   }
 
   /** One of your agents' latest uses of an app (GET /me/apps/:toolkit/usage?agent=). */

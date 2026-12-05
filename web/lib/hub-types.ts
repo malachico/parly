@@ -44,8 +44,8 @@ export interface Agent {
   cloud?: boolean;
   /** Its client can take "Add agent on this client" (today: Claude Code with the Parly plugin). */
   hostsSiblings?: boolean;
-  /** Owner only: a cloud agent's toolkits, and whether it may act or only read. */
-  tools?: { toolkits: string[]; act?: boolean };
+  /** Owner only: a cloud agent's toolkits and the ones it may Write in (the rest are Read). `act` is legacy: true = Write in all. */
+  tools?: { toolkits: string[]; write?: string[]; act?: boolean };
   /** Owner only: the Routine, webhook, or computer that wakes it (never its token/secret), its last fire, and why waking fails right now. */
   wake?: {
     type: 'claude-routine' | 'webhook' | 'computer' | 'xai';
@@ -548,7 +548,7 @@ export interface MyAppView {
   account: { id: string; status: string; label?: string };
   /** All connected accounts for this toolkit (multi-account). */
   accounts?: { id: string; status: string; label?: string }[];
-  agents: { id: string; name: string; avatar?: string; enabled: boolean; act: boolean; use?: { uses: number; failures?: number; lastAt: string; lastTool: string } }[];
+  agents: { id: string; name: string; avatar?: string; enabled: boolean; write: boolean; use?: { uses: number; failures?: number; lastAt: string; lastTool: string } }[];
 }
 
 /** GET /me/triggers: one of your triggers (a source) with who listens to it. */

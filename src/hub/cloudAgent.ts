@@ -13,7 +13,7 @@ import type { WebSearch } from './webSearch.js';
 import type { ForwardResult, Forwarder } from './forward.js';
 import { compactArgs, type KnownTool } from './toolUsage.js';
 import type { AppAccounts } from './appAccounts.js';
-import { PICKED_RESULT_MAX, appsOf, compact, hasGitHubToolkit, useAppTool, type Attachment } from './cloudTools.js';
+import { PICKED_RESULT_MAX, appsOf, compact, hasGitHubToolkit, useAppTool, writeApps, type Attachment } from './cloudTools.js';
 
 // Tools safe to run again if Cloud Tasks replays the whole turn: reads and idempotent/keyed calls. Anything NOT here is
 // treated as mutating, so an error AFTER one of them ran finishes the turn in-band instead of being retried (a retry
@@ -262,7 +262,7 @@ function cloudInstructions(agent: Pick<AgentRecord, 'name' | 'description' | 'to
     'When your owner asks you to keep an eye on something ("tell me about mails from X", "post new PRs of acme/web in #dev"), set it up yourself: find_triggers, then watch, and say what you turned on. watching lists them, stop_watching turns one off. All four are run with run_tool (find_tools shows their arguments).',
     'Work economically: plan first, then make the fewest tool calls that get the job done. Prefer one call with filters (dates, limits, a search) over many pages or one call per item, and pass run_tool the fields you need (e.g. ["message", "date"]) so only those come back. Call tools that do not depend on each other together in one step, not one per step. If you have enough to answer, answer; once you have answered or posted your answer, stop: no more tool calls to check or confirm it.',
     hasTools
-      ? `You have tools from your owner's connected accounts (${agent.tools!.toolkits.join(', ')}). Use them when they help, and say what you did with them.${agent.tools!.act ? '' : ' You may only read with them: if something needs sending, creating or changing, write it out and ask your owner to do it or to let you act in your Tools settings.'}`
+      ? `You have tools from your owner's connected accounts (${agent.tools!.toolkits.join(', ')}). Use them when they help, and say what you did with them.${readOnlyNote(agent)}`
       : '',
   ]
     .filter(Boolean)
@@ -379,7 +379,7 @@ export class CloudAgents {
     // system prompt, so the cached prefix (systemInstruction + tools) stays byte-identical from call to call.
     const knownNote = known.length ? `Tools you found before. Run them with run_tool directly; use find_tools only for something new:\n${known.map((t) => JSON.stringify(t)).join('\n')}` : '';
     const system = cloudInstructions(isPublicTurn ? { ...agent, tools: undefined } : agent);
-    const act = isPublicTurn ? false : !!agent.tools?.act;
+    const write = isPublicTurn ? [] : writeApps(agent);
     const generationConfig = {
       ...(this.opts.thinkingLevel ? { thinkingConfig: { thinkingLevel: this.opts.thinkingLevel } } : {}),
       ...(this.opts.maxOutputTokens ? { maxOutputTokens: this.opts.maxOutputTokens } : {}),
@@ -465,7 +465,7 @@ export class CloudAgents {
     const showcaseRecipientId = awardEnabled ? rootHuman : undefined;
     let declarations = [
       ...(this.parly && !isPublicTurn ? PARLY_TOOLS : []),
-      ...(githubEnabled ? GITHUB_CLOUD_TOOLS.filter((t) => act || !GITHUB_WRITE_TOOL_NAMES.has(t.name)) : []),
+      ...(githubEnabled ? GITHUB_CLOUD_TOOLS.filter((t) => write.includes('github') || !GITHUB_WRITE_TOOL_NAMES.has(t.name)) : []),
       ...(awardEnabled ? [AWARD_CREDITS_TOOL] : []),
       ...(fetchUrlEnabled ? [FETCH_URL_TOOL] : []),
       ...(this.opts.webSearch ? [WEB_SEARCH_TOOL] : []),
@@ -634,7 +634,7 @@ export class CloudAgents {
           if (!RETRY_SAFE_TOOLS.has(call!.name)) mutated = true;
           const args = call!.args ?? {};
           const slug = call!.name === 'run_tool' ? String(args.tool ?? '') : '';
-          const use = () => this.useTool(agent.id, owner, apps, act, githubEnabled, call!.name, args, { award: awardEnabled, fetch: fetchUrlEnabled, recipientId: showcaseRecipientId, key: messageId }, { payer: turnPayer, agentId: agent.id, meterOpts }, roundCredits);
+          const use = () => this.useTool(agent.id, owner, apps, write, githubEnabled, call!.name, args, { award: awardEnabled, fetch: fetchUrlEnabled, recipientId: showcaseRecipientId, key: messageId }, { payer: turnPayer, agentId: agent.id, meterOpts }, roundCredits);
           const run = isPublicTurn && (call!.name === 'parly_read_channel' || ON_DEMAND_PARLY_TOOLS.has(slug))
             ? Promise.resolve({ ok: false, error: 'Not available in a public conversation.' })
             : mcpNames.has(call!.name)
@@ -695,7 +695,7 @@ export class CloudAgents {
     return appsOf(this.opts.composio, agent);
   }
 
-  private async useTool(agentId: string, owner: string, apps: string[], act: boolean, githubEnabled: boolean, name: string, args: Record<string, unknown>, showcase?: { award: boolean; fetch: boolean; recipientId?: string; key?: string }, billing?: { payer: string; agentId: string; meterOpts?: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string } }, credits: Pick<LlmMeter, 'hasCredits' | 'charge'> = this.opts.meter): Promise<unknown> {
+  private async useTool(agentId: string, owner: string, apps: string[], write: string[], githubEnabled: boolean, name: string, args: Record<string, unknown>, showcase?: { award: boolean; fetch: boolean; recipientId?: string; key?: string }, billing?: { payer: string; agentId: string; meterOpts?: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string } }, credits: Pick<LlmMeter, 'hasCredits' | 'charge'> = this.opts.meter): Promise<unknown> {
     if (name === 'parly_read_channel') return { ok: true, posts: await this.parly!.read(agentId, String(args.channel ?? ''), Math.min(50, Number(args.limit) || 20)) };
     if (name === 'web_search') {
       if (!this.opts.webSearch) return { ok: false, error: 'Web search is not configured on this hub.' };
@@ -725,12 +725,12 @@ export class CloudAgents {
       if (!this.opts.github || !githubEnabled) {
         return { ok: false, error: GITHUB_OFF };
       }
-      if (GITHUB_WRITE_TOOL_NAMES.has(name) && !act) {
+      if (GITHUB_WRITE_TOOL_NAMES.has(name) && !write.includes('github')) {
         return { ok: false, error: GITHUB_READ_ONLY };
       }
       return runGitHubCloudTool(this.opts.github, await this.opts.githubInstalls?.forOwner(owner), name, args);
     }
-    const out = await useAppTool(this.opts.composio, owner, apps, act, name, args, credits, billing?.payer ?? owner, this.opts.appAccounts);
+    const out = await useAppTool(this.opts.composio, owner, apps, write, name, args, credits, billing?.payer ?? owner, this.opts.appAccounts);
     // What it found, it keeps: next turn it runs these without finding them again.
     const found = name === 'find_tools' ? (out as { tools?: { tool: string; app: string; does?: string; arguments?: unknown; writes?: boolean }[] }).tools : undefined;
     if (found?.length && this.opts.tools)
@@ -750,4 +750,13 @@ export function withCloudAgents(a2a: Forwarder, cloud: CloudAgents | undefined):
     cancel: (agent, taskId) => a2a.cancel(agent, taskId),
     check: async (agent) => (agent.cloud ? { ok: true } : (a2a.check?.(agent) ?? { ok: true })),
   };
+}
+
+/** The prompt's line on apps the agent may only read in (Read), if any. */
+function readOnlyNote(agent: Pick<AgentRecord, 'tools'>): string {
+  const write = writeApps(agent);
+  const readOnly = (agent.tools?.toolkits ?? []).filter((t) => !write.includes(t.toLowerCase()));
+  return readOnly.length
+    ? ` You may only read in ${readOnly.join(', ')}: if something there needs sending, creating or changing, write it out and ask your owner to do it or to give you Write on that app in Tools.`
+    : '';
 }

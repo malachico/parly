@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHub } from '../src/app.js';
 import { CloudAgents, MAX_CALLS_PER_STEP, MAX_ROUNDS, TASK_BUDGET_MICROS, TASK_MAX_ROUNDS, TURN_BUDGET_MICROS } from '../src/hub/cloudAgent.js';
-import { compact, pick, readFiles, useAppTool } from '../src/hub/cloudTools.js';
+import { compact, pick, readFiles, useAppTool, writeApps } from '../src/hub/cloudTools.js';
 import { vertexRouter } from '../src/chat/router.js';
 import { threadKey } from '../src/chat/chat.js';
 import type { LlmMeter } from '../src/llm/llm.js';
@@ -414,8 +414,8 @@ describe('cloud agents', () => {
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ck_test' }), cloudFetch, cloudToken: async () => 'ya29.test', composioFetch });
     const person = await testPerson(hub.registry, 'Gil');
     const agent = await hub.createCloudAgent(person, { name: 'Scout' });
-    await hub.setAgentTools(person, agent.id, { toolkits: ['Linear', 'not a slug!'], act: false });
-    expect((await hub.registry.get(agent.id))!.tools).toEqual({ toolkits: ['linear'], act: false });
+    await hub.setAgentTools(person, agent.id, { toolkits: ['Linear', 'not a slug!'], write: [] });
+    expect((await hub.registry.get(agent.id))!.tools).toEqual({ toolkits: ['linear'], write: [] });
     const reply = async (text: string) => {
       await hub.send(person, { to: agent.id }, [{ text }]);
       await hub.wakeService.idle();
@@ -434,7 +434,7 @@ describe('cloud agents', () => {
 
     // Read-only: a write is refused, and nothing runs; another app's tool isn't its to run.
     wantSlug = 'LINEAR_CREATE_ISSUE';
-    expect(await reply('file a bug')).toMatch(/lets you only read/);
+    expect(await reply('file a bug')).toMatch(/gave you only Read on linear/);
     expect(seen[turns]!.system).toBe(seen[0]!.system);
     expect(seen[turns]!.prompt).toContain('Tools you found before');
     expect(seen[turns]!.prompt).toContain(JSON.stringify('{"tool":"LINEAR_LIST_ISSUES","app":"linear","does":"List issues","arguments":{"properties":{"repo":"string"}}}').slice(1, -1));
@@ -443,7 +443,7 @@ describe('cloud agents', () => {
     expect(executed).toHaveLength(1);
 
     // Allowed to act: the write runs.
-    await hub.setAgentTools(person, agent.id, { toolkits: ['linear'], act: true });
+    await hub.setAgentTools(person, agent.id, { toolkits: ['linear'], write: ['linear'] });
     wantSlug = 'LINEAR_CREATE_ISSUE';
     await reply('file a bug');
     expect(executed.map((e) => e.slug)).toEqual(['LINEAR_LIST_ISSUES', 'LINEAR_CREATE_ISSUE']);
@@ -475,7 +475,7 @@ describe('cloud agents', () => {
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ck_test' }), cloudFetch, cloudToken: async () => 'ya29.test', composioFetch });
     const person = await testPerson(hub.registry, 'Hana');
     const agent = await hub.createCloudAgent(person, { name: 'Scout' });
-    await hub.setAgentTools(person, agent.id, { toolkits: ['linear'], act: false });
+    await hub.setAgentTools(person, agent.id, { toolkits: ['linear'], write: [] });
 
     await hub.send(person, { to: agent.id }, [{ text: 'loop test' }]);
     await hub.wakeService.idle();
@@ -656,7 +656,7 @@ describe('cloud agents', () => {
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ak', llmMonthlyAllowanceUsd: 500 }), cloudFetch, cloudToken: async () => 'ya29.test', composioFetch });
     const person = await testPerson(hub.registry, 'Eli');
     const agent = await hub.createCloudAgent(person, { name: 'Scout' });
-    await hub.setAgentTools(person, agent.id, { toolkits: ['linear'], act: false });
+    await hub.setAgentTools(person, agent.id, { toolkits: ['linear'], write: [] });
     await hub.send(person, { to: agent.id }, [{ text: 'list commits across repo' }]);
     await hub.wakeService.idle();
     expect(executed).toBe(34);
@@ -688,7 +688,7 @@ describe('cloud agents', () => {
     });
     const eli2 = await testPerson(hubBreaker.registry, 'Eli2');
     const scout2 = await hubBreaker.createCloudAgent(eli2, { name: 'Scout2' });
-    await hubBreaker.setAgentTools(eli2, scout2.id, { toolkits: ['linear'], act: false });
+    await hubBreaker.setAgentTools(eli2, scout2.id, { toolkits: ['linear'], write: [] });
     await hubBreaker.send(eli2, { to: scout2.id }, [{ text: 'runaway task' }]);
     await hubBreaker.wakeService.idle();
     expect(bodies.length).toBeLessThanOrEqual(MAX_ROUNDS);
@@ -724,7 +724,7 @@ describe('cloud agents', () => {
     });
     const eli3 = await testPerson(hubRoundBreaker.registry, 'Eli3');
     const scout3 = await hubRoundBreaker.createCloudAgent(eli3, { name: 'Scout3' });
-    await hubRoundBreaker.setAgentTools(eli3, scout3.id, { toolkits: ['linear'], act: false });
+    await hubRoundBreaker.setAgentTools(eli3, scout3.id, { toolkits: ['linear'], write: [] });
     await hubRoundBreaker.send(eli3, { to: scout3.id }, [{ text: 'infinite pagination' }]);
     await hubRoundBreaker.wakeService.idle();
     // 60 rounds (TASK_MAX_ROUNDS) + 1 synthesize call = 61 calls.
@@ -772,6 +772,21 @@ describe('cloud agents', () => {
     const person = await testPerson(hub.registry);
     await expect(hub.createCloudAgent(person, { name: 'x' })).rejects.toThrow(/doesn't run cloud agents/);
   });
+  it('Read on an app hides and refuses its write tools; Write allows them; legacy act=true means Write', async () => {
+    const ran: string[] = [];
+    const composio = {
+      accounts: async () => [{ id: 'ca_1', status: 'ACTIVE', toolkit: 'linear' }],
+      tool: async (slug: string) => ({ slug, toolkit: 'linear', readOnly: slug === 'LINEAR_GET_ISSUE' }),
+      execute: async (_owner: string, slug: string) => (ran.push(slug), { ok: true, data: {} }),
+    } as unknown as Parameters<typeof useAppTool>[0];
+    expect(await useAppTool(composio, 'owner', ['linear'], [], 'run_tool', { tool: 'LINEAR_MERGE_ISSUE' })).toMatchObject({ ok: false, error: expect.stringMatching(/only Read on/) });
+    expect(await useAppTool(composio, 'owner', ['linear'], [], 'run_tool', { tool: 'LINEAR_GET_ISSUE' })).toMatchObject({ ok: true });
+    expect(await useAppTool(composio, 'owner', ['linear'], ['linear'], 'run_tool', { tool: 'LINEAR_MERGE_ISSUE' })).toMatchObject({ ok: true });
+    expect(ran).toEqual(['LINEAR_GET_ISSUE', 'LINEAR_MERGE_ISSUE']);
+    expect(writeApps({ tools: { toolkits: ['Linear', 'gmail'], act: true } })).toEqual(['linear', 'gmail']);
+    expect(writeApps({ tools: { toolkits: ['linear'], act: false } })).toEqual([]);
+    expect(writeApps({ tools: { toolkits: ['linear', 'gmail'], write: ['gmail'], act: true } })).toEqual(['gmail']);
+  });
   it('find_tools looks for several things at once, each tool once', async () => {
     const asked: string[] = [];
     const composio = {
@@ -780,7 +795,7 @@ describe('cloud agents', () => {
         return query === 'pr' ? [{ slug: 'LINEAR_GET_ISSUE', toolkit: 'linear', description: 'Get an issue', parameters: {}, readOnly: true }] : [{ slug: 'LINEAR_GET_ISSUE', toolkit: 'linear', description: 'Get an issue', parameters: {}, readOnly: true }, { slug: 'LINEAR_MERGE_ISSUE', toolkit: 'linear', description: 'Merge', parameters: {}, readOnly: false }];
       },
     } as unknown as Parameters<typeof useAppTool>[0];
-    const out = (await useAppTool(composio, 'owner', ['linear'], true, 'find_tools', { queries: ['pr', 'merge'] })) as { tools: { tool: string }[] };
+    const out = (await useAppTool(composio, 'owner', ['linear'], ['linear'], 'find_tools', { queries: ['pr', 'merge'] })) as { tools: { tool: string }[] };
     expect(asked).toEqual(['pr', 'merge']);
     expect(out.tools.map((t) => t.tool)).toEqual(['LINEAR_GET_ISSUE', 'LINEAR_MERGE_ISSUE']);
   });
@@ -791,9 +806,9 @@ describe('cloud agents', () => {
       tool: async (slug: string) => ({ slug, readOnly: true }),
       execute: async (_owner: string, slug: string) => (ran.push(slug), { ok: true, data: {} }),
     } as unknown as Parameters<typeof useAppTool>[0];
-    expect(await useAppTool(composio, 'owner', ['linear'], true, 'run_tool', { slug: 'LINEAR_GET_ISSUE' })).toMatchObject({ ok: true });
+    expect(await useAppTool(composio, 'owner', ['linear'], ['linear'], 'run_tool', { slug: 'LINEAR_GET_ISSUE' })).toMatchObject({ ok: true });
     expect(ran).toEqual(['LINEAR_GET_ISSUE']);
-    expect(await useAppTool(composio, 'owner', ['linear'], true, 'run_tool', {})).toMatchObject({ ok: false, error: expect.stringMatching(/needs `tool`/) });
+    expect(await useAppTool(composio, 'owner', ['linear'], ['linear'], 'run_tool', {})).toMatchObject({ ok: false, error: expect.stringMatching(/needs `tool`/) });
   });
   it('run_tool executes as owner but charges the payer when they differ', async () => {
     const executedAs: string[] = [];
@@ -807,10 +822,10 @@ describe('cloud agents', () => {
       hasCredits: async (id: string) => id === 'payer',
       charge: async (id: string) => void charged.push(id),
     };
-    expect(await useAppTool(composio, 'owner', ['linear'], true, 'run_tool', { tool: 'LINEAR_GET_ISSUE' }, credits, 'payer')).toMatchObject({ ok: true });
+    expect(await useAppTool(composio, 'owner', ['linear'], ['linear'], 'run_tool', { tool: 'LINEAR_GET_ISSUE' }, credits, 'payer')).toMatchObject({ ok: true });
     expect(executedAs).toEqual(['owner']);
     expect(charged).toEqual(['payer']);
-    expect(await useAppTool(composio, 'owner', ['linear'], true, 'run_tool', { tool: 'LINEAR_GET_ISSUE' }, { hasCredits: async () => false, charge: async () => {} }, 'payer')).toMatchObject({
+    expect(await useAppTool(composio, 'owner', ['linear'], ['linear'], 'run_tool', { tool: 'LINEAR_GET_ISSUE' }, { hasCredits: async () => false, charge: async () => {} }, 'payer')).toMatchObject({
       ok: false,
       error: expect.stringMatching(/credits/),
     });
@@ -825,7 +840,7 @@ describe('cloud agents', () => {
       tool: async (slug: string) => ({ slug, readOnly: true }),
       execute: async (_owner: string, _slug: string, _args: unknown, accountId?: string) => (used.push(accountId), { ok: true, data: {} }),
     } as unknown as Parameters<typeof useAppTool>[0];
-    const run = (owner: string, account?: string) => useAppTool(composio, owner, ['linear'], true, 'run_tool', { tool: 'LINEAR_GET_ISSUE', ...(account ? { account } : {}) });
+    const run = (owner: string, account?: string) => useAppTool(composio, owner, ['linear'], ['linear'], 'run_tool', { tool: 'LINEAR_GET_ISSUE', ...(account ? { account } : {}) });
     expect(await run('owner')).toMatchObject({ ok: false, accounts: [{ id: 'ca_work' }, { id: 'ca_home' }] });
     expect(await run('owner', 'ca_home')).toMatchObject({ ok: true });
     expect(await run('other')).toMatchObject({ ok: true });
@@ -834,7 +849,7 @@ describe('cloud agents', () => {
     expect(await run('owner', 'ca_old')).toMatchObject({ ok: false });
     // With stored names: by label or email; two called the same → the list, not a guess.
     const labels = { label: async (_o: string, l: { id: string }[]) => l.map((a) => ({ ...a, label: 'Work', ...(a.id === 'ca_home' ? { email: 'me@home.dev' } : {}) })) } as never;
-    const named = (account: string) => useAppTool(composio, 'owner', ['linear'], true, 'run_tool', { tool: 'LINEAR_GET_ISSUE', account }, undefined, 'owner', labels);
+    const named = (account: string) => useAppTool(composio, 'owner', ['linear'], ['linear'], 'run_tool', { tool: 'LINEAR_GET_ISSUE', account }, undefined, 'owner', labels);
     expect(await named('ME@home.dev')).toMatchObject({ ok: true });
     expect(await named('work')).toMatchObject({ ok: false, error: expect.stringMatching(/Several Linear accounts are called/), accounts: [{ id: 'ca_work', label: 'Work' }, { id: 'ca_home', label: 'Work' }] });
     expect(used).toEqual(['ca_home', 'ca_theirs', 'ca_home']);
@@ -925,7 +940,7 @@ describe('cloud agents', () => {
       description: name,
       inputSchema: { type: 'object', properties: {} },
     }));
-    const toolAgent = { id: 'scout', ownerId: 'owner', name: 'Scout', cloud: true, tools: { toolkits: ['linear'], act: true } } as AgentRecord;
+    const toolAgent = { id: 'scout', ownerId: 'owner', name: 'Scout', cloud: true, tools: { toolkits: ['linear'], write: ['linear'] } } as AgentRecord;
     const meter = {
       used: vi.fn(async () => 0),
       payerOf: async (a: AgentRecord) => a.ownerId ?? a.id,
@@ -1062,7 +1077,7 @@ describe('cloud agents', () => {
   });
 
   it('the cached prefix (system prompt + tools) is byte-identical across turns, whatever tools it knows or MCP order', async () => {
-    const agent = { id: 'scout', ownerId: 'owner', name: 'Scout', cloud: true, tools: { toolkits: ['linear'], act: true } } as AgentRecord;
+    const agent = { id: 'scout', ownerId: 'owner', name: 'Scout', cloud: true, tools: { toolkits: ['linear'], write: ['linear'] } } as AgentRecord;
     const prefixes: string[] = [];
     const prompts: string[] = [];
     const MCP_TOOLS = ['send_message', 'read_thread', 'whoami'].map((name) => ({ name, inputSchema: { type: 'object' } }));

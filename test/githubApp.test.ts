@@ -15,6 +15,7 @@ import {
   mintGitHubAppJwt,
   runGitHubCloudTool,
 } from '../src/hub/github.js';
+import { GITHUB_READ_ONLY } from '../src/hub/githubTools.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
 const { privateKey: TEST_PRIVATE_KEY, publicKey: TEST_PUBLIC_KEY } = generateKeyPairSync('rsa', {
@@ -214,7 +215,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
     expect(catalog.map((t) => t.slug)).toEqual(['linear']);
     expect((await composio.popular()).map((t) => t.slug)).not.toContain('github');
 
-    const found = await composio.findTools(['github', 'linear'], 'list issues', { act: true });
+    const found = await composio.findTools(['github', 'linear'], 'list issues', { write: ['github', 'linear'] });
     expect(found.map((t) => t.slug)).toEqual(['LINEAR_LIST_ISSUES']);
     expect(await composio.tool('GITHUB_LIST_ISSUES', 'github')).toBeUndefined();
     expect(await composio.execute('owner-1', 'GITHUB_CREATE_ISSUE', {})).toMatchObject({
@@ -232,7 +233,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
       skills: [],
       workspaces: [],
       channels: [],
-      tools: { toolkits: ['github', 'linear'], act: true },
+      tools: { toolkits: ['github', 'linear'], write: ['github', 'linear'] },
       tokenHash: '',
       lastSeen: '',
       createdAt: '',
@@ -304,7 +305,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
     const owner = await testPerson(hub.registry, 'Malachi');
     await hub.githubInstalls!.save({ installationId: 281000, ownerId: owner.id, accountLogin: 'malachico', repos: [], installedBy: owner.id });
     const joey = await hub.createCloudAgent(owner, { name: 'Joey', description: 'Reviewer' });
-    await hub.setAgentTools(owner, joey.id, { toolkits: ['github'], act: true });
+    await hub.setAgentTools(owner, joey.id, { toolkits: ['github'], write: ['github'] });
     await hub.send(owner, { to: joey.id }, [{ text: 'Please comment on PR #228' }]);
     await hub.wakeService.idle();
 
@@ -318,7 +319,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
     expect(ghCalls[2]!.body).toEqual({ body: 'Reviewed and approved!' });
   });
 
-  it('refuses github_comment and github_open_pr when act=false without calling GitHub, and posts once act=true', async () => {
+  it('refuses github_comment under Read (even with Write on another app) without calling GitHub, and posts once GitHub has Write', async () => {
     const ghCalls: { url: string; auth: string; body?: unknown }[] = [];
     const githubFetch = (async (url: string, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
@@ -379,26 +380,34 @@ describe('GitHub App outbound auth and cloud tools', () => {
     await hub.githubInstalls!.save({ installationId: 354000, ownerId: owner.id, accountLogin: 'malachico', repos: [], installedBy: owner.id });
     const joey = await hub.createCloudAgent(owner, { name: 'Joey', description: 'Reviewer' });
 
-    // Default act=false (and github enabled by default): github_comment is refused and 0 GitHub requests are made.
+    // Default Read (github enabled by default): github_comment is refused and 0 GitHub requests are made.
     await hub.send(owner, { to: joey.id }, [{ text: 'Try commenting while read-only' }]);
     await hub.wakeService.idle();
     expect(toolResults).toHaveLength(1);
     expect(toolResults[0]).toEqual({
       ok: false,
-      error: 'Read-only: ask your owner to enable acting in Tools settings before posting to GitHub.',
+      error: GITHUB_READ_ONLY,
     });
     expect(ghCalls).toHaveLength(0);
 
-    // Enable act=true: github_comment now runs and posts to GitHub.
-    await hub.setAgentTools(owner, joey.id, { toolkits: ['github'], act: true });
-    await hub.send(owner, { to: joey.id }, [{ text: 'Now comment with acting enabled' }]);
+    // Write on Linear doesn't carry over to GitHub: still refused, still no GitHub requests.
+    await hub.setAgentTools(owner, joey.id, { toolkits: ['github', 'linear'], write: ['linear'] });
+    await hub.send(owner, { to: joey.id }, [{ text: 'Try again with Write on Linear only' }]);
     await hub.wakeService.idle();
     expect(toolResults).toHaveLength(2);
-    expect(toolResults[1]).toMatchObject({ ok: true, data: { id: 902 } });
+    expect(toolResults[1]).toEqual({ ok: false, error: GITHUB_READ_ONLY });
+    expect(ghCalls).toHaveLength(0);
+
+    // Write on GitHub: github_comment now runs and posts to GitHub.
+    await hub.setAgentTools(owner, joey.id, { toolkits: ['github'], write: ['github'] });
+    await hub.send(owner, { to: joey.id }, [{ text: 'Now comment with Write' }]);
+    await hub.wakeService.idle();
+    expect(toolResults).toHaveLength(3);
+    expect(toolResults[2]).toMatchObject({ ok: true, data: { id: 902 } });
     expect(ghCalls).toHaveLength(3);
   });
 
-  it('allows read-only cloud agents (act=false) to run github_pr_diff, github_pr_files, and github_get_content', async () => {
+  it('allows cloud agents with Read on GitHub to run github_pr_diff, github_pr_files, and github_get_content', async () => {
     expect(CLOUD_TOOLS.map((t) => t.name)).toEqual(
       expect.arrayContaining(['github_pr_diff', 'github_pr_files', 'github_get_content', 'github_comment', 'github_open_pr']),
     );
@@ -471,7 +480,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
 
     const owner = await testPerson(hub.registry, 'Malachi');
     const gitit = await hub.createCloudAgent(owner, { name: 'Gitit', description: 'Reviewer' });
-    // Default act=false (and github enabled by default): all 3 read tools succeed without requiring act=true.
+    // Default Read (github enabled by default): all 3 read tools succeed without Write.
     await hub.send(owner, { to: gitit.id }, [{ text: 'Review PR #233' }]);
     await hub.wakeService.idle();
 
@@ -626,14 +635,14 @@ describe('GitHub App outbound auth and cloud tools', () => {
         connectable: false,
         accounts: [],
         account: { id: 'github-app', status: 'NOT_INSTALLED' },
-        agents: [expect.objectContaining({ id: agent.id, name: 'Reviewer', enabled: true, act: false })],
+        agents: [expect.objectContaining({ id: agent.id, name: 'Reviewer', enabled: true, write: false })],
       },
     ]);
 
     // Unticking github on the agent disables github_* tools: they are not declared and calling one is refused.
-    await hub.setAgentTools(owner, agent.id, { toolkits: [], act: false });
+    await hub.setAgentTools(owner, agent.id, { toolkits: [], write: [] });
     const disabledApps = await hub.myApps(owner);
-    expect(disabledApps[0]?.agents).toEqual([expect.objectContaining({ id: agent.id, name: 'Reviewer', enabled: false, act: false })]);
+    expect(disabledApps[0]?.agents).toEqual([expect.objectContaining({ id: agent.id, name: 'Reviewer', enabled: false, write: false })]);
 
     await hub.send(owner, { to: agent.id }, [{ text: 'Check PR #258 without github enabled' }]);
     await hub.wakeService.idle();
@@ -652,7 +661,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
       repos: [],
       installedBy: owner.id,
     });
-    await hub.setAgentTools(owner, agent.id, { toolkits: ['github'], act: false });
+    await hub.setAgentTools(owner, agent.id, { toolkits: ['github'], write: [] });
     const afterApps = await hub.myApps(owner);
     expect(afterApps[0]).toMatchObject({
       toolkit: 'github',
@@ -661,7 +670,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
       native: true,
       installUrl: 'https://github.com/apps/parly-dev/installations/new',
       account: { id: 'github-app:42', status: 'ACTIVE' },
-      agents: [expect.objectContaining({ id: agent.id, enabled: true, act: false })],
+      agents: [expect.objectContaining({ id: agent.id, enabled: true, write: false })],
     });
 
     declaredPerTurn.length = 0;
@@ -821,7 +830,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
     });
   });
 
-  it('enables act=true cloud AND computer agents to author a PR end-to-end (github_create_branch + github_put_file + github_open_pr)', async () => {
+  it('enables cloud AND computer agents with Write on GitHub to author a PR end-to-end (github_create_branch + github_put_file + github_open_pr)', async () => {
     expect([...GITHUB_WRITE_TOOL_NAMES]).toEqual(
       expect.arrayContaining(['github_comment', 'github_open_pr', 'github_merge_pr', 'github_create_branch', 'github_put_file']),
     );
@@ -925,7 +934,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
     const owner = await testPerson(hub.registry, 'Malachi');
     await hub.githubInstalls!.save({ installationId: 972000, ownerId: owner.id, accountLogin: 'malachico', repos: [], installedBy: owner.id });
     const cloudBot = await hub.createCloudAgent(owner, { name: 'CloudDev', description: 'Cloud implementer' });
-    await hub.setAgentTools(owner, cloudBot.id, { toolkits: ['github'], act: true });
+    await hub.setAgentTools(owner, cloudBot.id, { toolkits: ['github'], write: ['github'] });
     await hub.send(owner, { to: cloudBot.id }, [{ text: 'Ship cloudFeature.ts' }]);
     await hub.wakeService.idle();
 
@@ -936,9 +945,9 @@ describe('GitHub App outbound auth and cloud tools', () => {
     expect(cloudToolOutputs[2]).toMatchObject({ ok: true, data: { number: 325 } });
     expect(cloudToolOutputs[3]).toMatchObject({ ok: true, data: { merged: true, sha: 'merged_sha_325' } });
 
-    // Computer agent with act=true discovers native GitHub tools via find_tools and authors a PR via run_tool
+    // Computer agent with Write on GitHub discovers native GitHub tools via find_tools and authors a PR via run_tool
     const { agent: compBot } = await hub.registry.createBot(owner, { hired: true, name: 'CompiDev' });
-    await hub.setAgentTools(owner, compBot.id, { toolkits: ['github'], act: true });
+    await hub.setAgentTools(owner, compBot.id, { toolkits: ['github'], write: ['github'] });
     const compRecord = (await hub.registry.get(compBot.id))!;
 
     const found = (await hub.appTool(compRecord, 'find_tools', { app: 'github' })) as {
@@ -1009,7 +1018,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
     ]);
   });
 
-  it('gives act=false and public-workspace agents zero write tools and refuses any write call, fails writes to non-installed repos, and enforces size/path-traversal caps on github_put_file', async () => {
+  it('gives Read-only and public-workspace agents zero write tools and refuses any write call, fails writes to non-installed repos, and enforces size/path-traversal caps on github_put_file', async () => {
     const ghCalls: { method: string; url: string }[] = [];
     const githubFetch = (async (url: string, init?: RequestInit) => {
       ghCalls.push({ method: init?.method ?? 'GET', url });
@@ -1067,7 +1076,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
 
     const owner = await testPerson(hub.registry, 'Malachi');
 
-    // 1. Read-only (act=false) cloud agent gets zero write tools declared and direct write calls are refused
+    // 1. Read-only cloud agent gets zero write tools declared and direct write calls are refused
     const roCloud = await hub.createCloudAgent(owner, { name: 'ReadOnlyCloud', description: 'Reviewer' });
     await hub.send(owner, { to: roCloud.id }, [{ text: 'Try creating a branch' }]);
     await hub.wakeService.idle();
@@ -1076,14 +1085,14 @@ describe('GitHub App outbound auth and cloud tools', () => {
     }
     expect(cloudDeclared).toEqual(expect.arrayContaining(['github_pr_diff', 'github_pr_files', 'github_list_dir', 'github_get_content']));
     expect(cloudToolResults).toEqual([
-      { ok: false, error: 'Read-only: ask your owner to enable acting in Tools settings before posting to GitHub.' },
-      { ok: false, error: 'Read-only: ask your owner to enable acting in Tools settings before posting to GitHub.' },
+      { ok: false, error: GITHUB_READ_ONLY },
+      { ok: false, error: GITHUB_READ_ONLY },
     ]);
     expect(ghCalls).toHaveLength(0);
 
-    // 2. Read-only (act=false) computer agent gets zero write tools from find_tools and run_tool refuses all write tools
+    // 2. Read-only computer agent gets zero write tools from find_tools and run_tool refuses all write tools
     const { agent: roComp } = await hub.registry.createBot(owner, { hired: true, name: 'ReadOnlyCompi' });
-    await hub.setAgentTools(owner, roComp.id, { toolkits: ['github'], act: false });
+    await hub.setAgentTools(owner, roComp.id, { toolkits: ['github'], write: [] });
     const roCompRec = (await hub.registry.get(roComp.id))!;
 
     const roFound = (await hub.appTool(roCompRec, 'find_tools', {})) as {
@@ -1106,7 +1115,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
       });
       expect(res).toEqual({
         ok: false,
-        error: 'Read-only: ask your owner to enable acting in Tools settings before posting to GitHub.',
+        error: GITHUB_READ_ONLY,
       });
     }
     expect(ghCalls).toHaveLength(0);
@@ -1117,7 +1126,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
     const updatedOwner = (await hub.registry.get(owner.id))!;
     const { agent: pubBot } = await hub.registry.createBot(updatedOwner, { hired: true, name: 'ShowcaseCompi' });
     await hub.registry.addToWorkspace(updatedOwner, pubWs.id, pubBot.id);
-    await hub.setAgentTools(updatedOwner, pubBot.id, { toolkits: ['github'], act: false });
+    await hub.setAgentTools(updatedOwner, pubBot.id, { toolkits: ['github'], write: [] });
     const pubBotRec = (await hub.registry.get(pubBot.id))!;
 
     const pubFound = (await hub.appTool(pubBotRec, 'find_tools', { app: 'github' })) as {
@@ -1132,12 +1141,12 @@ describe('GitHub App outbound auth and cloud tools', () => {
       }),
     ).toEqual({
       ok: false,
-      error: 'Read-only: ask your owner to enable acting in Tools settings before posting to GitHub.',
+      error: GITHUB_READ_ONLY,
     });
     expect(ghCalls).toHaveLength(0);
 
     // 4. Write to a non-installed repo fails cleanly, and github_put_file enforces path traversal + size caps
-    await hub.setAgentTools(updatedOwner, roComp.id, { toolkits: ['github'], act: true });
+    await hub.setAgentTools(updatedOwner, roComp.id, { toolkits: ['github'], write: ['github'] });
     const actCompRec = (await hub.registry.get(roComp.id))!;
 
     for (const badPath of ['../secret.txt', 'src/../../etc/passwd', '/etc/passwd', 'src/%2e%2e/secret.txt', 'src\\..\\secret.txt', '.git/config']) {
@@ -1240,7 +1249,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
     await expect(gh.scopedToken('other-org', scope)).rejects.toThrow('GitHub App is not installed on other-org');
   });
 
-  it('POST /github/token gates on act + github toolkit, then mints a repo-scoped write token', async () => {
+  it('POST /github/token needs Write on GitHub (Write on another app is not enough), then mints a repo-scoped write token', async () => {
     let scopedBody: Record<string, unknown> | undefined;
     const githubFetch = (async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
@@ -1276,16 +1285,20 @@ describe('GitHub App outbound auth and cloud tools', () => {
       // No token → 401 (requireAgent).
       expect((await fetch(`${baseUrl}/github/token`, { method: 'POST' })).status).toBe(401);
 
-      // Has github but not act → 403.
-      await hub.registry.setTools(agent.id, { toolkits: ['github'], act: false });
+      // Read on GitHub → 403.
+      await hub.registry.setTools(agent.id, { toolkits: ['github'], write: [] });
       expect((await mint()).status).toBe(403);
 
-      // Acts but no github toolkit → 403.
-      await hub.registry.setTools(agent.id, { toolkits: [], act: true });
+      // Write on Linear, Read on GitHub → 403: Write in one app doesn't carry over.
+      await hub.registry.setTools(agent.id, { toolkits: ['github', 'linear'], write: ['linear'] });
       expect((await mint()).status).toBe(403);
 
-      // act + github, but the owner hasn't connected GitHub → 404, never another account's install.
-      await hub.registry.setTools(agent.id, { toolkits: ['github'], act: true });
+      // No github toolkit → 403.
+      await hub.registry.setTools(agent.id, { toolkits: [], write: [] });
+      expect((await mint()).status).toBe(403);
+
+      // Write on GitHub, but the owner hasn't connected GitHub → 404, never another account's install.
+      await hub.registry.setTools(agent.id, { toolkits: ['github'], write: ['github'] });
       await hub.githubInstalls!.save({ installationId: 7, ownerId: 'someone-else', accountLogin: 'acme', repos: [], installedBy: 'someone-else' });
       expect((await mint()).status).toBe(404);
 
@@ -1318,7 +1331,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
         body: JSON.stringify({ idToken: 'dev:gh-token-human@people.test' }),
       });
       const human = (await authRes.json()) as { agent: { id: string }; token: string };
-      await hub.registry.setTools(human.agent.id, { toolkits: ['github'], act: true });
+      await hub.registry.setTools(human.agent.id, { toolkits: ['github'], write: ['github'] });
       const humanRes = await fetch(`${baseUrl}/github/token`, { method: 'POST', headers: { authorization: `Bearer ${human.token}` } });
       expect(humanRes.status).toBe(403);
     } finally {

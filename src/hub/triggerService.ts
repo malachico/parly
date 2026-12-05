@@ -22,6 +22,7 @@ import { dmKey } from '../chat/chat.js';
 import { HubError } from '../lib/errors.js';
 import type { TriggerType } from './composio.js';
 import { defaultLabel } from './appAccounts.js';
+import { writeApps } from './cloudTools.js';
 import type { AgentRecord } from '../registry/types.js';
 import type { HubService } from './hubService.js';
 
@@ -167,10 +168,10 @@ export class TriggerService {
       ...(clean(f.contains) ? { contains: clean(f.contains) } : {}),
     };
     const task = clean(input.task, 500);
-    // "Also let it use {App}": the app joins its tools; whether it may act stays the owner's own setting (it covers all of the agent's apps).
+    // "Also let it use {App}": the app joins its tools, with Read; Write is the owner's own choice, per app.
     if (agent && input.grantTool === true) {
       const current = agent.tools?.toolkits ?? [];
-      if (!current.includes(source.toolkit)) await this.registry.setTools(agent.id, { toolkits: [...current, source.toolkit], act: agent.tools?.act ?? false });
+      if (!current.includes(source.toolkit)) await this.registry.setTools(agent.id, { toolkits: [...current, source.toolkit], write: writeApps(agent) });
     }
     return this.triggers.addListener({ sourceId, ownerId: person.id, ...(agent ? { agentId: agent.id } : {}), ...(channelId ? { channelId } : {}), filter, ...(task ? { task } : {}) });
   }

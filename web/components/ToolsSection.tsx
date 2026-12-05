@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { AccountPicker } from '@/components/AccountPicker';
 import { connectTool, createTrigger, deleteTrigger, disconnectTool, saveAgentTools } from '@/lib/actions';
 import type { Agent, AgentTrigger, MyApp, MyTools, TriggerTypeGroup } from '@/lib/hub';
-import { accountLabel, accountsOf } from '@/lib/appAccounts';
+import { accountLabel, accountsOf, writeApps } from '@/lib/appAccounts';
 import { agentHref, dmHref } from '@/lib/routes';
 import { ErrorNote } from '@/components/ui';
 import { AppSearch } from '@/components/AppSearch';
@@ -18,12 +18,13 @@ function AppLogo({ app }: { app: MyApp }) {
 }
 
 /**
- * A cloud agent's tools: the apps you connected (tick the ones it may use, and whether it may act), and any of
+ * A cloud agent's tools: the apps you connected (tick the ones it may use, and Read or Write on each), and any of
  * Composio's apps to add: popular ones first, or a search across all of them (`?tq=`).
  */
 export function ToolsSection({ ws, agent, tools, query, hired, error, only }: { ws: string; agent: Agent; tools: MyTools; query?: string; hired?: boolean; error?: string; only?: 'tools' }) {
   const add = query ? (tools.results ?? []) : tools.popular;
   const base = agentHref(ws, agent.id);
+  const write = writeApps(agent);
   return (
     <section id="tools" className={`card scroll-mt-6 space-y-4 ${hired ? 'border-2 border-[var(--accent)]' : ''}`}>
       {hired && (
@@ -48,7 +49,7 @@ export function ToolsSection({ ws, agent, tools, query, hired, error, only }: { 
         {tools.connected.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[var(--border)] px-3 py-4 text-center text-[13px] text-[var(--muted)]">No apps connected yet. Add one below.</p>
         ) : (
-          // ponytail: Capped + scrolls so "Let it act" and Save tools stay on screen with many apps/accounts.
+          // ponytail: Capped + scrolls so Save tools stays on screen with many apps/accounts.
           <ul className="max-h-[50vh] divide-y divide-[var(--border)] overflow-y-auto rounded-xl border border-[var(--border)]">
             {tools.connected.map((t) => {
               const accounts = accountsOf(t);
@@ -63,6 +64,16 @@ export function ToolsSection({ ws, agent, tools, query, hired, error, only }: { 
                       <span className="truncate font-medium">{t.name}</span>
                       {!live && !isNative && accounts[0] && <span className="text-xs text-[var(--muted)]">{accounts[0].status.toLowerCase()}</span>}
                     </label>
+                    <select
+                      name="write"
+                      defaultValue={write.includes(t.slug.toLowerCase()) ? t.slug : ''}
+                      aria-label={`${agent.name}'s access to ${t.name}`}
+                      title="Read: search and look things up. Write: also send, create, change and delete."
+                      className="input min-h-8 w-auto shrink-0 py-0 text-xs"
+                    >
+                      <option value="">Read</option>
+                      <option value={t.slug}>Write</option>
+                    </select>
                     {isNative ? (
                       live ? (
                         <span className="shrink-0 text-xs font-medium text-[var(--ok-fg)]">Connected</span>
@@ -100,12 +111,6 @@ export function ToolsSection({ ws, agent, tools, query, hired, error, only }: { 
             })}
           </ul>
         )}
-        <label className="flex items-start gap-2.5 text-sm">
-          <input type="checkbox" name="act" defaultChecked={agent.tools?.act} className="mt-0.5 size-4" />
-          <span>
-            Let {agent.name} act: send, create, change and delete. <span className="muted">Off, it can only read (search mail, list issues, check the calendar).</span>
-          </span>
-        </label>
         {tools.connected.length > 0 && <PendingButton className="btn-primary">Save tools</PendingButton>}
       </form>
 
@@ -389,7 +394,7 @@ export function TriggersSection({
               <input type="checkbox" name="grantTool" value={typeGroup.toolkit} className="size-4" />
               <span>
                 Also let {agent.name} use {typeGroup.app}
-                {agent.tools?.act ? '' : ' (read only, as its other apps)'}
+                {' (Read; change it under Your apps)'}
               </span>
             </label>
           )}

@@ -7,7 +7,7 @@ import { Avatar } from '@/components/Avatar';
 import { PendingButton } from '@/components/PendingButton';
 import { ErrorNote, PageHeader } from '@/components/ui';
 import { PanelPage } from '@/components/PanelPage';
-import { disconnectApp, reconnectApp, renameAppAccount, setAgentAct, setAgentApp } from '@/lib/actions';
+import { disconnectApp, reconnectApp, renameAppAccount, setAgentApp, setAgentAppWrite } from '@/lib/actions';
 import { hub, meOrLogin, type MyAppView } from '@/lib/hub';
 import { accountLabel, accountsOf } from '@/lib/appAccounts';
 import { ago } from '@/lib/labels';
@@ -140,7 +140,7 @@ export default async function AppPage({ params, searchParams }: Props) {
                   <span className="font-medium">{a.name}</span>
                   <span className="block text-xs text-[var(--muted)]">
                     {a.use ? `Used ${plural(a.use.uses, 'time', 'times')}${a.use.failures ? ` (${a.use.failures} failed)` : ''} · last ${ago(a.use.lastAt)}: ${a.use.lastTool}` : 'Not used yet'}
-                    {a.enabled ? ` · ${a.act ? 'may act (all its apps)' : 'read only'}` : ' · no access now'}
+                    {a.enabled ? ` · ${a.write ? 'Write' : 'Read'}` : ' · no access now'}
                   </span>
                 </span>
                 {(histories.get(a.id) ?? []).length > 0 && (
@@ -158,9 +158,9 @@ export default async function AppPage({ params, searchParams }: Props) {
                   </details>
                 )}
                 {a.enabled && (
-                  <form action={setAgentAct.bind(null, ws, a.id, app.toolkit, !a.act)}>
-                    <PendingButton className="btn-ghost min-h-8 px-2.5 text-xs" title={a.act ? 'Only read with its apps' : 'Also send, create and change with its apps (all of them)'}>
-                      {a.act ? 'Make read only' : 'Let it act'}
+                  <form action={setAgentAppWrite.bind(null, ws, a.id, app.toolkit, !a.write)}>
+                    <PendingButton className="btn-ghost min-h-8 px-2.5 text-xs" title={a.write ? `Only read in ${app.name}` : `Also send, create, change and delete in ${app.name}`}>
+                      {a.write ? 'Make Read' : 'Allow Write'}
                     </PendingButton>
                   </form>
                 )}

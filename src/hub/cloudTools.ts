@@ -90,6 +90,12 @@ export function hasGitHubToolkit(agent: Pick<AgentRecord, 'tools'>): boolean {
   return (agent.tools?.toolkits ?? []).some((t) => t.toLowerCase() === 'github');
 }
 
+/** The apps an agent may write in (Write: send, create, change, delete); the rest it only reads. Before access was per app, `act` meant all of them. */
+export function writeApps(agent: Pick<AgentRecord, 'tools'>): string[] {
+  const t = agent.tools;
+  return t ? (t.write ?? (t.act ? t.toolkits : [])).map((x) => x.toLowerCase()) : [];
+}
+
 /** The apps an agent may use: turned on for it by its owner, with a working account of theirs (Composio's github is excluded; GitHub uses Parly's native App). */
 export async function appsOf(composio: Composio | undefined, agent: AgentRecord): Promise<string[]> {
   const toolkits = (agent.tools?.toolkits ?? []).filter((t) => t.toLowerCase() !== 'github');
@@ -105,7 +111,7 @@ export async function appsOf(composio: Composio | undefined, agent: AgentRecord)
 }
 
 /**
- * find_tools or run_tool: find tools in its apps, or run one of them as its owner (a write only when it may act). With
+ * find_tools or run_tool: find tools in its apps, or run one of them as its owner (a write only in an app it has Write on). With
  * `credits`, a run that works costs `payer` (defaults to `owner`) 0.1 credit, and none runs once that plan is spent.
  * Composio always executes as `owner` (connected accounts); `payer` is only for metering.
  */
@@ -113,7 +119,7 @@ export async function useAppTool(
   composio: Composio | undefined,
   owner: string,
   apps: string[],
-  act: boolean,
+  write: string[],
   name: string,
   args: Record<string, unknown>,
   credits?: Pick<LlmMeter, 'hasCredits' | 'charge'>,
@@ -127,7 +133,7 @@ export async function useAppTool(
     if (args.app && !app) return { ok: false, error: `You can't use ${String(args.app)}. Your apps: ${apps.join(', ')}` };
     // One search, or several at once (each its own search; one list, each tool once).
     const queries = Array.isArray(args.queries) ? args.queries.filter((q): q is string => typeof q === 'string' && !!q.trim()).slice(0, 5) : [];
-    const found = await Promise.all((queries.length ? queries : [String(args.query ?? '')]).map((q) => composio.findTools(app ? [app] : apps, q, { act })));
+    const found = await Promise.all((queries.length ? queries : [String(args.query ?? '')]).map((q) => composio.findTools(app ? [app] : apps, q, { write })));
     const tools = [...new Map(found.flat().map((t) => [t.slug, t])).values()];
     return { ok: true, tools: tools.map((t) => ({ tool: t.slug, app: t.toolkit, does: t.description, arguments: t.parameters, ...(t.readOnly ? {} : { writes: true }) })) };
   }
@@ -139,7 +145,8 @@ export async function useAppTool(
     if (!app) return { ok: false, error: `${slug} isn't a tool of your apps (${apps.join(', ')}). Use find_tools first.` };
     const tool = await composio.tool(slug, app);
     if (!tool) return { ok: false, error: `No tool ${slug}` };
-    if (!tool.readOnly && !act) return { ok: false, error: 'This tool changes things, and your owner lets you only read. Write out what you would do and ask them.' };
+    if (!tool.readOnly && !write.includes(app.toLowerCase()))
+      return { ok: false, error: `This tool changes things, and your owner gave you only Read on ${app}. Write out what you would do and ask them for Write on it.` };
     if (credits && !(await credits.hasCredits(payer)))
       return { ok: false, error: "Your owner's Parly credits for this month are used up, so apps are paused until they upgrade, top up or the month renews." };
     const list = await composio.accounts(owner);
