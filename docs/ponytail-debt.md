@@ -131,6 +131,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - telegram_events sets expiresAt too but is left off deliberately to keep its history; add it here when that cleanup is worth more than the audit trail
 - non-unique sign-in lookups; a unique index on email/googleSub wants a dedup + backfill first (see docs/ponytail-debt.md)
+- striped markers, not predicate locks. Ceiling: writers in one collection still collide (retry) with probability 1/N; a transactional query writes N markers and conflicts with every writer in its collection; and two reads of one doc conflict because `_get` touches `_txLock`. Raise N, or add predicate locks, if that bites.
 
 ## `src/files/files.ts`
 
@@ -483,4 +484,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**174 markers, 35 with no trigger.**
+**175 markers, 35 with no trigger.**

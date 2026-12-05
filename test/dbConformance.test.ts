@@ -1,6 +1,6 @@
 import { FieldPath, FieldValue, Filter, Timestamp } from '../src/db/types.js';
 import { describe, expect, it } from 'vitest';
-import { createMongoDb } from '../src/db/mongo.js';
+import { createMongoDb, txLockStripe } from '../src/db/mongo.js';
 import { testDb } from './helpers.js';
 
 // Exercises the production Mongo adapter against a disposable replica set.
@@ -102,6 +102,63 @@ describe('database conformance', () => {
       if ((await tx.get(col.where('scope', '==', 'one'))).empty) tx.set(col.doc(id), { scope: 'one' });
     })));
     expect((await col.get()).size).toBe(1);
+  });
+
+  // Releases first attempts together (or after a timeout, so a blocked contender can't deadlock the test).
+  const barrier = (n: number) => {
+    let arrive!: () => void;
+    const all = new Promise<void>((resolve) => { let left = n; arrive = () => { if (--left === 0) resolve(); }; });
+    return () => { arrive(); return Promise.race([all, new Promise((r) => setTimeout(r, 1_000))]); };
+  };
+
+  it('lets concurrent read-then-write transactions on different documents commit without retrying', async () => {
+    const db = testDb();
+    const col = db.collection('cursors');
+    const ids = ['a', 'b'];
+    expect(txLockStripe(col.path, 'a')).not.toBe(txLockStripe(col.path, 'b'));
+    await col.doc('a').set({ n: 0 });
+    const attempts = { a: 0, b: 0 } as Record<string, number>;
+    const wait = barrier(2);
+    await Promise.all(ids.map((id) => db.runTransaction(async (tx) => {
+      if (++attempts[id]! === 1) { await tx.get(col.doc(id)); await wait(); }
+      tx.set(col.doc(id), { n: 1 });
+    })));
+    expect(attempts).toEqual({ a: 1, b: 1 });
+  });
+
+  it('still serializes a transactional query against a concurrent insert into its collection', async () => {
+    const db = testDb();
+    const col = db.collection('guards');
+    // Pre-create the collection: implicit creation inside both transactions would conflict on its own.
+    await col.doc('other').set({ scope: 'zero' });
+    const attempts = { query: 0, insert: 0 };
+    const wait = barrier(2);
+    await Promise.all([
+      db.runTransaction(async (tx) => {
+        const first = ++attempts.query === 1;
+        await tx.get(col.where('scope', '==', 'one'));
+        if (first) await wait();
+        tx.set(col.doc('q'), { scope: 'two' });
+      }),
+      db.runTransaction(async (tx) => {
+        // A doc read starts the snapshot before the query commits; the insert itself does no query.
+        const first = ++attempts.insert === 1;
+        await tx.get(col.doc('i'));
+        if (first) await wait();
+        tx.set(col.doc('i'), { scope: 'one' });
+      }),
+    ]);
+    expect(attempts.query + attempts.insert).toBeGreaterThan(2);
+  });
+
+  it('retries racing first-time lock markers instead of failing', async () => {
+    const db = testDb();
+    const col = db.collection('fresh');
+    await Promise.all(Array.from({ length: 20 }, (_, i) => db.runTransaction(async (tx) => {
+      await tx.get(col.doc(`d${i}`));
+      tx.create(col.doc(`d${i}`), { i });
+    })));
+    expect((await col.get()).size).toBe(20);
   });
 });
 

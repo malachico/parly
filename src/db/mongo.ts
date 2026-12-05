@@ -9,7 +9,7 @@ import { type ClientSession, type Db, type Document, MongoClient, MongoError, ty
  * - Timestamps are stored as BSON Dates (ms precision) and read back as Timestamps.
  * - Transactions and batches buffer writes (stores call tx.set/batch.update without await) and flush
  *   inside `session.withTransaction`, which retries on write conflicts.
- *   Read/write locks in `_txlocks` also cover absent docs and query phantoms.
+ *   Per-doc and striped markers in `_txlocks` (see `lock`) also cover absent docs and query phantoms.
  * - Error codes match gRPC: create on an existing doc throws code 6, update on a missing doc code 5.
  */
 
@@ -27,6 +27,16 @@ const sentinel = (v: unknown) => (v instanceof FieldValue ? v.kind : undefined);
 const operand = (v: unknown) => (v as FieldValue).operand!;
 const elements = (v: unknown) => ((v as FieldValue).elements ?? []).map(toMongo);
 const DROP = Symbol('drop');
+
+// Writers lock their doc plus one of N stripes per collection; a query locks all N stripes.
+const TX_LOCK_STRIPES = 32;
+/** Deterministic (FNV-1a) so every hub process maps a doc to the same stripe. */
+export function txLockStripe(colPath: string, key: string) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
+  return `${colPath}#${(h >>> 0) % TX_LOCK_STRIPES}`;
+}
+const allStripes = (colPath: string) => Array.from({ length: TX_LOCK_STRIPES }, (_, i) => `${colPath}#${i}`);
 
 const AUTO_ID = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const autoId = () => Array.from(randomBytes(20), (b) => AUTO_ID[b % AUTO_ID.length]).join('');
@@ -311,7 +321,7 @@ export class MongoDocRef {
   }
   async _create(data: Data, session: Session) {
     validateData(data, false);
-    await this.parent.db.lock(this.parent.path, session!);
+    await this.parent.db.lock([this.path, txLockStripe(this.parent.path, this.key)], session!);
     try {
       await this.mongo.insertOne({ ...(toMongo(data) as Data), ...this.base() } as Document, { session });
     } catch (err) {
@@ -321,7 +331,7 @@ export class MongoDocRef {
   }
   async _set(data: Data, opts: { merge?: boolean } | undefined, session: Session) {
     validateData(data, false);
-    await this.parent.db.lock(this.parent.path, session!);
+    await this.parent.db.lock([this.path, txLockStripe(this.parent.path, this.key)], session!);
     if (!opts?.merge) {
       await this.mongo.replaceOne({ _id: this.key } as Document, { ...(toMongo(data) as Data), ...this.base() }, { upsert: true, session });
       return;
@@ -332,7 +342,7 @@ export class MongoDocRef {
   }
   async _update(data: Data, session: Session) {
     validateData(data, true);
-    await this.parent.db.lock(this.parent.path, session!);
+    await this.parent.db.lock([this.path, txLockStripe(this.parent.path, this.key)], session!);
     const update = toUpdate(data, false);
     const res =
       Object.keys(update).length === 0
@@ -341,7 +351,7 @@ export class MongoDocRef {
     if (res.matchedCount === 0) throw fsError(5, `No document to update: ${this.path}`);
   }
   async _delete(session: Session) {
-    await this.parent.db.lock(this.parent.path, session!);
+    await this.parent.db.lock([this.path, txLockStripe(this.parent.path, this.key)], session!);
     await this.mongo.deleteOne({ _id: this.key } as Document, { session });
   }
   async create(data: Data) {
@@ -409,13 +419,13 @@ export class MongoTransaction extends MongoWrites {
   get(target: MongoQuery): Promise<MongoQuerySnapshot>;
   get(target: MongoDocRef | MongoQuery): Promise<MongoDocSnapshot | MongoQuerySnapshot> {
     return this.enqueue(async () => {
-      await this.db.lock(target instanceof MongoDocRef ? target.parent.path : target.col.path, this.session);
+      await this.db.lock(target instanceof MongoDocRef ? [target.path] : allStripes(target.col.path), this.session);
       return target._get(this.session);
     });
   }
   getAll(...refs: MongoDocRef[]) {
     return this.enqueue(async () => {
-      for (const ref of refs) await this.db.lock(ref.parent.path, this.session);
+      await this.db.lock(refs.map((ref) => ref.path), this.session);
       return this.db._getAll(refs, this.session);
     });
   }
@@ -439,16 +449,23 @@ export class MongoDatabase {
       throw error;
     }
   }
-  async lock(path: string, session: ClientSession) {
-    // shortcut: collection locks also protect empty queries; use predicate locks if staging contention becomes material.
+  /**
+   * Conflict markers in `_txlocks`, so snapshot transactions also conflict over absent docs and query phantoms:
+   * a doc read locks `<col>/<id>`, a doc write locks it plus the doc's stripe, a query locks every stripe.
+   * ponytail: striped markers, not predicate locks. Ceiling: writers in one collection still collide (retry) with
+   * probability 1/N; a transactional query writes N markers and conflicts with every writer in its collection; and
+   * two reads of one doc conflict because `_get` touches `_txLock`. Raise N, or add predicate locks, if that bites.
+   */
+  async lock(ids: string[], session: ClientSession) {
+    if (!ids.length) return;
+    const $set = { token: randomBytes(16).toString('hex'), expiresAt: new Date(Date.now() + 86_400_000) };
     try {
-      await this.mongoDb.collection('_txlocks').updateOne(
-        { _id: path } as Document,
-        { $set: { token: randomBytes(16).toString('hex'), expiresAt: new Date(Date.now() + 86_400_000) } },
-        { upsert: true, session },
+      await this.mongoDb.collection('_txlocks').bulkWrite(
+        ids.map((_id) => ({ updateOne: { filter: { _id } as Document, update: { $set }, upsert: true } })),
+        { session },
       );
     } catch (error) {
-      // Concurrent first readers can race to insert the marker; retry the entire transaction.
+      // Concurrent first lockers can race to insert a marker; retry the entire transaction.
       if (error instanceof MongoError && error.code === 11000) error.addErrorLabel('TransientTransactionError');
       throw error;
     }
