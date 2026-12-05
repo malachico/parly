@@ -859,7 +859,7 @@ export class ChatService {
     const threadsFilter = opts?.threads ?? 'all';
     // Members, live activity and the messages don't depend on each other: one wait for the slowest, not three in a row.
     const [people, activity, { ch, messages, older }] = await Promise.all([
-      conv.kind === 'channel' ? this.registry.search(viewer, { channel: conv.channelId! }).then((all) => all.map((a) => a.id)) : conv.participants,
+      conv.kind === 'channel' ? this.registry.search(viewer, { channel: conv.channelId! }).then((all) => all.map((a) => a.id)) : (conv.participants ?? []), // a thread doc made by a task update has none until its first reply
       activityP,
       (async () => {
         const ch = conv.kind === 'channel' ? await chP : undefined;

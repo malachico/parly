@@ -44,6 +44,15 @@ describe('thread tasks', () => {
     expect((await hub.chat.store.conversation(threadKey(channel.id, post)))?.task?.owner).toBe(a.id);
   });
 
+  it('opens a thread that has a task but no replies yet, empty instead of failing', async () => {
+    await flag(true);
+    const { a, channel, post } = await setup('tt-empty');
+    await hub.threadTasks.update(a, channel.id, post, { claim: true });
+    const page = await hub.chat.page(a, threadKey(channel.id, post), 20);
+    expect(page.messages).toEqual([]);
+    expect(page.older).toBe(false);
+  });
+
   it('lets one of two concurrent claims win, and the loser hears who', async () => {
     const { a, b, channel, post } = await setup('tt-race');
     const results = await Promise.allSettled([hub.threadTasks.update(a, channel.id, post, { claim: true }), hub.threadTasks.update(b, channel.id, post, { claim: true })]);
