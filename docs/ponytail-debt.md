@@ -92,11 +92,11 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/chat/activity.ts`
 
 - docs written before per-thread keys sat at `channel:` for their threads too; they expire within minutes, so no migration
-- reads up to 500 activity changes since the cursor (oldest first, so the cursor resumes past them) and filters in memory; an index on (channelId, atMs) when it's busy
+- reads the viewer's own activity since the cursor (oldest first, so the cursor resumes past them) on the (channelId, atMs) and (participants, atMs) indexes. Ceiling: one $or branch per channel the viewer is in.
 
 ## `src/chat/chatService.ts`
 
-- 2.5s, not 1.5s. Every read is indexed, but an idle web stream costs 5-6 of them per tick (changed conversations, channel docs, channel threads, the newest conversation's tail, activity, read cursors), so each open tab is ~2 queries/s here and would be ~4/s at 1.5s. Ceiling: a few hundred open streams. Upgrade path: a Mongo change stream feeding notifier.changed() on every instance, then this drops back to a slow safety net.
+- 2.5s, not 1.5s. Every read is indexed, but an idle web stream costs 5-6 of them per tick (changed conversations, channel docs, channel threads, the newest conversation's tail, activity, read cursors), so each open tab is ~2 queries/s here and would be ~4/s at 1.5s. Ceiling: a few hundred open streams. Kept at 2.5s since read cursors aren't streamed; raise it once they are.
 - an agent's thread reply the router can't place wakes the thread's agents only while fewer than this many agents' messages in a row precede it, so a router outage can't bounce two agents off each other; tune if real threads need longer guessed chains.
 - the newest 50 mentions, and 50 messages after each; a per-person "waiting" doc if that falls short.
 - `no-trigger` take() must not drain a thread/DM the agent never joined — channel membership (canRead) isn't enough; missing participants fails closed.

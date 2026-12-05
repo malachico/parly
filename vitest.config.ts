@@ -19,6 +19,7 @@ const pureTests = [
   'test/entrypoint.test.ts',
   'test/examples.test.ts',
   'test/feedCursor.test.ts',
+  'test/notifier.test.ts',
   'test/graphStore.pure.test.ts',
   'test/graphExtract.pure.test.ts',
   'test/graphSearch.pure.test.ts',

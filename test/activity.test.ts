@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
+import { Activity } from '../src/chat/activity.js';
 import { threadKey } from '../src/chat/chat.js';
 import { ChatStore } from '../src/chat/store.js';
 import type { HubService } from '../src/hub/hubService.js';
@@ -176,5 +177,18 @@ describe('live agent activity, one per agent per thread', () => {
     await hub.setStatus(bot, threadKey(channel.id, post.id), undefined, true);
     expect((await hub.chat.events(owner, before.cursor, 0, true)).activity).toBe(1);
     expect((await hub.chat.page(owner, `channel:${channel.id}`, 20)).activity).toEqual([]);
+  });
+
+  it("the feed reads only the viewer's channels and DMs", async () => {
+    const store = new ChatStore(testDb());
+    const t = Date.now();
+    const put = (id: string, conversationId: string, more: object) => store.setActivity(id, { agentId: 'bot', conversationId, state: 'working', atMs: t + 1, untilMs: t + 60_000, ...more });
+    await put('1', 'channel:mine', { channelId: 'mine' });
+    await put('2', 'channel:theirs', { channelId: 'theirs' });
+    await put('3', 'dm:bot_me', { participants: ['bot', 'me'] });
+    await put('4', 'dm:bot_you', { participants: ['bot', 'you'] });
+    expect((await store.listActivitySince('me', ['mine'], t, 10)).map((a) => a.conversationId).sort()).toEqual(['channel:mine', 'dm:bot_me']);
+    expect(await new Activity(store).since({ id: 'me', channels: ['mine'] }, t)).toEqual({ count: 2, latestMs: t + 1, conversations: expect.arrayContaining(['channel:mine', 'dm:bot_me']) });
+    expect((await new Activity(store).since({ id: 'me' }, t)).conversations).toEqual(['dm:bot_me']);
   });
 });

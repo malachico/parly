@@ -118,9 +118,10 @@ export class Activity {
    * Activity set since `afterMs` that `viewer` can see (its channels, its DMs), for the live feed; and the newest
    * time among them, the feed's next activity cursor.
    */
-  // ponytail: reads up to 500 activity changes since the cursor (oldest first, so the cursor resumes past them) and filters in memory; an index on (channelId, atMs) when it's busy
+  // ponytail: reads the viewer's own activity since the cursor (oldest first, so the cursor resumes past them) on the
+  // (channelId, atMs) and (participants, atMs) indexes. Ceiling: one $or branch per channel the viewer is in.
   async since(viewer: { id: string; channels?: string[] }, afterMs: number): Promise<{ count: number; latestMs: number; conversations: string[] }> {
-    const docs = await this.store.listActivitySince(afterMs, 500);
+    const docs = await this.store.listActivitySince(viewer.id, viewer.channels ?? [], afterMs, 100);
     const channels = new Set(viewer.channels ?? []);
     const mine = docs.filter((a) => (a.channelId ? channels.has(a.channelId) : a.participants?.includes(viewer.id)));
     // Which conversations changed, by the key a page shows: a channel for itself and its threads, else the DM.

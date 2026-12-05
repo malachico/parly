@@ -554,6 +554,8 @@ export const MONGO_INDEXES: { collection: string; keys: Record<string, 1 | -1> }
   { collection: 'activity', keys: { conversationId: 1 } },
   { collection: 'activity', keys: { channelId: 1 } },
   { collection: 'activity', keys: { atMs: 1 } },
+  { collection: 'activity', keys: { channelId: 1, atMs: 1 } },
+  { collection: 'activity', keys: { participants: 1, atMs: 1 } },
   // Context graph (src/graph/store.ts): edge traversal and cross-conversation edge purge. Workspace+conversation
   // lookups ride the unique (workspaceId, conversationId, kind, key) index created in ensureIndexes.
   { collection: 'graph_edges', keys: { from: 1 } },
@@ -643,8 +645,9 @@ export function createMongoDb(uri: string, dbName = 'parly'): MongoDatabase {
       pool = { uri, users: 0, client: new MongoClient(uri, {
         ignoreUndefined: true, promoteBuffers: true,
         // Conservative pool/timeouts: Cloud Run runs many instances, each with its own pool, so keep per-instance
-        // bounds small (total Atlas conns ≈ instances × (maxPoolSize+2) × members). No change streams (.watch) exist,
-        // so socketTimeoutMS can't sever one; 45s sits well above short OLTP ops and any first-time index build here.
+        // bounds small (total Atlas conns ≈ instances × (maxPoolSize+2) × members). The one change stream (followMongo)
+        // holds a pooled connection, and its getMore returns within ~1s, so socketTimeoutMS can't sever it; 45s sits
+        // well above short OLTP ops and any first-time index build here.
         maxPoolSize: 20, minPoolSize: 2,
         serverSelectionTimeoutMS: 10000, connectTimeoutMS: 10000, socketTimeoutMS: 45000,
         // Let the driver negotiate the SCRAM mechanism (the prod Atlas user has only a SHA-1 verifier); TLS still enforced below.

@@ -1,12 +1,17 @@
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
+import { followMongo } from './chat/notifier.js';
 import { createDb } from './db/db.js';
+import { MongoDatabase } from './db/mongo.js';
 import { retryBilling } from './rest/companies.js';
 import { makeShutdown } from './shutdown.js';
 
 const config = loadConfig();
 if (!config.credentialsKey) console.warn(config.requireCredentialsKey ? 'CREDENTIALS_KEY is not set: endpoint agents that need a credential cannot be registered' : 'CREDENTIALS_KEY is not set: endpoint-agent credentials are stored unsealed');
-const { app, hub } = createApp({ db: createDb(), config });
+const db = createDb();
+// Posts on other instances wake this one's waits at once; the in-memory store has no other instances.
+if (db instanceof MongoDatabase) followMongo(db.mongoDb);
+const { app, hub } = createApp({ db, config });
 
 const server = app.listen(config.port, () => {
   console.log(`Parly hub listening on :${config.port} (public URL ${config.publicUrl})`);

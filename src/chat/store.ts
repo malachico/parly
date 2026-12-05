@@ -623,7 +623,9 @@ export class ChatStore {
     return (await this.activityCol.where('channelId', '==', channelId).get()).docs.map((d) => d.data() as ActivityDoc);
   }
 
-  async listActivitySince(afterMs: number, limit: number): Promise<ActivityDoc[]> {
-    return (await this.activityCol.where('atMs', '>', afterMs).orderBy('atMs').limit(limit).get()).docs.map((d) => d.data() as ActivityDoc);
+  /** Activity since `afterMs` in `channels` or with `agentId` among its participants, oldest first. */
+  async listActivitySince(agentId: string, channels: string[], afterMs: number, limit: number): Promise<ActivityDoc[]> {
+    const mine = Filter.or(...channels.map((c) => Filter.where('channelId', '==', c)), Filter.where('participants', 'array-contains', agentId));
+    return (await this.activityCol.where('atMs', '>', afterMs).where(mine).orderBy('atMs').limit(limit).get()).docs.map((d) => d.data() as ActivityDoc);
   }
 }
