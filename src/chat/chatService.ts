@@ -27,7 +27,8 @@ import type { Route } from './router.js';
 import type { ChatStore, NewConversation } from './store.js';
 
 /** Where a message goes: a channel (its top level, or a post's thread), or a direct conversation. */
-export type Target = { channelId: string; thread?: string } | { dm: string };
+/** `channel`: the channel record when the caller already resolved it with membership checked (saves a read). */
+export type Target = { channelId: string; thread?: string; channel?: ChannelRecord } | { dm: string };
 
 export interface PostInput {
   /** Quote a message in the same conversation (a thread may also quote its root post). */
@@ -221,14 +222,17 @@ export class ChatService {
     this.opts.sendLimiter?.hit(input.rateKey ?? (input.meta?.webhook ? `webhook:${input.meta.webhook.id}` : senderId));
     if ('dm' in target) return this.postDm(from, target.dm, input);
 
-    const channel = await this.registry.requireChannelMembership(from, target.channelId);
+    // `target.channel` is only set by hubService.send, right after resolveMemberChannel checked membership.
+    const channel = target.channel?.id === target.channelId ? target.channel : await this.registry.requireChannelMembership(from, target.channelId);
     if (channel.archived) throw new HubError('invalid', `Channel "${channel.name}" is archived; an owner can restore it`);
-    const workspace = await this.registry.workspaceById(channel.workspaceId);
+    const [workspace, inChannel] = await Promise.all([this.registry.workspaceById(channel.workspaceId), this.registry.search(from, { channel: channel.id })]);
     if (workspace?.archived) throw new HubError('invalid', "This channel's workspace is archived; an owner can restore it");
     if (this.rooms) input = await this.rooms.prepare(from, channel, workspace ?? undefined, input, target.thread);
+    // Never rejects (it logs and shows none); started now so it overlaps the router.
+    const skills = this.showableSkills(from, input, channel, workspace);
 
     // A room's moderator only speaks; nothing is sent to it.
-    const members = (await this.registry.search(from, { channel: channel.id })).filter((a) => !a.archived && a.id !== workspace?.room?.moderator);
+    const members = inChannel.filter((a) => !a.archived && a.id !== workspace?.room?.moderator);
     // A webhook can @mention (and notify) its maker; anyone else doesn't hear their own post.
     // An agent's trigger wakes that agent: it hears its own ⏰ post.
     const self = input.meta?.scheduled && from.kind !== 'human' ? from : undefined;
@@ -254,8 +258,8 @@ export class ChatService {
       post = await this.store.message(target.thread);
       if (!post || post.conversationId !== channelKey(channel.id)) throw new HubError('not_found', `No post ${target.thread} in this channel to reply to`);
       const key = threadKey(channel.id, post.id);
-      quote = await this.quote(input.replyTo, key, post.id);
-      const existing = await this.store.conversation(key);
+      let existing: Awaited<ReturnType<ChatStore['conversation']>>;
+      [quote, existing] = await Promise.all([this.quote(input.replyTo, key, post.id), this.store.conversation(key)]);
       if (isDoneThread(channel, post.id) || existing?.doneAt) {
         // System posts (the task sweeper's reminders) never reopen a done thread.
         if ((from.kind !== 'human' && !input.external) || Boolean(input.meta?.webhook || input.meta?.system)) {
@@ -319,7 +323,7 @@ export class ChatService {
 
     // Narrowed (by its mentions or the router): it's only in the inbox of the agents it's for.
     const forAgents = recipients !== heard ? recipients.filter((a) => a.kind !== 'human').map((a) => a.id) : undefined;
-    const stored = await this.store.append(conversation, this.newMessage(from, input, addressed, forAgents, quote), join, await this.showableSkills(from, input, channel, workspace));
+    const stored = await this.store.append(conversation, this.newMessage(from, input, addressed, forAgents, quote), join, await skills);
     if (stored.created) {
       changed({ conversationId: stored.message.conversationId, channelId: stored.conversation.channelId, participants: stored.conversation.participants });
       await this.handOut(stored.message, recipients, from);
@@ -836,9 +840,10 @@ export class ChatService {
    * A page of a conversation `viewer` may read, oldest first: the `limit` messages before seq `before` (default:
    * the newest), where each participant has seen up to, and for a channel each post's thread summary.
    * `threads`: channel open feed (`open`) skips Done posts so a busy channel still fills the page; `done` is only
-   * completed threads; omit/`all` returns every post (compat).
+   * completed threads; omit/`all` returns every post (compat). `members`: the channel's members as
+   * `registry.search(viewer, { channel })` finds them, when the caller is already fetching that (saves a read).
    */
-  async page(viewer: AgentRecord, key: string, limit: number, before?: number, opts?: { threads?: 'open' | 'done' | 'all' }) {
+  async page(viewer: AgentRecord, key: string, limit: number, before?: number, opts?: { threads?: 'open' | 'done' | 'all'; members?: Promise<AgentRecord[]> }) {
     const id = this.keyFor(viewer, key);
     // Reads only, started alongside the access check; nothing is returned (or written) until it passes.
     const convP = this.store.conversation(id);
@@ -859,7 +864,7 @@ export class ChatService {
     const threadsFilter = opts?.threads ?? 'all';
     // Members, live activity and the messages don't depend on each other: one wait for the slowest, not three in a row.
     const [people, activity, { ch, messages, older }] = await Promise.all([
-      conv.kind === 'channel' ? this.registry.search(viewer, { channel: conv.channelId! }).then((all) => all.map((a) => a.id)) : (conv.participants ?? []), // a thread doc made by a task update has none until its first reply
+      conv.kind === 'channel' ? (opts?.members ?? this.registry.search(viewer, { channel: conv.channelId! })).then((all) => all.map((a) => a.id)) : (conv.participants ?? []), // a thread doc made by a task update has none until its first reply
       activityP,
       (async () => {
         const ch = conv.kind === 'channel' ? await chP : undefined;
@@ -906,12 +911,15 @@ export class ChatService {
 
   private async threadSummaries(channelId: string, posts: string[], viewer?: AgentRecord, doneThreads?: string[]): Promise<Record<string, ThreadSummary>> {
     // A thread whose task was set before any reply has a doc without messages: not a thread to summarize yet.
-    const convs = new Map([...(await this.store.conversations(posts.map((p) => threadKey(channelId, p)))).entries()].filter(([, c]) => c.seq));
+    const keys = posts.map((p) => threadKey(channelId, p));
+    // The viewer's cursors are read for every post's thread alongside the threads themselves, not after them.
+    const [all, cursorsAll] = await Promise.all([this.store.conversations(keys), viewer && keys.length ? this.store.cursorsOf(viewer.id, keys) : undefined]);
+    const convs = new Map([...all.entries()].filter(([, c]) => c.seq));
     const doneSet = new Set(doneThreads ?? []);
     // As in the sidebar's count: only threads the viewer is in (wrote in, started, was mentioned in), not every old one,
     // counted by the same rule (unreadOf) over the same window, so a thread's "N new" matches the sidebar.
     const mine = viewer ? [...convs.values()].filter((c) => !c.doneAt && !doneSet.has(c.post!) && c.participants?.includes(viewer.id)) : [];
-    const cursors = viewer && mine.length ? await this.store.cursorsOf(viewer.id, mine.map((c) => c.id)) : undefined;
+    const cursors = mine.length ? cursorsAll : undefined;
     const windows = cursors ? await this.store.sinceMany(mine.map((c) => ({ id: c.id, seen: cursors.get(c.id)?.seenUpTo ?? 0, seq: c.seq })), SCAN) : undefined;
     return Object.fromEntries(
       [...convs.values()].map((c) => {

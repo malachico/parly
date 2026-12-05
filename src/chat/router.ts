@@ -14,6 +14,9 @@ interface RouteCandidate {
  */
 export type Route = (text: string, candidates: RouteCandidate[], from?: { name: string; agent: boolean }, recent?: { name: string; text: string }[]) => Promise<string[] | undefined>;
 
+/** How long a post waits for the router before waking everyone: it runs before the post is stored, so it's send latency. */
+const ROUTE_TIMEOUT_MS = 800;
+
 /**
  * A router on Vertex's Flash model (the hub's own account, so no new key): a cheap call that reads the post and the
  * agents' names, roles and jobs, instead of every agent spending a model call to pass.
@@ -32,7 +35,7 @@ export function vertexRouter(opts: { project: string; location: string; model: s
         // A pick, not an essay: little thinking (this is a step before anyone answers).
         thinkingLevel: 'low',
         schema: { type: 'OBJECT', properties: { agents: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['agents'] },
-        timeoutMs: opts.timeoutMs ?? 2000,
+        timeoutMs: opts.timeoutMs ?? ROUTE_TIMEOUT_MS,
         accessToken: opts.accessToken,
         fetchImpl: opts.fetchImpl,
       });
@@ -93,7 +96,7 @@ export function decisionsRouter(opts: { apiKey: string; model: string; fetchImpl
         method: 'POST',
         headers: { 'x-goog-api-key': opts.apiKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: opts.model, input: routePrompt(text, candidates, from, recent), questions }),
-        signal: AbortSignal.timeout(opts.timeoutMs ?? 2000),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? ROUTE_TIMEOUT_MS),
       });
       if (!res.ok) {
         console.error(`channel route: ${opts.model} answered HTTP ${res.status} in ${Date.now() - started}ms`);

@@ -514,6 +514,22 @@ export async function readChannelThread(
     return { status: 400, body: { error: 'Invalid channel thread request' } };
   }
   const channelId = key.slice(8);
+  const replyCount = clampReplyCount(input.replies, DEFAULT_THREAD_REPLIES);
+  const threadKey = `thread:${channelId}:${postId}`;
+
+  // No token, no hub calls: an unsigned request stays a free 401.
+  if (!(await deps.getToken())) return { status: 401, body: { error: 'Not signed in' } };
+  // The thread's reads start with the rest of the session check, not after it: the hub checks the caller can read the
+  // post and the thread itself, and nothing here is returned until the session and channel checks below pass.
+  const reads = Promise.all([
+    deps.fetchHub<{ message: MessageView }>(`/messages/${encodeURIComponent(postId)}`),
+    deps.fetchHub<ConversationPage>(
+      `/conversations/${encodeURIComponent(threadKey)}/messages?${new URLSearchParams({ limit: String(replyCount) })}`,
+    ),
+    deps.fetchHub<Agent[]>(`/agents?channel=${encodeURIComponent(channelId)}`).catch(() => [] as Agent[]),
+  ]);
+  // Refused below without awaiting `reads`: don't let its failure go unhandled.
+  reads.catch(() => undefined);
 
   const session = await sessionWorkspace(ws, deps);
   if ('status' in session) return session;
@@ -523,17 +539,8 @@ export async function readChannelThread(
     return { status: 403, body: { error: 'Not a member of this channel' } };
   }
 
-  const replyCount = clampReplyCount(input.replies, DEFAULT_THREAD_REPLIES);
-  const threadKey = `thread:${channelId}:${postId}`;
-
   try {
-    const [threadPost, threadPage, members] = await Promise.all([
-      deps.fetchHub<{ message: MessageView }>(`/messages/${encodeURIComponent(postId)}`),
-      deps.fetchHub<ConversationPage>(
-        `/conversations/${encodeURIComponent(threadKey)}/messages?${new URLSearchParams({ limit: String(replyCount) })}`,
-      ),
-      deps.fetchHub<Agent[]>(`/agents?channel=${encodeURIComponent(channelId)}`).catch(() => [] as Agent[]),
-    ]);
+    const [threadPost, threadPage, members] = await reads;
 
     if (threadPost.message.conversation !== key) {
       return { status: 404, body: { error: 'Thread does not belong to this channel' } };

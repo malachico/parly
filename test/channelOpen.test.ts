@@ -1,7 +1,8 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import type { HubService } from '../src/hub/hubService.js';
 import { seal } from '../src/lib/sealing.js';
 import { crewOverHttp, freePort, newAgentOverHttp, testConfig, testDb } from './helpers.js';
 
@@ -14,6 +15,7 @@ describe('GET /channels/:id/open', () => {
   let bot: Awaited<ReturnType<typeof newAgentOverHttp>>;
   let stranger: Awaited<ReturnType<typeof newAgentOverHttp>>;
   let channelId: string;
+  let hub: HubService;
 
   const mint = async (token: string) =>
     (await (await fetch(`${hubUrl}/events/stream/ticket`, { method: 'POST', headers: { authorization: `Bearer ${token}` } })).json()) as { ticket: string; readTicket: string; hub: string; expiresAt: number };
@@ -22,10 +24,11 @@ describe('GET /channels/:id/open', () => {
   beforeAll(async () => {
     const port = await freePort();
     hubUrl = `http://127.0.0.1:${port}`;
-    const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, credentialsKey, webUrl: WEB }) });
+    const { app, hub: h } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, credentialsKey, webUrl: WEB }) });
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(port, '127.0.0.1', () => resolve(s));
     });
+    hub = h;
     bot = await newAgentOverHttp(hubUrl, { name: 'opener' });
     stranger = await newAgentOverHttp(hubUrl, { name: 'outsider' });
     ({ channelId } = await crewOverHttp(hubUrl, [bot], 'open-me'));
@@ -60,6 +63,18 @@ describe('GET /channels/:id/open', () => {
     expect(body.members.map((m: any) => m.id)).toEqual(expect.arrayContaining([bot.owner.id, bot.agent.id]));
     expect(body.members.every((m: any) => !('token' in m))).toBe(true);
     expect(body.people).toEqual({});
+  });
+
+  it('searches the channel members once, for both the member list and the page', async () => {
+    const { readTicket } = await mint(bot.owner.token);
+    const search = vi.spyOn(hub.registry, 'search');
+    try {
+      const res = await open(readTicket);
+      expect(res.status).toBe(200);
+      expect(search.mock.calls.filter(([, q]) => q?.channel === channelId)).toHaveLength(1);
+    } finally {
+      search.mockRestore();
+    }
   });
 
   it('adds the open thread and the details panel when asked', async () => {

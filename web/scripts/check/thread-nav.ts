@@ -53,11 +53,20 @@ void (async () => {
     lastSeen: '2026-10-27T00:00:00Z',
   };
 
+  let unauthHubCalls = 0;
   const unauthRes = await readChannelThread(
     { ws: 'ws1', key: 'channel:ch1', postId: 'post-a' },
-    { getToken: async () => undefined, getMe: async () => undefined, fetchHub: async () => ({}) as never },
+    {
+      getToken: async () => undefined,
+      getMe: async () => undefined,
+      fetchHub: async () => {
+        unauthHubCalls++;
+        return {} as never;
+      },
+    },
   );
   assert.equal(unauthRes.status, 401, 'Unauthenticated thread read must return 401');
+  assert.equal(unauthHubCalls, 0, 'Unauthenticated thread read must not call the hub');
 
   const wrongWsRes = await readChannelThread(
     { ws: 'ws-other', key: 'channel:ch1', postId: 'post-a' },
@@ -122,6 +131,33 @@ void (async () => {
     assert.equal(validThreadRes.body.people['bot1']?.role, 'implementer');
     assert.equal(validThreadRes.body.people['gone-agent']?.name, 'Former Bot', 'Must resolve former-member avatars for thread replies');
   }
+
+  // The thread's hub reads start alongside the session check, and a refused session doesn't leak their failure.
+  const fetchedBeforeMe: string[] = [];
+  let meResolved = false;
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => unhandled.push(e);
+  process.on('unhandledRejection', onUnhandled);
+  const refusedRes = await readChannelThread(
+    { ws: 'ws-other', key: 'channel:ch1', postId: 'post-a' },
+    {
+      getToken: async () => 'tok',
+      getMe: async () => {
+        await wait(5);
+        meResolved = true;
+        return mockMe;
+      },
+      fetchHub: async (p) => {
+        if (!meResolved) fetchedBeforeMe.push(p);
+        throw new Error('hub 403');
+      },
+    },
+  );
+  await wait(10);
+  process.off('unhandledRejection', onUnhandled);
+  assert.equal(refusedRes.status, 403, 'A refused session still answers 403 when the early hub reads fail');
+  assert.ok(fetchedBeforeMe.includes('/messages/post-a'), 'The root post read must start before the session check finishes');
+  assert.deepEqual(unhandled, [], 'Early hub reads must not leave an unhandled rejection');
 
   // 5. PR-B behavioral tests: SSR hydration seed, send in Thread A -> switch to Thread B (zero flash of Thread A),
   //    delayed/out-of-order/failed requests, back/forward via popstate, and live-stream freshness refetch:

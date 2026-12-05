@@ -294,7 +294,7 @@ export class HubService {
     let to: Target;
     if (target.channel) {
       const channel = await this.registry.resolveMemberChannel(from, target.channel, target.workspace);
-      to = { channelId: channel.id, ...(target.thread ? { thread: target.thread } : {}) };
+      to = { channelId: channel.id, channel, ...(target.thread ? { thread: target.thread } : {}) };
     } else if (target.to) to = { dm: target.to };
     else if (target.skill) {
       const agent = await this.registry.findBySkill(target.skill, from, async (a) => !(await this.chat.privateRefusal(from, a)));

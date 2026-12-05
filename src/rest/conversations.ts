@@ -155,10 +155,12 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
       const panel = str(req.query.panel);
       const channel = await hub.registry.requireChannelMembership(viewer, id);
       const ws = channel.workspaceId;
+      // One member search, shared with the page (which needs the members' ids for who has seen what).
+      const membersP = hub.registry.search(viewer, { channel: id });
       const [workspace, page, members, open] = await Promise.all([
         hub.registry.requireWorkspaceMembership(viewer, ws),
-        hub.chat.page(viewer, `channel:${id}`, limitOf(req.query.limit), seqOf(req.query.before), { threads }),
-        hub.registry.search(viewer, { channel: id }),
+        hub.chat.page(viewer, `channel:${id}`, limitOf(req.query.limit), seqOf(req.query.before), { threads, members: membersP }),
+        membersP,
         thread ? Promise.all([hub.chat.waitForReply(viewer, thread, 0), hub.chat.page(viewer, `thread:${id}:${thread}`, limitOf(req.query.replies))]) : undefined,
       ]);
       const room = workspace.room;

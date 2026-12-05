@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHub } from '../src/app.js';
 import type { Database } from '../src/db/types.js';
 import type { ForwardResult, Forwarder } from '../src/hub/forward.js';
@@ -338,6 +338,19 @@ describe('HubService', () => {
       const row = (await hub.conversationViews(me, { workspace: one.id })).find((c) => c.kind === 'channel')!;
       expect(row.channel).toEqual({ id: channel.id, workspaceId: one.id, name: 'scope-one' });
     });
+  });
+
+  it('a channel send reuses the channel it resolved (no second membership read) and still reaches the members', async () => {
+    const { owner, channel, members } = await crew(hub.registry, 'reuse');
+    const check = vi.spyOn(hub.registry, 'requireChannelMembership');
+    try {
+      const sent = await hub.send(owner, { channel: channel.name }, [{ text: '@reuse-x @reuse-y hello' }]);
+      expect(sent.conversation.id).toBe(`channel:${channel.id}`);
+      expect(sent.recipients.map((a) => a.id).sort()).toEqual(members.map((a) => a.id).sort());
+      expect(check).not.toHaveBeenCalled();
+    } finally {
+      check.mockRestore();
+    }
   });
 
   it('an agent posting just PASS (once or repeated) posts nothing; people can say it', async () => {
