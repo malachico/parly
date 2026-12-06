@@ -127,7 +127,8 @@ export async function startUpload(input: { name: string; mediaType: string; size
 /** After the PUT: the hub checks the stored bytes and makes the file attachable. */
 export async function completeUpload(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    await hub(`/files/${encodeURIComponent(id)}/complete`, { method: 'POST' });
+    // The hub may wait up to 30s for a voice-note transcript (src/files/files.ts), so outlast it.
+    await hub(`/files/${encodeURIComponent(id)}/complete`, { method: 'POST', timeoutMs: 45_000 });
     return { ok: true };
   } catch (err) {
     if (err instanceof HubError) return { ok: false, error: err.message };

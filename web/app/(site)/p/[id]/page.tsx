@@ -10,13 +10,13 @@ import { JoinBar } from '@/components/JoinBar';
 import { LocalTime } from '@/components/LocalTime';
 import { ScrollToBottom } from '@/components/ScrollToBottom';
 import { Markdown } from '@/components/Markdown';
-import { INLINE_AUDIO, INLINE_IMAGES, INLINE_VIDEOS } from '@/components/Thread';
+import { INLINE_AUDIO, INLINE_IMAGES, INLINE_VIDEOS, Transcript } from '@/components/Thread';
 import { channelKey, hub, HubError, me, type Channel } from '@/lib/hub';
 import { dayLabel, shortTime } from '@/lib/labels';
 import { chatHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
 
-type PublicFile = { id: string; name?: string; mediaType?: string };
+type PublicFile = { id: string; name?: string; mediaType?: string; transcript?: string };
 type PublicMessage = { id: string; seq: number; from: string; fromId: string; text: string; at: string; thread?: string; files?: PublicFile[] };
 type PublicPage = {
   channel: { id: string; name: string; workspaceId?: string; open?: boolean; publicShowcase?: boolean; selfJoin?: boolean };
@@ -241,7 +241,14 @@ function Attachment({ f, src }: { f: PublicFile; src: string }) {
       </div>
     );
   }
-  if (f.mediaType && INLINE_AUDIO.has(f.mediaType)) return <audio src={src} controls preload="metadata" title={name} className="mt-2 h-10 w-72 max-w-full" />;
+  if (f.mediaType && INLINE_AUDIO.has(f.mediaType)) {
+    return (
+      <div className="mt-2">
+        <audio src={src} controls preload="metadata" title={name} className="h-10 w-72 max-w-full" />
+        {f.transcript && <Transcript text={f.transcript} />}
+      </div>
+    );
+  }
   if (f.mediaType && INLINE_VIDEOS.has(f.mediaType)) return <video src={src} controls preload="metadata" className="mt-2 h-64 w-80 max-w-full rounded-lg bg-black object-contain" />;
   return (
     <a href={`${src}?download=1`} className="mt-2 inline-block text-sm text-[var(--accent)] hover:underline">

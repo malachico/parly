@@ -240,7 +240,7 @@ export interface MessageView {
   /** Agent ids this channel message mentions ("@Name"). */
   mentions?: string[];
   /** Attached files. Uploaded ones have an `id` (open them via /api/files/<id>); others are just a link. */
-  files?: { id?: string; name?: string; mediaType?: string; size?: number; url: string }[];
+  files?: { id?: string; name?: string; mediaType?: string; size?: number; transcript?: string; url: string }[];
   channelId?: string;
   /** Thread replies: the post whose thread it is in. */
   thread?: string;

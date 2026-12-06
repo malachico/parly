@@ -42,7 +42,7 @@ type Transcriber = (audio: Buffer, mediaType: string) => Promise<string>;
 /** Gemini on Vertex (it takes audio inline). Throws when Vertex refuses. */
 export function vertexTranscriber(llm: { project: string; location: string; model: string; accessToken?: () => Promise<string>; fetchImpl?: typeof fetch }): Transcriber {
   return async (audio, mediaType) => {
-    const res = await generate({ ...llm, prompt: TRANSCRIBE_PROMPT, media: { mimeType: mediaType, data: audio.toString('base64') }, timeoutMs: 10_000 });
+    const res = await generate({ ...llm, prompt: TRANSCRIBE_PROMPT, media: { mimeType: mediaType, data: audio.toString('base64') }, timeoutMs: 30_000 });
     if (!res.ok) throw new Error(`Vertex ${res.status}: ${res.errorText?.slice(0, 200)}`);
     return res.text;
   };
@@ -78,7 +78,7 @@ export class Files {
 
   /** Set when Vertex is configured: audio uploads wait up to transcribeTimeoutMs for a transcript, then go on without one. */
   transcribe?: Transcriber;
-  transcribeTimeoutMs = 10_000;
+  transcribeTimeoutMs = 30_000; // long voice notes took over 10s and were sent without a transcript
 
   constructor(
     db: Database,

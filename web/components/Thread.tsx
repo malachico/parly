@@ -556,6 +556,17 @@ export const INLINE_IMAGES = new Set(['image/png', 'image/jpeg', 'image/gif', 'i
 export const INLINE_VIDEOS = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
 export const INLINE_AUDIO = new Set(['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/ogg']);
 
+/** A voice note's transcript under its player: three lines, then "Read more". */
+export function Transcript({ text }: { text: string }) {
+  return (
+    <div dir="auto" className="mt-1 w-72 max-w-full whitespace-pre-wrap text-[13px] text-[var(--muted)]">
+      <Clamp long={text.length > 160 || text.split('\n').length > 3} fold="max-h-[4.5em]">
+        {text}
+      </Clamp>
+    </div>
+  );
+}
+
 /** Attachments: uploaded images and videos inline, everything else as a download chip. */
 function Files({ files }: { files: NonNullable<MessageView['files']> }) {
   return (
@@ -576,6 +587,7 @@ function Files({ files }: { files: NonNullable<MessageView['files']> }) {
           return (
             <li key={f.id} className="max-w-full">
               <audio src={href} controls preload="metadata" title={name} className="h-10 w-72 max-w-full" />
+              {f.transcript && <Transcript text={f.transcript} />}
             </li>
           );
         }
