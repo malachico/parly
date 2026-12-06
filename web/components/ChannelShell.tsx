@@ -18,7 +18,7 @@ import { ThreadHeader } from '@/components/ThreadHeader';
 import { ThreadTaskHeader } from '@/components/ThreadTasks';
 import { ErrorNote } from '@/components/ui';
 import { markThreadRead, setThreadDone, setThreadPublic } from '@/lib/actions';
-import type { ActivityItem, Agent, Channel } from '@/lib/hub';
+import type { ActivityItem, Agent, Channel, MessageView } from '@/lib/hub';
 import { subscribeLive } from '@/lib/live';
 import { chatHref, timelineParamsChanged, wsHref } from '@/lib/routes';
 import {
@@ -60,6 +60,8 @@ type ChannelShellProps = {
   pageActivity: ActivityItem[];
   doneThreads: string[];
   latestMainMessageId?: string;
+  /** The channel's loaded posts: a thread opened from one shows its post at once while the replies load. */
+  rootPosts?: MessageView[];
   closeHref: string;
   mainTimeline: React.ReactNode;
   mainComposer: React.ReactNode;
@@ -126,6 +128,7 @@ export function ChannelShell({
   pageActivity,
   doneThreads,
   latestMainMessageId,
+  rootPosts,
   closeHref,
   mainTimeline,
   mainComposer,
@@ -142,6 +145,8 @@ export function ChannelShell({
     instance: ThreadNavController;
   } | null>(null);
   const markReadKeyRef = useRef<string | undefined>(undefined);
+  const rootPostsRef = useRef(rootPosts);
+  rootPostsRef.current = rootPosts;
 
   const scopeKey = `${ws}:${conversationKey}`;
   if (!controllerRef.current || controllerRef.current.key !== scopeKey) {
@@ -157,6 +162,7 @@ export function ChannelShell({
           ? { threadId: initialThread.threadId, data: initialThread.data, replyLimit: replyCount }
           : undefined,
         defaultReplyLimit: replyCount || DEFAULT_THREAD_REPLIES,
+        peekPost: (id) => rootPostsRef.current?.find((m) => m.id === id),
         fetchThread: fetchThreadFromApi,
         pushHistory: (url) => {
           if (typeof window !== 'undefined' && window.location.pathname + window.location.search !== url) {
@@ -304,7 +310,23 @@ export function ChannelShell({
         aria-busy="true"
         className="flex h-full w-full min-w-0 flex-col border-l border-[var(--border)] bg-[var(--bg)] md:w-[45%] md:shrink-0 lg:w-[420px]"
       >
-        <PanelSkeleton />
+        {viewState.post ? (
+          <>
+            <ThreadHeader
+              channelName={channelName}
+              backHref={liveCloseHref}
+              done={doneSet.has(viewState.threadId)}
+              publicHref={`/p/${channel.id}?thread=${encodeURIComponent(viewState.threadId)}`}
+              shared={Boolean(channel.publicThreads?.includes(viewState.threadId))}
+              channelPublic={Boolean(channel.public)}
+            />
+            <div className="placing min-h-0 flex-1 overflow-y-auto px-4 py-4">
+              <ThreadView post={viewState.post} replies={[]} loading meId={me.id} ws={ws} people={basePeople} />
+            </div>
+          </>
+        ) : (
+          <PanelSkeleton />
+        )}
       </aside>
     );
   } else if (viewState.kind === 'thread-error') {

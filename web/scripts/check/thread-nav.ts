@@ -376,6 +376,34 @@ void (async () => {
   assert.equal(loadingCtrl.getCachedThread('post-l'), undefined, 'A live reply must not cache a thread it never loaded');
   loadingCtrl.dispose();
 
+  // A thread opened from a post the client already has shows that post at once; the replies fill in when the fetch returns.
+  let resolvePeek: ((data: ThreadPayload) => void) | undefined;
+  const peekRoot = makeThreadPayload('post-p').post;
+  const peekCtrl = createThreadNavController({
+    ws: 'ws1',
+    conversationKey: 'channel:ch1',
+    meId: 'me',
+    initialSearch: '',
+    peekPost: (id) => (id === 'post-p' ? peekRoot : undefined),
+    fetchThread: () =>
+      new Promise<ThreadPayload>((resolve) => {
+        resolvePeek = resolve;
+      }),
+  });
+  peekCtrl.navigate('/w/ws1/c/channel%3Ach1?thread=post-p');
+  const peekLoading = peekCtrl.getViewState();
+  assert.equal(peekLoading.kind, 'thread-loading');
+  if (peekLoading.kind === 'thread-loading') assert.equal(peekLoading.post, peekRoot, 'A known root post must show while its thread loads');
+  resolvePeek?.(makeThreadPayload('post-p', ['p-reply-1']));
+  await wait(10);
+  const peekLoaded = peekCtrl.getViewState();
+  assert.equal(peekLoaded.kind, 'thread');
+  if (peekLoaded.kind === 'thread') assert.deepEqual(peekLoaded.data.replies.map((r) => r.text), ['p-reply-1'], 'The replies must fill in when the fetch returns');
+  peekCtrl.navigate('/w/ws1/c/channel%3Ach1?thread=post-unknown');
+  const unknownLoading = peekCtrl.getViewState();
+  assert.ok(unknownLoading.kind === 'thread-loading' && !unknownLoading.post, 'An unknown root keeps the skeleton');
+  peekCtrl.dispose();
+
   // 5f. Optimistic `done`/`shared` overrides + `markThreadSeen` cache persistence across A -> B -> A switches:
   const unreadPayload = {
     ...makeThreadPayload('post-unread', ['r1', 'r2']),

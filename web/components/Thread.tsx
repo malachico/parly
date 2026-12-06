@@ -296,6 +296,7 @@ export function ThreadView({
   activity,
   older,
   quoteKey,
+  loading,
 }: {
   post: MessageView;
   replies: MessageView[];
@@ -306,6 +307,8 @@ export function ThreadView({
   activity?: ActivityItem[];
   older?: React.ReactNode;
   quoteKey?: string;
+  /** Replies still being fetched: say so instead of a misleading "0 replies". */
+  loading?: boolean;
 }) {
   const marks = seenMarks(replies, seen, meId);
   const threadAct = (activity ?? []).filter((a) => a.agentId !== meId && (a.state === 'reading' || a.state === 'working'));
@@ -322,7 +325,7 @@ export function ThreadView({
         )}
       </MessageRow>
       <div className="my-3 flex items-center gap-3 text-xs text-[var(--muted)]">
-        {plural(replies.length, 'reply', 'replies')}
+        {loading ? 'Loading replies…' : plural(replies.length, 'reply', 'replies')}
         <span className="h-px flex-1 bg-[var(--border)]" />
       </div>
       {older}

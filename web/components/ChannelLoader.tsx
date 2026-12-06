@@ -268,6 +268,7 @@ export function ChannelLoader({ ws, kind, id: channelId, initial, webhookUrl, gr
       pageActivity={page.activity ?? []}
       doneThreads={channel.doneThreads ?? []}
       latestMainMessageId={messages.at(-1)?.id}
+      rootPosts={messages}
       closeHref={closeHref}
       mainTimeline={filter === 'tasks' && !dm ? <ThreadTaskList ws={ws} channelId={channelId} people={people} fallback={mainTimeline} /> : mainTimeline}
       mainComposer={mainComposer}

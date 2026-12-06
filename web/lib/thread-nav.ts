@@ -157,7 +157,7 @@ type SideViewState =
   | { kind: 'none' }
   | { kind: 'panel'; panel: 'channel' | 'doc'; section?: string }
   | { kind: 'thread'; threadId: string; data: ThreadPayload; refreshing: boolean; replyLimit: number }
-  | { kind: 'thread-loading'; threadId: string; replyLimit: number }
+  | { kind: 'thread-loading'; threadId: string; replyLimit: number; post?: MessageView }
   | { kind: 'thread-error'; threadId: string; error: string; replyLimit: number };
 
 type ThreadNavControllerOptions = {
@@ -167,6 +167,8 @@ type ThreadNavControllerOptions = {
   initialSearch?: string;
   initialThread?: { threadId: string; data: ThreadPayload; replyLimit?: number };
   defaultReplyLimit?: number;
+  /** The root post if the client already has it (the channel list it was clicked in), shown while the thread loads. */
+  peekPost?: (threadId: string) => MessageView | undefined;
   fetchThread: (params: {
     ws: string;
     conversationKey: string;
@@ -209,6 +211,7 @@ export function createThreadNavController(options: ThreadNavControllerOptions): 
     initialSearch = '',
     initialThread,
     defaultReplyLimit = DEFAULT_THREAD_REPLIES,
+    peekPost,
     fetchThread,
     pushHistory,
     replaceHistory,
@@ -330,7 +333,8 @@ export function createThreadNavController(options: ThreadNavControllerOptions): 
       if (err && !loadingKeys.has(k)) {
         return { kind: 'thread-error', threadId, error: err, replyLimit };
       }
-      return { kind: 'thread-loading', threadId, replyLimit };
+      const post = peekPost?.(threadId);
+      return { kind: 'thread-loading', threadId, replyLimit, ...(post ? { post } : {}) };
     },
 
     getCachedThread: (threadId: string) => cache.get(keyFor(threadId)),
