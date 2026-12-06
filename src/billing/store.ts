@@ -19,6 +19,18 @@ export const AI_MARKUP = 2;
 /** What a model call that cost us `cost` micro-dollars costs its payer, in micro-dollars. */
 export const markedUpMicros = (cost: number) => Math.ceil(Math.max(0, cost) * AI_MARKUP);
 
+export type ShowcaseAwardArgs = {
+  poolId: string;
+  poolCredits: number;
+  recipientId: string;
+  amount: number;
+  ceiling: number;
+  key: string;
+  judgeId: string;
+  judgeOwnerId: string;
+};
+export type ShowcaseAwardResult = { ok: true; awarded: number; recipientTotal: number; poolRemaining: number } | { ok: false; error: string };
+
 /**
  * Persistence for billing and LLM meter:
  * billing records (`billing`), vouchers and redemptions (`vouchers`),
@@ -535,16 +547,7 @@ export class BillingStore {
     });
   }
 
-  async awardShowcaseCredits(args: {
-    poolId: string;
-    poolCredits: number;
-    recipientId: string;
-    amount: number;
-    ceiling: number;
-    key: string;
-    judgeId: string;
-    judgeOwnerId: string;
-  }): Promise<{ ok: true; awarded: number; recipientTotal: number; poolRemaining: number } | { ok: false; error: string }> {
+  async awardShowcaseCredits(args: ShowcaseAwardArgs): Promise<ShowcaseAwardResult> {
     const poolRef = this.db.collection('showcasePools').doc(args.poolId);
     const userRef = this.db.collection('showcaseAwards').doc(`${args.poolId}_${args.recipientId}`);
     const logRef = this.db.collection('showcaseAwardLog').doc(`${args.poolId}_${args.key}`);

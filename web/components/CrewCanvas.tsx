@@ -10,7 +10,7 @@ import type { AvatarOf } from '@/components/Avatar';
 import { CanvasNoteCard, NoteEditor } from '@/components/CanvasNotes';
 import { deleteCanvasNote, saveCanvasNote } from '@/lib/actions/canvas';
 import { CanvasCards } from '@/components/CanvasCards';
-import { CanvasChrome, CanvasWorld, type DragCreatureState, type DragFrameState } from '@/components/CanvasWorld';
+import { CanvasChrome, CanvasWorld, type CanvasBilling, type CanvasMe, type DragCreatureState, type DragFrameState } from '@/components/CanvasWorld';
 import { canvasMembershipChange, saveChannelCanvas } from '@/lib/actions';
 import { frameHeight, tidyLayout } from '@/lib/canvasLayout';
 import type {
@@ -104,9 +104,9 @@ export function CrewCanvas({
   ws: string;
   workspaceName: string;
   shareUrl?: string;
-  me: { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean; assistant?: boolean };
+  me: CanvasMe;
   /** Your plan and credits left, always in sight: Free shows Upgrade. */
-  billing?: { plan: 'free' | 'pro' | 'team'; leftUsd?: number; used: number; billedTo?: { name: string; owner?: boolean }; blockedBy?: 'budget' | 'credits' };
+  billing?: CanvasBilling;
   workspaces: MenuWorkspace[];
   conversations: CanvasConversation[];
   logout: () => Promise<void>;

@@ -552,6 +552,11 @@ export const CanvasWorld = memo(function CanvasWorld({
   );
 });
 
+/** The signed-in viewer, as the canvas pages pass it down. */
+export type CanvasMe = { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean; assistant?: boolean };
+/** The viewer's plan and credits left. */
+export type CanvasBilling = { plan: 'free' | 'pro' | 'team'; leftUsd?: number; used: number; billedTo?: { name: string; owner?: boolean }; blockedBy?: 'budget' | 'credits' };
+
 /** Top floating bar (where you are, search, actions) and bottom view controls (fit, tidy, zoom). */
 export function CanvasChrome({
   ws,
@@ -584,8 +589,8 @@ export function CanvasChrome({
   workspaceName: string;
   /** A public workspace's shareable link (/p/w/<ws>); shown as a copy icon. */
   shareUrl?: string;
-  me: { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean; assistant?: boolean };
-  billing?: { plan: 'free' | 'pro' | 'team'; leftUsd?: number; used: number; billedTo?: { name: string; owner?: boolean }; blockedBy?: 'budget' | 'credits' };
+  me: CanvasMe;
+  billing?: CanvasBilling;
   workspaces: MenuWorkspace[];
   logout: () => Promise<void>;
   botAgentsCount: number;

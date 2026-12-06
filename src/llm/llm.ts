@@ -3,7 +3,7 @@ export { costMicros, type LlmUsage, type LlmPrices } from '../lib/llmCost.js';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '../db/types.js';
 import { CREDIT_MICROS, limitsOf, type Limits } from '../billing/billing.js';
-import { BillingStore } from '../billing/store.js';
+import { BillingStore, type ShowcaseAwardArgs, type ShowcaseAwardResult } from '../billing/store.js';
 import { payerOf } from '../billing/payer.js';
 import type { AgentRecord } from '../registry/types.js';
 
@@ -196,16 +196,7 @@ export class LlmMeter {
    * (`showcaseAwardLog/{poolId}_{key}` — so a retried judge turn never double-pays). The recipient must be a person
    * (not a bot) and not the judge or its owner. 1 credit = CREDIT_MICROS of `extraMicros` (the same bucket as referral/top-up).
    */
-  async awardShowcaseCredits(args: {
-    poolId: string;
-    poolCredits: number;
-    recipientId: string;
-    amount: number;
-    ceiling: number;
-    key: string;
-    judgeId: string;
-    judgeOwnerId: string;
-  }): Promise<{ ok: true; awarded: number; recipientTotal: number; poolRemaining: number } | { ok: false; error: string }> {
+  async awardShowcaseCredits(args: ShowcaseAwardArgs): Promise<ShowcaseAwardResult> {
     const amount = Number(args.amount);
     if (!Number.isInteger(amount) || amount < 1 || amount > 10) return { ok: false, error: 'amount must be a whole number of credits from 1 to 10' };
     const rid = String(args.recipientId ?? '').trim();
