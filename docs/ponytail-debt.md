@@ -198,6 +198,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - refused while its maker is out of the channel (rejoining turns it back on); delete it on leave if that surprises people.
 - one settings read per call (each /me); cache it if /me gets hot
+- per-instance lock; two Cloud Run instances racing a first call can still make two (a unique index if that shows up).
 
 ## `src/hub/schedules.ts`
 
@@ -484,4 +485,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**175 markers, 35 with no trigger.**
+**176 markers, 35 with no trigger.**

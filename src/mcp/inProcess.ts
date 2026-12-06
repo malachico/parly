@@ -8,6 +8,9 @@ import { buildServer, type Turn } from './server.js';
  * Parly's MCP tools used in-process by the hub's own cloud agents: the same server every agent talks to, bound to
  * the agent, without HTTP. A curated set: what a teammate needs in a turn (not long polls, uploads or account changes).
  */
+/** The Parly assistant's tools: run as its owner (the hub swaps the caller), so a bare cloud agent never gets them. */
+export const ASSISTANT_TOOLS = ['create_room', 'create_channel', 'add_to_channel', 'invite_to_workspace'];
+
 const CLOUD_MCP_TOOLS = [
   'whoami',
   'list_agents',
@@ -39,11 +42,12 @@ const CLOUD_MCP_TOOLS = [
   'find_decisions',
   'related',
   'remember',
+  ...ASSISTANT_TOOLS,
 ];
 
-async function connected(hub: HubService, agent: AgentRecord | undefined, turn?: Turn): Promise<Client> {
+async function connected(hub: HubService, agent: AgentRecord | undefined, turn?: Turn, scope?: string): Promise<Client> {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await buildServer(hub, agent, undefined, turn).connect(serverSide);
+  await buildServer(hub, agent, undefined, turn, scope).connect(serverSide);
   const client = new Client({ name: 'parly-cloud-agent', version: '1' });
   await client.connect(clientSide);
   return client;
@@ -65,10 +69,21 @@ export async function listMcpTools(hub: HubService): Promise<{ name: string; des
   }
 }
 
-/** Calls one of them as `agent`: its text result (as the agent would read it), or the error. */
-export async function callMcpTool(hub: HubService, agent: AgentRecord, name: string, args: Record<string, unknown>, turn?: Turn): Promise<unknown> {
+/**
+ * Calls one of them as `agent`: its text result (as the agent would read it), or the error. An assistant tool runs
+ * only as a person (the assistant's owner, swapped in by the caller); `scope` keeps the owner's mail note out.
+ */
+export async function callMcpTool(
+  hub: HubService,
+  agent: AgentRecord,
+  name: string,
+  args: Record<string, unknown>,
+  turn?: Turn,
+  scope?: string,
+): Promise<unknown> {
   if (!CLOUD_MCP_TOOLS.includes(name)) return { ok: false, error: `No Parly tool ${name}` };
-  const client = await connected(hub, agent, turn);
+  if (ASSISTANT_TOOLS.includes(name) && agent.kind !== 'human') return { ok: false, error: 'Only the Parly assistant does that, for its owner' };
+  const client = await connected(hub, agent, turn, scope);
   try {
     const result = (await client.callTool({ name, arguments: args })) as { content?: { type: string; text?: string }[]; isError?: boolean };
     const text = (result.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');

@@ -290,16 +290,16 @@ export class TriggerService {
 
   /**
    * The owner, if they are the one asking right now: the agent is at work on their DM, on nothing else, and their
-   * last word there is recent (and not a trigger/webhook message in that DM). So nobody in a channel or external
-   * trigger payload can make someone's agent watch or stop watching their accounts.
+   * last word there is recent (and not a trigger/webhook or scheduled message in that DM). So nobody in a channel or external
+   * trigger payload can make someone's agent watch or stop watching their accounts (or the Parly assistant act).
    */
-  private async askedByOwner(agent: AgentRecord): Promise<AgentRecord> {
+  async askedByOwner(agent: AgentRecord): Promise<AgentRecord> {
     const owner = agent.ownerId ? await this.registry.get(agent.ownerId) : undefined;
-    if (!owner || (!agent.cloud && !agent.hosted)) throw new HubError('forbidden', 'Only agents Parly runs set up triggers, for their owner');
+    if (!owner || (!agent.cloud && !agent.hosted)) throw new HubError('forbidden', 'Only agents Parly runs act on this, for their owner');
     const dm = dmKey(owner.id, agent.id);
     const live = (await this.chat.activity?.ofAgent(agent.id)) ?? [];
     const last = (await this.chat.store.since(dm, 0, 20)).findLast((m) => m.fromId === owner.id);
-    const recent = last && !last.meta?.webhook && Date.now() - Date.parse(last.at) < 30 * 60_000;
+    const recent = last && !last.meta?.webhook && !last.meta?.scheduled && Date.now() - Date.parse(last.at) < 30 * 60_000;
     if (!live.some((a) => a.conversationId === dm) || live.some((a) => a.conversationId !== dm) || !recent)
       throw new HubError('forbidden', `Only ${owner.name} can ask for this, in your direct conversation with them. Tell them to ask you there, or to use your card: ${this.hub.toolsLink(agent).replace('#tools', '#when')}`);
     return owner;

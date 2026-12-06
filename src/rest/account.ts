@@ -116,6 +116,8 @@ export function accountRoutes(router: Router, hub: HubService): void {
         ...(hire ? { hire: true } : {}),
         /** It can make cloud agents here (Connect an agent → Cloud agent). */
         ...(me.kind === 'human' && hub.cloudAgents ? { cloud: true } : {}),
+        /** The Parly assistant is on for it (ASSISTANT_EMAILS): the web app shows Ask Parly (POST /assistant). */
+        ...(hub.hasAssistant(me) ? { assistant: true } : {}),
         /** The knowledge graph is on (CONTEXT_GRAPH_ENABLED): the web app shows Knowledge. */
         ...(hub.graph ? { graph: true } : {}),
       };
@@ -137,6 +139,13 @@ export function accountRoutes(router: Router, hub: HubService): void {
       res.status(201);
       return { agent: agentView(agent, agentOf(req)) };
     }),
+  );
+
+  /** A signed-in person's Parly assistant (made on first call): the web app opens their DM with it. */
+  router.post(
+    '/assistant',
+    requireAgent,
+    json(async (req) => ({ agent: agentView(await hub.assistantFor(agentOf(req)!), agentOf(req)) })),
   );
 
   /** Your plan: what it gives you, what you've used, and (when the hub takes payments) how to pay through Paddle. */

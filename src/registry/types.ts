@@ -172,6 +172,8 @@ export interface AgentRecord {
   followsOwner?: boolean;
   /** A cloud agent (kind `endpoint`): it has no computer; the hub answers for it with Gemini (hub/cloudAgent.ts). */
   cloud?: boolean;
+  /** Its owner's Parly assistant (HubService.assistantFor): from the owner's DM it creates rooms, channels and invites as them. */
+  assistant?: boolean;
   /**
    * An agent's apps (hub/composio.ts): the owner's toolkits it may use, and those of them it may write in (send, create,
    * delete); the rest it only reads. `act` is from before access was per app: true meant write in all of them (writeApps).

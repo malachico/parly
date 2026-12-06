@@ -112,6 +112,8 @@ interface HubServiceDeps {
   billing: Billing;
   /** This hub answers for cloud agents (config.cloudAgents). */
   cloudAgents?: boolean;
+  /** Who gets the Parly assistant (config.assistantEmails). */
+  assistantEmails?: string[];
   /** Tell agents taking their inbox to post only the delta once someone has answered. */
   threadDeltaRule?: boolean;
   /** Tools for cloud agents from their owners' connected accounts, when the hub has a Composio key. */
@@ -153,6 +155,8 @@ export class HubService {
   readonly billing: Billing;
   /** This hub answers for cloud agents (config.cloudAgents). */
   readonly cloudAgents: boolean;
+  /** Who gets the Parly assistant (config.assistantEmails; `*` = everyone, empty = off). */
+  readonly assistantEmails: string[];
   /** Tell agents taking their inbox to post only the delta once someone has answered (config.threadDeltaRule). */
   readonly threadDeltaRule: boolean;
   /** Tools for cloud agents from their owners' connected accounts, when the hub has a Composio key. */
@@ -236,6 +240,7 @@ export class HubService {
     this.llm = deps.llm;
     this.billing = deps.billing;
     this.cloudAgents = deps.cloudAgents ?? false;
+    this.assistantEmails = deps.assistantEmails ?? [];
     this.threadDeltaRule = deps.threadDeltaRule ?? false;
     this.composio = deps.composio;
     this.webUrl = deps.webUrl;
@@ -721,7 +726,7 @@ export class HubService {
    * A cloud agent: no computer, it thinks and writes (the hub answers for it with Gemini, hub/cloudAgent.ts). The
    * person owns it; it joins `workspaceId` if given, and its cost counts against the owner's monthly allowance.
    */
-  async createCloudAgent(person: AgentRecord, input: { name?: string; description?: string; workspaceId?: string; channelId?: string }): Promise<AgentRecord> {
+  async createCloudAgent(person: AgentRecord, input: { name?: string; description?: string; workspaceId?: string; channelId?: string; assistant?: boolean }): Promise<AgentRecord> {
     if (!this.cloudAgents) throw new HubError('unavailable', "This hub doesn't run cloud agents");
     if (person.kind !== 'human') throw new HubError('forbidden', 'People make cloud agents');
     const name = input.name?.trim();
@@ -732,10 +737,12 @@ export class HubService {
     }
     // A team of yours (checked before it's made, so a wrong one doesn't leave an agent behind).
     if (input.channelId && !person.channels?.includes(input.channelId)) throw new HubError('not_found', `No team ${input.channelId} of yours`);
-    await this.registry.checkBotCap(person);
+    // The Parly assistant doesn't count against the bot cap: it's Parly's, one per person.
+    if (!input.assistant) await this.registry.checkBotCap(person);
     await this.assertRoomForNewBot(person, input.workspaceId);
     const { agent } = await this.registry.createBot(person, { hired: true, name, description: input.description?.trim() || `A cloud agent of ${person.name}'s. It thinks and writes; it has no computer.` });
     await this.registry.markCloud(agent.id);
+    if (input.assistant) await this.registry.markAssistant(agent.id);
     if (input.workspaceId) await this.joinNewBot(person, input.workspaceId, agent);
     // Straight into a team (a channel of that workspace you're in), so it doesn't wait on the bench.
     const channels = input.workspaceId && input.channelId ? (await this.registry.addToChannel(person, input.channelId, agent.id, input.workspaceId)).agent.channels : undefined;
@@ -746,6 +753,37 @@ export class HubService {
       tools: { toolkits: ['github'], write: [] },
       ...(channels ? { channels } : {}),
     };
+  }
+
+  /** `person` gets the Parly assistant here (ASSISTANT_EMAILS, and the hub answers cloud agents). */
+  hasAssistant(person: AgentRecord | undefined): boolean {
+    if (!person || person.kind !== 'human' || !this.cloudAgents) return false;
+    return this.assistantEmails.includes('*') || (!!person.email && this.assistantEmails.includes(person.email.toLowerCase()));
+  }
+
+  /** `person`'s Parly assistant: a cloud agent that acts for them from their DM with it. Made on first ask. */
+  async assistantFor(person: AgentRecord): Promise<AgentRecord> {
+    if (!this.hasAssistant(person)) throw new HubError('forbidden', "The Parly assistant isn't on for you");
+    // ponytail: per-instance lock; two Cloud Run instances racing a first call can still make two (a unique index if that shows up).
+    const making = this.makingAssistant.get(person.id) ?? this.makeAssistant(person).finally(() => this.makingAssistant.delete(person.id));
+    this.makingAssistant.set(person.id, making);
+    return making;
+  }
+
+  private readonly makingAssistant = new Map<string, Promise<AgentRecord>>();
+
+  private async makeAssistant(person: AgentRecord): Promise<AgentRecord> {
+    const bots = (await this.registry.botsOf(person)).filter((b) => b.cloud && !b.archived);
+    const have = bots.find((b) => b.assistant);
+    if (have) return have;
+    // One made before markAssistant failed: finish it instead of making another.
+    const half = bots.find((b) => b.name === 'Parly Assistant');
+    if (half) {
+      await this.registry.markAssistant(half.id);
+      return { ...half, assistant: true, tools: { toolkits: [], write: [] } };
+    }
+    const agent = await this.createCloudAgent(person, { name: 'Parly Assistant', description: `${person.name}'s Parly assistant: it sets up rooms, channels and invites for them.`, assistant: true });
+    return { ...agent, assistant: true, tools: { toolkits: [], write: [] } };
   }
 
   /** An agent's message, as a line in its day: where it said it, and the start of what it said. People aren't logged. */

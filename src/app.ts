@@ -34,8 +34,8 @@ import { textWithFiles } from './lib/wire.js';
 import { asAttachment, FILE_BYTES_MAX } from './hub/cloudTools.js';
 import { embed } from './lib/vertex.js';
 import { retryingMemo } from './lib/retryingMemo.js';
-import { parseKey } from './chat/chat.js';
-import { callMcpTool, listMcpTools } from './mcp/inProcess.js';
+import { dmKey, parseKey } from './chat/chat.js';
+import { ASSISTANT_TOOLS, callMcpTool, listMcpTools } from './mcp/inProcess.js';
 import { McpEvents } from './mcp/events.js';
 import { Billing, CREDIT_MICROS, verifyPaddleSignature } from './billing/billing.js';
 import { AI_MARKUP } from './billing/store.js';
@@ -212,6 +212,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
       llm: meter,
       billing,
       cloudAgents: Boolean(cloud),
+      assistantEmails: config.assistantEmails,
       threadDeltaRule: config.threadDeltaRule,
       composio: cloud ? composio : undefined,
       webUrl,
@@ -317,6 +318,16 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
       mcpTools,
       callMcp: async (agentId, name, args, turn) => {
         const agent = await me(agentId);
+        // The Parly assistant's tools run as its owner, and only while the owner is asking it in their DM.
+        if (ASSISTANT_TOOLS.includes(name)) {
+          if (!agent.assistant) return { ok: false, error: 'Only the Parly assistant does that, for its owner' };
+          const owner = await hub.triggerService.askedByOwner(agent).catch((e: Error) => e);
+          if (owner instanceof Error) return { ok: false, error: owner.message };
+          // This very turn must be the owner's DM, not a channel turn racing it.
+          if (turn?.conversationId !== dmKey(owner.id, agent.id)) return { ok: false, error: `Only ${owner.name} can ask for this, in your direct conversation with them` };
+          if (!hub.hasAssistant(owner)) return { ok: false, error: "The Parly assistant isn't on for your owner" };
+          return callMcpTool(hub, owner, name, args, undefined, dmKey(owner.id, agent.id));
+        }
         const out = (await callMcpTool(hub, agent, name, args, turn)) as { ok?: boolean };
         // get_file gives a link the model can't open: a picture or PDF goes with the result for it to see.
         if (name !== 'get_file' || !out.ok) return out;
