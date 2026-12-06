@@ -37,7 +37,7 @@ export function AskParly({ ws, cards }: { ws: string; cards?: boolean }) {
           router.push(href);
         });
       }}
-      className={`absolute inset-x-4 z-20 mx-auto max-w-md ${cards ? 'bottom-4' : 'bottom-16'}`}
+      className={`inset-x-4 z-20 mx-auto max-w-md ${cards ? 'fixed sm:absolute bottom-[calc(1rem+env(safe-area-inset-bottom))]' : 'absolute bottom-16'}`}
     >
       <label htmlFor="ask-parly" className="sr-only">Ask Parly</label>
       <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-[0_4px_14px_rgba(23,22,28,0.06)] focus-within:ring-2 focus-within:ring-[var(--accent)]">
