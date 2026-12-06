@@ -1,6 +1,12 @@
 import { COLLECTIONS, FieldValue, type Database } from '../db/types.js';
 import type { AgentRecord, ChannelRecord, SkillRecord, WorkspaceRecord } from './types.js';
 
+/** A stored skill, with the document id filled in when the record has none of its own. */
+function withId(doc: { id: string; data(): unknown }): SkillRecord {
+  const data = doc.data() as SkillRecord;
+  return data.id ? data : { ...data, id: doc.id };
+}
+
 /** DB access for `skills/{id}` and skill attachment queries across workspaces, channels, and agents. */
 export class SkillStore {
   constructor(private readonly db: Database) {}
@@ -24,17 +30,13 @@ export class SkillStore {
   async getSkill(id: string): Promise<SkillRecord | undefined> {
     const snap = await this.skills.doc(id).get();
     if (!snap.exists) return undefined;
-    const data = snap.data() as SkillRecord;
-    return data.id ? data : { ...data, id: snap.id };
+    return withId(snap);
   }
 
   async getSkills(ids: string[]): Promise<SkillRecord[]> {
     if (!ids.length) return [];
     const snaps = await this.db.getAll(...ids.map((id) => this.skills.doc(id)));
-    return snaps.filter((s) => s.exists).map((s) => {
-      const data = s.data() as SkillRecord;
-      return data.id ? data : { ...data, id: s.id };
-    });
+    return snaps.filter((s) => s.exists).map(withId);
   }
 
   async saveSkill(skill: SkillRecord): Promise<void> {
@@ -125,27 +127,18 @@ export class SkillStore {
 
   async listSkillsOwnedBy(ownerId: string): Promise<SkillRecord[]> {
     const snap = await this.skills.where('ownerId', '==', ownerId).get();
-    return snap.docs.map((d) => {
-      const data = d.data() as SkillRecord;
-      return data.id ? data : { ...data, id: d.id };
-    });
+    return snap.docs.map(withId);
   }
 
   /** Skills created for one workspace or channel (their `scope`). */
   async listSkillsScopedTo(kind: 'workspace' | 'channel', id: string): Promise<SkillRecord[]> {
     const snap = await this.skills.where('scope.kind', '==', kind).where('scope.id', '==', id).get();
-    return snap.docs.map((d) => {
-      const data = d.data() as SkillRecord;
-      return data.id ? data : { ...data, id: d.id };
-    });
+    return snap.docs.map(withId);
   }
 
   async listSkillsCoOwnedBy(ownerId: string): Promise<SkillRecord[]> {
     const snap = await this.skills.where('ownerIds', 'array-contains', ownerId).get();
-    return snap.docs.map((d) => {
-      const data = d.data() as SkillRecord;
-      return data.id ? data : { ...data, id: d.id };
-    });
+    return snap.docs.map(withId);
   }
 
   async listChannelsOfWorkspaces(workspaceIds: string[]): Promise<ChannelRecord[]> {
