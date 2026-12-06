@@ -1,6 +1,6 @@
 import type { Database } from '../db/types.js';
 import { HubError } from '../lib/errors.js';
-import { generate } from '../lib/vertex.js';
+import { generate, vertexAccessToken } from '../lib/vertex.js';
 import { newId, nowIso, type WirePart } from '../lib/wire.js';
 import type { AgentRecord } from '../registry/types.js';
 import { FileRecordStore, md5Base64, type FileStore } from './store.js';
@@ -45,6 +45,40 @@ export function vertexTranscriber(llm: { project: string; location: string; mode
     const res = await generate({ ...llm, prompt: TRANSCRIBE_PROMPT, media: { mimeType: mediaType, data: audio.toString('base64') }, timeoutMs: 30_000 });
     if (!res.ok) throw new Error(`Vertex ${res.status}: ${res.errorText?.slice(0, 200)}`);
     return res.text;
+  };
+}
+
+/**
+ * Chirp 3 on Speech-to-Text v2 sync recognize (audio under 60s). `location` must be one where chirp_3
+ * has Hebrew: `us` or `eu`. Throws on any refusal (too long, bad encoding, API off) so a fallback can take over.
+ */
+export function chirpTranscriber(opts: { project: string; location: string; timeoutMs?: number; accessToken?: () => Promise<string>; fetchImpl?: typeof fetch }): Transcriber {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const token = vertexAccessToken(opts.accessToken);
+  const url = `https://${opts.location}-speech.googleapis.com/v2/projects/${opts.project}/locations/${opts.location}/recognizers/_:recognize`;
+  return async (audio) => {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ config: { model: 'chirp_3', languageCodes: ['iw-IL', 'en-US'], autoDecodingConfig: {} }, content: audio.toString('base64') }),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000), // leaves the fallback most of transcribeTimeoutMs
+    });
+    if (!res.ok) throw new Error(`Speech ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`);
+    const body = (await res.json()) as { results?: { alternatives?: { transcript?: string }[] }[] };
+    return (body.results ?? []).map((r) => r.alternatives?.[0]?.transcript?.trim() ?? '').filter(Boolean).join(' ');
+  };
+}
+
+/** Try `first`; if it throws or hears nothing, ask `second`. */
+export function fallbackTranscriber(first: Transcriber, second: Transcriber): Transcriber {
+  return async (audio, mediaType) => {
+    try {
+      const text = await first(audio, mediaType);
+      if (text) return text;
+    } catch (err) {
+      console.warn('transcribe: falling back', err instanceof Error ? err.message : err);
+    }
+    return second(audio, mediaType);
   };
 }
 

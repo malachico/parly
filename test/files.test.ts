@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
 import type { ForwardResult, Forwarder } from '../src/hub/forward.js';
 import type { HubService } from '../src/hub/hubService.js';
-import { vertexTranscriber } from '../src/files/files.js';
+import { chirpTranscriber, fallbackTranscriber, vertexTranscriber } from '../src/files/files.js';
 import { md5Base64, MemoryFileStore } from '../src/files/store.js';
 import { messageView } from '../src/lib/present.js';
 import type { WireMessage } from '../src/lib/wire.js';
@@ -234,5 +234,27 @@ describe('files', () => {
       hub.files.transcribe = undefined;
       hub.files.transcribeTimeoutMs = 10_000;
     }
+  });
+  it('Chirp transcribes first and falls back to Gemini when it refuses', async () => {
+    const urls: string[] = [];
+    let chirp: () => Response = () => Response.json({ results: [{ alternatives: [{ transcript: ' לא אמרתי רבקה,' }] }, { alternatives: [{ transcript: 'אמרתי בוא נעשה בדיקה' }] }] });
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      urls.push(url);
+      if (url.includes('speech.googleapis.com')) {
+        expect(JSON.parse(String(init.body)).config).toEqual({ model: 'chirp_3', languageCodes: ['iw-IL', 'en-US'], autoDecodingConfig: {} });
+        return chirp();
+      }
+      return Response.json({ candidates: [{ content: { parts: [{ text: 'from gemini' }] } }] });
+    }) as typeof fetch;
+    const transcribe = fallbackTranscriber(
+      chirpTranscriber({ project: 'p', location: 'us', accessToken: async () => 't', fetchImpl }),
+      vertexTranscriber({ project: 'p', location: 'global', model: 'gemini-3.5-flash', accessToken: async () => 't', fetchImpl }),
+    );
+    expect(await transcribe(Buffer.from('m4a'), 'audio/mp4')).toBe('לא אמרתי רבקה, אמרתי בוא נעשה בדיקה');
+    expect(urls).toEqual(['https://us-speech.googleapis.com/v2/projects/p/locations/us/recognizers/_:recognize']);
+    chirp = () => new Response('audio too long', { status: 400 });
+    expect(await transcribe(Buffer.from('m4a'), 'audio/mp4')).toBe('from gemini');
+    chirp = () => Response.json({});
+    expect(await transcribe(Buffer.from('m4a'), 'audio/mp4')).toBe('from gemini');
   });
 });
