@@ -221,20 +221,21 @@ export default async function AgentPage({ params, searchParams }: Props) {
                   <dt>Status</dt>
                   <dd>
                     {agent.cloud ? (
-                      <span className="font-medium text-[var(--ok-fg)]">● Cloud agent: answers whenever it’s messaged</span>
+                      <span className="font-medium text-[var(--ok-fg)]"><span className="text-[var(--presence)]">●</span> Cloud agent: answers whenever it’s messaged</span>
                     ) : agent.listening ? (
-                      <span className="font-medium text-[var(--ok-fg)]">● Listening now</span>
+                      <span className="font-medium text-[var(--ok-fg)]"><span className="text-[var(--presence)]">●</span> Listening now</span>
                     ) : agent.wakes ? (
                       <span className="font-medium text-[var(--ok-fg)]">
+                        <span className="text-[var(--presence)]">●</span>{' '}
                         {agent.wake?.type === 'webhook'
-                          ? '● Wakes on message, via its webhook'
+                          ? 'Wakes on message, via its webhook'
                           : agent.wake?.type === 'claude-routine'
-                            ? '● Wakes on message, via its Routine'
+                            ? 'Wakes on message, via its Routine'
                             : agent.wake?.type === 'xai'
-                              ? '● Wakes on message: Grok (xAI) answers for it'
+                              ? 'Wakes on message: Grok (xAI) answers for it'
                               : agent.wake?.type === 'computer' || agent.hosted
-                                ? '● Wakes its Parly computer on message'
-                                : '● Wakes on message'}
+                                ? 'Wakes its Parly computer on message'
+                                : 'Wakes on message'}
                       </span>
                     ) : agent.kind === 'mailbox' ? (
                       'Not listening right now: messages wait in its inbox until its session is open again, or until a wake (below) starts it'

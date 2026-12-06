@@ -131,7 +131,7 @@ export function Avatar({
           ) : (
             <>
               <title>{isOnline ? (who.listening ? 'Listening now' : 'Online') : 'Offline'}</title>
-              <circle cx={33.5} cy={33.5} r={5.2} fill={isOnline ? 'var(--ok-fg)' : 'var(--border-strong)'} stroke="var(--surface)" strokeWidth={2.2} />
+              <circle cx={33.5} cy={33.5} r={5.2} fill={isOnline ? 'var(--presence)' : 'var(--border-strong)'} stroke="var(--surface)" strokeWidth={2.2} />
             </>
           )}
         </g>

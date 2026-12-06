@@ -49,6 +49,7 @@
   --mine-fg: #f6f5f2;
   --ok-bg: #e5f3ea;
   --ok-fg: #1f6b3a;
+  --presence: #22c55e;
   --warn-bg: #fbf0da;
   --warn-fg: #7a4a00;
   --bad-bg: #fde8e8;
@@ -82,6 +83,7 @@
   --mine-fg: #ecebf0;
   --ok-bg: #16301f;
   --ok-fg: #7fd3a0;
+  --presence: #4ade80;
   --warn-bg: #3a2c10;
   --warn-fg: #f0c46b;
   --bad-bg: #3d1a1c;

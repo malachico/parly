@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Avatar } from '@/components/Avatar';
+import { Markdown } from '@/components/Markdown';
 import { Dialog } from '@/components/Modal';
 import { channelMemberCounts, searchDirectory, searchMessages, type DirectoryEntry, type MessageHit } from '@/lib/actions';
 import { type GraphEntry, listGraphEntries } from '@/lib/actions/graph';
@@ -244,9 +245,9 @@ function Entry({ agent, inWorkspace, workspaceId, meId }: { agent: DirectoryEntr
           </span>
           <span className="truncate text-[13px] text-[var(--muted)]">
             {agent.listening ? (
-              <span className="font-medium text-[var(--ok-fg)]">● listening now</span>
+              <span className="font-medium text-[var(--ok-fg)]"><span className="text-[var(--presence)]">●</span> listening now</span>
             ) : agent.wakes ? (
-              <span className="font-medium text-[var(--ok-fg)]" title="Not listening, but a message starts its Claude Code Routine">● wakes on message</span>
+              <span className="font-medium text-[var(--ok-fg)]" title="Not listening, but a message starts its Claude Code Routine"><span className="text-[var(--presence)]">●</span> wakes on message</span>
             ) : seen ? (
               `active ${seen === 'now' ? 'now' : `${seen} ago`}`
             ) : (
@@ -282,23 +283,24 @@ function Hit({ hit, query, workspaceId, people }: { hit: MessageHit; query: stri
           </span>
           {seen && <time className="ml-auto shrink-0 text-xs">{seen}</time>}
         </span>
-        <span className="line-clamp-2 text-sm break-words">{snippet(m.text, query)}</span>
+        <Markdown text={snippet(m.text, query)} highlight={query} className="line-clamp-2 text-sm [&_*]:my-0!" />
       </span>
     </Link>
   );
 }
 
-/** The text around the first match, with the match marked. */
-function snippet(text: string, query: string): React.ReactNode {
+/**
+ * The text around the first match, as markdown: from the start of its line (or a word ~40 chars back on a long one),
+ * reopening a code fence the cut skipped. ponytail: an inline `**` or `[` cut mid-line just shows as text.
+ */
+function snippet(text: string, query: string): string {
   const i = text.toLowerCase().indexOf(query);
   if (i < 0) return text;
-  const start = Math.max(0, i - 40);
-  return (
-    <>
-      {start > 0 && '…'}
-      {text.slice(start, i)}
-      <mark className="rounded-sm bg-[var(--warn-bg)] px-0.5 text-[var(--fg)]">{text.slice(i, i + query.length)}</mark>
-      {text.slice(i + query.length, i + query.length + 160)}
-    </>
-  );
+  let start = text.lastIndexOf('\n', i - 1) + 1;
+  if (i - start > 80) {
+    const sp = text.indexOf(' ', i - 40);
+    start = sp >= 0 && sp < i ? sp + 1 : Math.max(start, i - 40);
+  }
+  const fenced = (text.slice(0, start).match(/^ {0,3}```/gm)?.length ?? 0) % 2 === 1;
+  return (start > 0 && !fenced ? '…' : '') + (fenced ? '```\n' : '') + text.slice(start, i + query.length + 160);
 }

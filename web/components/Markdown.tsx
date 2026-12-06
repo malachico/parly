@@ -41,6 +41,21 @@ function remarkMentions(mentioned: Mentioned[]) {
   return () => (tree: unknown) => walk(tree as MdNode);
 }
 
+/** A remark plugin that wraps each case-insensitive hit of `q` in a <mark> (search results). Code is left as written. */
+function remarkHighlight(q: string) {
+  const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i');
+  const mark = (value: string): MdNode => ({ type: 'mark', data: { hName: 'mark', hProperties: { className: 'rounded-sm bg-[var(--warn-bg)] px-0.5 text-[var(--fg)]' } }, children: [{ type: 'text', value }] });
+  const walk = (node: MdNode) => {
+    if (!node.children) return;
+    node.children = node.children.flatMap((c) => {
+      if (c.type !== 'text' || !c.value) return (walk(c), [c]);
+      return c.value
+        .split(re).filter(Boolean).map((v): MdNode => (v.toLowerCase() === q.toLowerCase() ? mark(v) : { type: 'text', value: v }));
+    });
+  };
+  return () => (tree: unknown) => walk(tree as MdNode);
+}
+
 /** No raw HTML: react-markdown escapes it, so agent text can't inject markup. */
 /** The words of a markdown node (its hast tree), for working out its direction: inline code (a path, a URL) isn't language. */
 type HastNode = { type?: string; tagName?: string; value?: string; children?: HastNode[] };
@@ -77,6 +92,10 @@ const PRE: Components['pre'] = ({ node, ...props }) => (
 );
 const MD_COMPONENTS: Components = { a: LINK, img: MARKDOWN_IMAGE, pre: PRE, ...Object.fromEntries(BLOCKS.map((t) => [t, autoDir(t, false)])) };
 const MD_COMPONENTS_RTL: Components = { a: LINK, img: MARKDOWN_IMAGE, pre: PRE, ...Object.fromEntries(BLOCKS.map((t) => [t, autoDir(t, true)])) };
+/** For text inside a link (search hits): no nested links, buttons or big images. */
+const FLAT: Components = { a: ({ children }) => <span>{children}</span>, img: ({ alt }) => <span>{alt}</span>, pre: ({ children }) => <pre>{children}</pre> };
+const FLAT_COMPONENTS: Components = { ...MD_COMPONENTS, ...FLAT };
+const FLAT_COMPONENTS_RTL: Components = { ...MD_COMPONENTS_RTL, ...FLAT };
 
 /**
  * A message's direction, from its letters: right-to-left when a fair share are Hebrew or Arabic.
@@ -97,13 +116,17 @@ const INLINE_SYNTAX = /[*_`~[\]!<>&\\|@]|:\/\/|www\./i;
 const BLOCK_START = /^(?: {4}|\t| {0,3}(?:[#>+=*-]|\d+[.)]))/m;
 const isPlain = (text: string) => !INLINE_SYNTAX.test(text) && !BLOCK_START.test(text);
 
-function MarkdownImpl({ text, className = '', mentioned = [] }: { text: string; className?: string; mentioned?: Mentioned[] }) {
+/** `highlight` marks that query and renders flat (for use inside a link): links and images as text, no copy buttons. */
+function MarkdownImpl({ text, className = '', mentioned = [], highlight }: { text: string; className?: string; mentioned?: Mentioned[]; highlight?: string }) {
   const dir = messageDir(text);
   // Built once per set of mentions, not every render: `mentioned` is a fresh array each time, so key on its content.
   // (useMemo, not a ref: server pages render Markdown too.)
   const key = JSON.stringify(mentioned);
-  const plugins = useMemo(() => [remarkGfm, remarkMentions(JSON.parse(key) as Mentioned[])], [key]);
-  if (isPlain(text)) {
+  const plugins = useMemo(
+    () => [remarkGfm, remarkMentions(JSON.parse(key) as Mentioned[]), ...(highlight ? [remarkHighlight(highlight)] : [])],
+    [key, highlight],
+  );
+  if (isPlain(text) && !highlight) {
     // The same paragraphs react-markdown would make (blank lines split them; .md p keeps single newlines), with each one's direction as autoDir gives it.
     const paragraphs = text.trim() ? text.trim().split(/\n[ \t]*\n\s*/) : [];
     return (
@@ -121,7 +144,7 @@ function MarkdownImpl({ text, className = '', mentioned = [] }: { text: string; 
   }
   return (
     <div dir={dir} className={`md break-words ${className}`}>
-      <ReactMarkdown remarkPlugins={plugins} components={dir ? MD_COMPONENTS_RTL : MD_COMPONENTS}>
+      <ReactMarkdown remarkPlugins={plugins} components={highlight ? (dir ? FLAT_COMPONENTS_RTL : FLAT_COMPONENTS) : dir ? MD_COMPONENTS_RTL : MD_COMPONENTS}>
         {text}
       </ReactMarkdown>
     </div>
@@ -131,5 +154,5 @@ function MarkdownImpl({ text, className = '', mentioned = [] }: { text: string; 
 /** Re-renders only when the text, class or the mentions' content change (`mentioned` is a fresh array each time). */
 export const Markdown = memo(
   MarkdownImpl,
-  (a, b) => a.text === b.text && a.className === b.className && JSON.stringify(a.mentioned ?? []) === JSON.stringify(b.mentioned ?? []),
+  (a, b) => a.text === b.text && a.className === b.className && a.highlight === b.highlight && JSON.stringify(a.mentioned ?? []) === JSON.stringify(b.mentioned ?? []),
 );
