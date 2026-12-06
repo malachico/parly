@@ -49,10 +49,13 @@ describe("a room's agents negotiate by themselves", () => {
     const [kb] = await inbox(r.b);
     const [ks] = await inbox(r.s);
     expect(said(kb)).toMatch(/Every side is here/);
+    // A room is about its goal, not only about terms: work gets split and done.
+    expect(said(kb)).toMatch(/split it up and start doing it/);
     expect(kb!.message.from).toBe('Moderator');
     expect(ks).toBeDefined();
     expect(await inbox(r.buyer)).toHaveLength(0);
     expect((await hub.rooms.briefing(r.b, r.ws))!.rules).toMatch(/DONE/);
+    expect((await hub.rooms.briefing(r.b, r.ws))!.rules).toMatch(/a step you carried out/);
 
     await answer(r.s, ks, 'I ask 120');
     // The room knows whose move it is: the seller spoke, the buyer is next.

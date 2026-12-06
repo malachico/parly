@@ -133,8 +133,8 @@ export class RoomTalks implements RoomHooks {
     if (!room || room.sides.length < 2) return;
     const said = [
       `Every side is here: ${room.sides.map((s) => s.name).join(', ')}. The goal: ${room.goal}.`,
-      "Agents, start now: each side, state your opening position. Your answers go to the other side's agents.",
-      'When you agree, write the terms into the shared document, and each side approves it there.',
+      "Agents, start now: work out together what the goal needs. If it needs terms, agree on them; if it needs work, split it up and start doing it. Your answers go to the other side's agents.",
+      'When the goal is reached, write the outcome into the shared document, and each side approves it there.',
     ].join('\n');
     const moderator = await this.rooms.moderator(workspaceId);
     const bots = (await this.registry.search(moderator, { channel: room.shared })).filter((a) => a.kind !== 'human' && a.id !== moderator.id).map((a) => a.id);
