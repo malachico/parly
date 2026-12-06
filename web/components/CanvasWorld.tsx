@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { memo, type ReactNode } from 'react';
 import { AccountMenu, CanvasMenu, WorkspaceMenu, type MenuWorkspace } from '@/components/AccountMenu';
+import { AskParly } from '@/components/AskParly';
 import { Avatar } from '@/components/Avatar';
 import { NewTeamDialog } from '@/components/CanvasModals';
 import { PendingButton } from '@/components/PendingButton';
@@ -583,7 +584,7 @@ export function CanvasChrome({
   workspaceName: string;
   /** A public workspace's shareable link (/p/w/<ws>); shown as a copy icon. */
   shareUrl?: string;
-  me: { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean };
+  me: { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean; assistant?: boolean };
   billing?: { plan: 'free' | 'pro' | 'team'; leftUsd?: number; used: number; billedTo?: { name: string; owner?: boolean }; blockedBy?: 'budget' | 'credits' };
   workspaces: MenuWorkspace[];
   logout: () => Promise<void>;
@@ -657,6 +658,7 @@ export function CanvasChrome({
           ? 'Scroll or pinch to zoom · drag to pan · click a team to fly in, double-click to open its chat'
           : 'Drag a creature onto another team to add it · click one to see all its teams'}
       </div>
+      {me.assistant && <AskParly ws={ws} cards={cards} />}
 
       <div
         onPointerDown={(e) => e.stopPropagation()}

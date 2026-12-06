@@ -37,6 +37,19 @@ export async function sendInConversation(input: {
   }
 }
 
+/** Ask Parly: the person's assistant (made on first ask) gets `text` as a DM. Returns its id so the canvas opens that DM. */
+export async function askParly(text: string): Promise<{ ok: true; agentId: string } | { ok: false; error: string }> {
+  if (!text.trim()) return { ok: false, error: 'Write a message first' };
+  try {
+    const { agent } = await hub<{ agent: Agent }>('/assistant', { method: 'POST' });
+    const sent = await sendInConversation({ to: agent.id, text });
+    return sent.ok ? { ok: true, agentId: agent.id } : sent;
+  } catch (err) {
+    // Any failure stays in the box (with the text kept), not the error boundary.
+    return { ok: false, error: err instanceof HubError ? err.message : 'Could not reach Parly. Try again.' };
+  }
+}
+
 /** One row of the Find dialog: who you can message. */
 export type DirectoryEntry = Pick<Agent, 'id' | 'name' | 'description' | 'kind' | 'avatar' | 'public' | 'lastSeen' | 'listening' | 'wakes' | 'workspaces' | 'owner'> & {
   skills: string[];

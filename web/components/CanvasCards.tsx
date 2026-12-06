@@ -18,7 +18,7 @@ import { plural } from '@/lib/plural';
  * The canvas as cards, for phones (where panning and zooming are awkward): each team a card with its members, what
  * they're doing and what needs you; a tap opens the conversation or an agent. Agents in no team come last.
  */
-export function CanvasCards({ ws, guest, teams, agentsById, meId, onLog, onAdd, onboarding, onCreated, notes, joinable = [] }: { ws: string; joinable?: { id: string; name: string }[]; guest?: boolean; teams: CanvasTeam[]; agentsById: Map<string, CanvasAgent>; meId: string; onLog: (agentId: string) => void; onAdd: (channelId: string) => void; onboarding?: ReactNode; notes?: ReactNode; onCreated?: (channelId: string) => void }) {
+export function CanvasCards({ ws, guest, teams, agentsById, meId, askParly, onLog, onAdd, onboarding, onCreated, notes, joinable = [] }: { ws: string; /** The Ask Parly box sits over the bottom: leave room for it. */ askParly?: boolean; joinable?: { id: string; name: string }[]; guest?: boolean; teams: CanvasTeam[]; agentsById: Map<string, CanvasAgent>; meId: string; onLog: (agentId: string) => void; onAdd: (channelId: string) => void; onboarding?: ReactNode; notes?: ReactNode; onCreated?: (channelId: string) => void }) {
   const router = useRouter();
   const [name, setName] = useState('');
   const [error, setError] = useState('');
@@ -71,7 +71,7 @@ export function CanvasCards({ ws, guest, teams, agentsById, meId, onLog, onAdd, 
       onPointerUp={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
-      className="absolute inset-0 z-[15] overflow-y-auto bg-[var(--bg)] px-4 pt-20 pb-10"
+      className={`absolute inset-0 z-[15] overflow-y-auto bg-[var(--bg)] px-4 pt-20 ${askParly ? 'pb-28' : 'pb-10'}`}
     >
       <ul className="mx-auto flex max-w-xl flex-col gap-3">
         {onboarding && <li>{onboarding}</li>}
