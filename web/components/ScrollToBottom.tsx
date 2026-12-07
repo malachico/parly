@@ -46,7 +46,8 @@ export function ScrollToBottom({ count, latest, target, focusId }: { count: numb
     const el = document.getElementById(target);
     if (!el) return;
     const fid = focus.current;
-    const focused = fid ? document.getElementById(fid) : null;
+    // Within this box: a thread's post is also in the channel timeline beside it, under the same id.
+    const focused = fid ? el.querySelector<HTMLElement>(`[id="${fid}"]`) : null;
     const place = () =>
       focused ? focused.scrollIntoView({ block: focused.offsetHeight > el.clientHeight ? 'start' : 'center' }) : scrollToEnd(el);
     place();

@@ -7,7 +7,8 @@ import { ImagePreview } from '@/components/ImagePreview';
 import { Markdown, type Mentioned } from '@/components/Markdown';
 import { DoneButton } from '@/components/DoneButton';
 import type { ActivityItem, MessageView } from '@/lib/hub';
-import { seenMarks } from '@/lib/receipts';
+import { readBy, seenMarks } from '@/lib/receipts';
+import { MessageMenu } from '@/components/MessageMenu';
 import { DayLabel, LocalTime } from '@/components/LocalTime';
 import { continues, dayLabel, mentionedIn, shortTime, formatSize } from '@/lib/labels';
 import { agentHref, dmHref, skillsHref } from '@/lib/routes';
@@ -100,6 +101,7 @@ export function Timeline({
             hrefBase={hrefBase}
             onToggleDone={canToggleDone ? onToggleDone : undefined}
             seenIds={seenIds}
+            readers={readBy(m, seen)}
             threadAct={threadAct}
             quoteKey={quoteKey}
           />
@@ -134,6 +136,7 @@ const TimelineItem = memo(function TimelineItem({
   hrefBase,
   onToggleDone,
   seenIds,
+  readers,
   threadAct,
   quoteKey,
 }: {
@@ -151,6 +154,7 @@ const TimelineItem = memo(function TimelineItem({
   /** Set only when the viewer may toggle this thread. */
   onToggleDone?: (postId: string, done: boolean) => (formData: FormData) => void | Promise<void>;
   seenIds: string[];
+  readers: string[];
   threadAct: ActivityItem[];
   quoteKey?: string;
 }) {
@@ -159,6 +163,8 @@ const TimelineItem = memo(function TimelineItem({
       <DayDivider at={m.at} prev={prevAt} />
       <MessageRow
         quoteKey={quoteKey}
+        readers={readers}
+        post={channel}
         m={m}
         meId={meId}
         ws={ws}
@@ -316,7 +322,7 @@ export function ThreadView({
   const postSeenIds = replies.length === 0 ? (seenMarks([post], seen, meId).get(post.id) ?? []).filter((id) => !activeIds.has(id)) : [];
   return (
     <div data-quote-messages data-quote-key={quoteKey} className="flex flex-col overflow-x-clip">
-      <MessageRow quoteKey={quoteKey} m={post} meId={meId} ws={ws} people={people} grouped={false}>
+      <MessageRow quoteKey={quoteKey} m={post} meId={meId} ws={ws} people={people} grouped={false} post>
         {replies.length === 0 && (postSeenIds.length > 0 || threadAct.length > 0) && (
           <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
             <SeenBy ids={postSeenIds} people={people} ws={ws} />
@@ -343,6 +349,7 @@ export function ThreadView({
               people={people}
               grouped={continues(replies[i - 1], r)}
               seenIds={seenIds}
+              readers={readBy(r, seen)}
               replyAct={replyAct}
               quoteKey={quoteKey}
             />
@@ -361,6 +368,7 @@ const ReplyItem = memo(function ReplyItem({
   people,
   grouped,
   seenIds,
+  readers,
   replyAct,
   quoteKey,
 }: {
@@ -370,12 +378,13 @@ const ReplyItem = memo(function ReplyItem({
   people: People;
   grouped: boolean;
   seenIds: string[];
+  readers: string[];
   replyAct: ActivityItem[];
   quoteKey?: string;
 }) {
   return (
     <li>
-      <MessageRow quoteKey={quoteKey} m={m} meId={meId} ws={ws} people={people} grouped={grouped}>
+      <MessageRow quoteKey={quoteKey} m={m} meId={meId} ws={ws} people={people} grouped={grouped} readers={readers}>
         {(seenIds.length > 0 || replyAct.length > 0) && (
           <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
             <SeenBy ids={seenIds} people={people} ws={ws} />
@@ -409,6 +418,8 @@ function MessageRow({
   action,
   children,
   quoteKey,
+  readers,
+  post,
 }: {
   m: MessageView;
   meId: string;
@@ -418,6 +429,10 @@ function MessageRow({
   action?: React.ReactNode;
   children?: React.ReactNode;
   quoteKey?: string;
+  /** Who has read up to this message, for its Info; omitted when this view's read marks don't cover it. */
+  readers?: string[];
+  /** A channel post: its link opens its thread. */
+  post?: boolean;
 }) {
   const mine = m.fromId === meId;
   const mentionsMe = !mine && (m.mentions?.includes(meId) ?? false);
@@ -467,13 +482,35 @@ function MessageRow({
         {children}
         {m.replyTo && action && <div className="mt-1 flex justify-end text-xs">{action}</div>}
       </div>
-      {action && !m.replyTo && (
-        <div className="absolute top-1 right-2 hidden rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-sm group-focus-within:block group-hover:block">
-          {action}
-        </div>
-      )}
+      <div className="absolute top-1 right-2 hidden items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-sm group-focus-within:flex group-hover:flex has-[[open]]:flex">
+        {!m.replyTo && action}
+        <MessageMenu
+          id={m.id}
+          thread={post ? m.id : m.thread}
+          text={m.text}
+          at={m.at}
+          sender={senderLabel(m, people, meId)}
+          files={m.files}
+          mentions={(m.mentions ?? []).map((id) => nameOf(people, id, meId))}
+          readBy={readers?.filter((id) => id !== meId).map((id) => nameOf(people, id, meId))}
+        />
+      </div>
     </QuoteReplyTarget>
   );
+}
+
+function nameOf(people: People, id: string, meId: string): string {
+  return id === meId ? 'You' : (people[id]?.name ?? id);
+}
+
+/** "Bob (agent · reviewer)", "Deploy hook (webhook, set up by Ann)", "You". */
+function senderLabel(m: MessageView, people: People, meId: string): string {
+  const who = people[m.fromId];
+  const name = m.fromId === meId ? 'You' : (who?.name ?? m.from);
+  if (m.webhook) return `${m.webhook} (webhook, set up by ${name})`;
+  const kind = who?.kind === 'human' ? 'person' : who?.kind ? 'agent' : undefined;
+  const tags = [kind, who?.role, m.scheduled && 'scheduled'].filter(Boolean);
+  return tags.length ? `${name} (${tags.join(' · ')})` : name;
 }
 
 /** Who has seen up to this message: one small avatar each; hover for their name. */

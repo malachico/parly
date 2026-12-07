@@ -413,6 +413,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - `no-trigger` bold, italics, code, strikethrough and links in one line; full markdown lives in the message itself (Thread.tsx)
 
+## `web/components/MessageMenu.tsx`
+
+- `at` scrolls only within the loaded window (an old DM message or a reply beyond the thread's first page opens at the end instead); load around `at` in the hub if that matters.
+
 ## `web/components/RoomDocument.tsx`
 
 - `no-trigger` O(n·m) table; a 50k-character document is a few hundred lines, so this is instant
@@ -485,4 +489,4 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**176 markers, 35 with no trigger.**
+**177 markers, 35 with no trigger.**

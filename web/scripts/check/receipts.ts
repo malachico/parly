@@ -4,7 +4,8 @@ import { Avatar } from '../../components/Avatar';
 import { pruneOptimisticMessages } from '../../components/Composer';
 import { ActivityBar, Timeline, ThreadView } from '../../components/Thread';
 import assert from 'node:assert/strict';
-import { seenMarks } from '../../lib/receipts';
+import { readBy, seenMarks } from '../../lib/receipts';
+import { messageLink } from '@/components/MessageMenu';
 import { message, people, post } from './fixtures';
 
 // One avatar per participant, under the newest message they've seen.
@@ -209,3 +210,18 @@ assert.match(renderToStaticMarkup(createElement(Avatar, { who: { id: 'b', kind: 
 assert.doesNotMatch(renderToStaticMarkup(createElement(Avatar, { who: { id: 'e', kind: 'endpoint' }, presence: true })), /Online|Offline/);
 assert.match(renderToStaticMarkup(createElement(Avatar, { who: { id: 'e', kind: 'endpoint', online: false }, presence: true })), /Offline/);
 assert.match(renderToStaticMarkup(createElement(Avatar, { who: { id: 'e', kind: 'endpoint', online: true }, presence: true })), /Online/);
+
+// Message info: everyone who read up to it, not its sender; the ⋯ menu is on every message.
+assert.deepEqual(readBy(message(2, 'other'), { bot: 2, other: 1, me: 3 }), ['bot', 'me']);
+assert.deepEqual(readBy(message(2, 'bot'), { bot: 5 }), []);
+const menuHtml = renderToStaticMarkup(createElement(Timeline, { messages: three, meId: 'me', hrefBase: '/c', people, seen: { bot: 3 } }));
+assert.equal(menuHtml.match(/aria-label="More actions"/g)?.length, 3);
+assert.ok(menuHtml.includes('Read by'));
+assert.ok(menuHtml.includes('Everyone in this conversation'));
+// The post in a thread has no Read by (its seq is the channel's, the thread's read marks don't cover it).
+assert.ok(!renderToStaticMarkup(createElement(ThreadView, { post, replies: [], meId: 'me', ws: 'ws1', people, seen: { other: 2 } })).includes('Read by'));
+// Copy link: a post opens its thread, a reply its thread at it, a DM message scrolls to it; the current view's params drop.
+const here = 'https://x.test/w/ws/c/k?posts=40&panel=channel';
+assert.equal(messageLink('p1', 'p1', here), 'https://x.test/w/ws/c/k?thread=p1&at=p1');
+assert.equal(messageLink('r1', 'p1', here), 'https://x.test/w/ws/c/k?thread=p1&at=r1');
+assert.equal(messageLink('d1', undefined, here), 'https://x.test/w/ws/c/k?at=d1');

@@ -409,7 +409,7 @@ export function ChannelShell({
           }
         />
         <ThreadTaskHeader key={`task:${postId}`} ws={ws} channelId={channel.id} post={postId} done={isThreadDone} people={mergedPeople} showDoneButton={!canToggleThreadDone} onDone={(done) => controller.updateThreadMeta(postId, { done })} refresh={`${taskRefresh}:${lastSeq}`} />
-        <ScrollToBottom key={postId} count={open.replies.length} latest={open.replies.at(-1)?.seq} target="thread-pane-scroll" />
+        <ScrollToBottom key={postId} count={open.replies.length} latest={open.replies.at(-1)?.seq} target="thread-pane-scroll" focusId={searchParams.get('at') ? `msg-${searchParams.get('at')}` : undefined} />
         {markReadKeyRef.current === `${conversationKey}:${postId}:${lastSeq}` && (
           <MarkRead
             conversationKey={markReadKeyRef.current}

@@ -27,3 +27,8 @@ export function conversationUnread(page: Pick<ConversationPage, 'unread' | 'mess
   return page.messages.filter((m) => m.fromId !== meId && m.seq > mySeen).length;
 }
 
+
+/** Everyone who has read up to this message (`seen`: how far each has read, by seq), not its sender. */
+export function readBy(m: Pick<MessageView, 'seq' | 'fromId'>, seen: Record<string, number>): string[] {
+  return Object.keys(seen).filter((id) => id !== m.fromId && seen[id] >= m.seq);
+}
