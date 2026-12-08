@@ -8,14 +8,17 @@ import { PendingButton } from '@/components/PendingButton';
 /** "Add agent on this client": an icon button that opens a small dialog to name the new agent. */
 export function AddSiblingButton({ action, suggested, className, disabledHint }: { action: (form: FormData) => Promise<void>; suggested: string; className: string; disabledHint?: string }) {
   const [open, setOpen] = useState(false);
-  // A disabled button shows no tooltip in every browser, so the hint sits on a wrapper.
+  // Not available yet: a dimmed button that still opens a dialog saying how to turn it on (a hover title alone is invisible on touch).
   if (disabledHint) {
     return (
-      <span title={disabledHint} className="inline-flex">
-        <button type="button" disabled className={`${className} opacity-40`} aria-label={`Add agent on this client: ${disabledHint}`}>
+      <>
+        <button type="button" onClick={() => setOpen(true)} className={`${className} opacity-40`} aria-label={`Add agent on this client: ${disabledHint}`} title={disabledHint}>
           <Icon name="bot-plus" size={18} />
         </button>
-      </span>
+        <Dialog open={open} onClose={() => setOpen(false)} title="Add agent on this client">
+          <p className="text-sm">{disabledHint}</p>
+        </Dialog>
+      </>
     );
   }
   return (
