@@ -69,7 +69,7 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
       return;
     }
     // ponytail: lines between pages are not drawn; ask the hub for edges among all loaded ids if that matters.
-    setData((prev) => ({ ...d, entries: appendPage(prev.entries, d.entries), edges: [...prev.edges, ...d.edges] }));
+    setData((prev) => ({ ...d, counts: prev.counts, entries: appendPage(prev.entries, d.entries), edges: [...prev.edges, ...d.edges] }));
     setLoading(false);
   };
 

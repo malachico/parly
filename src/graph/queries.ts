@@ -31,7 +31,7 @@ export const findDecisions = (hub: HubService, caller: AgentRecord, query: strin
   searchEntries(hub, caller, query, { ...opts, kind: 'decision' });
 
 /** Entries (of `kind`, or any) matching `query` in the conversations the caller can read (or one channel of theirs), best match first. */
-async function searchEntries(hub: HubService, caller: AgentRecord, query: string, opts: { channel?: string; thread?: string; workspaceId?: string; limit?: number; kind?: GraphNodeKind } = {}): Promise<MergedNode[]> {
+async function searchEntries(hub: HubService, caller: AgentRecord, query: string, opts: { channel?: string; thread?: string; workspaceId?: string; limit?: number; kind?: GraphNodeKind } = {}): Promise<(MergedNode & { replacedBy?: string })[]> {
   const { graph, graphSearch: search } = hub;
   if (!graph || !search) return [];
   const ch = opts.channel ? await hub.registry.resolveMemberChannel(caller, opts.channel) : undefined;
@@ -42,20 +42,16 @@ async function searchEntries(hub: HubService, caller: AgentRecord, query: string
   const score = new Map(results.flatMap((r) => r.hits).filter((h) => !opts.kind || h.kind === opts.kind).map((h) => [h.nodeId, h.score]));
   const docs = await graph.nodes(caller.workspaces, { _id: { $in: [...score.keys()] }, ...(opts.kind ? { kind: opts.kind } : {}) }, score.size || 1);
   const { nodes } = await visible(hub, caller, docs);
-  return nodes.sort((a, b) => (score.get(b.id) ?? 0) - (score.get(a.id) ?? 0)).slice(0, opts.limit ?? 10);
-}
-
-/** A channel's (and its threads') most recently updated decisions the caller can read, newest first. */
-export async function channelDecisions(hub: HubService, caller: AgentRecord, channel: string, limit: number): Promise<MergedNode[]> {
-  const graph = hub.graph;
-  if (!graph) return [];
-  const ch = await hub.registry.resolveMemberChannel(caller, channel);
-  const rank = new Map((await graph.recentDecisions(ch.workspaceId, ch.id, limit)).map((d, i) => [d.id, i]));
-  const docs = await graph.nodes([ch.workspaceId], { _id: { $in: [...rank.keys()] } }, rank.size || 1);
-  const { nodes } = await visible(hub, caller, docs);
-  // nodes() sorts by id, and an entry's id may not be its newest row's.
-  const at = (n: MergedNode) => Math.min(...n.sources.map((s) => rank.get(s.nodeId) ?? Infinity));
-  return nodes.sort((a, b) => at(a) - at(b));
+  const page = nodes.sort((a, b) => (score.get(b.id) ?? 0) - (score.get(a.id) ?? 0)).slice(0, opts.limit ?? 10);
+  // A replaced decision names its replacement, when the caller can read where it was made. One edge read per page.
+  const ids = page.flatMap((n) => n.sources.map((s) => s.nodeId));
+  const supersedes = ids.length ? await graph.edgesOf(caller.workspaces, ids, ids.length * 2, { kind: 'supersedes', to: { $in: ids }, fromConversationId: readableFilter(caller) }) : [];
+  const readable = supersedes.length ? await hub.chat.readableConversations(caller, supersedes.map((e) => e.fromConversationId)) : new Set<string>();
+  const replacedBy = new Map(supersedes.filter((e) => readable.has(e.fromConversationId)).map((e) => [e.to, e.from]));
+  return page.map((n) => {
+    const by = n.sources.map((s) => replacedBy.get(s.nodeId)).find(Boolean);
+    return by ? { ...n, replacedBy: by } : n;
+  });
 }
 
 /** What the graph links to an entry (`id`), or to what was recorded in a thread (`channel` + `thread`). */
@@ -84,18 +80,6 @@ export async function relatedEntries(hub: HubService, caller: AgentRecord, args:
   const kept = new Set(nodes.map((n) => n.id));
   return { nodes, edges: out.edges.filter((e) => kept.has(e.from) && kept.has(e.to)) };
 }
-
-/** An entry as the web shows it: each source as the chat key and thread the web links to. */
-export const webNodeView = (n: MergedNode) => ({
-  id: n.id,
-  workspaceId: n.workspaceId,
-  kind: n.kind,
-  title: n.title,
-  sources: n.sources.map((s) => {
-    const k = parseKey(s.conversationId);
-    return { key: `channel:${k.kind === 'dm' ? '' : k.channelId}`, ...(k.kind === 'thread' ? { thread: k.post } : {}), ...(s.text ? { text: s.text } : {}) };
-  }),
-});
 
 export const GRAPH_KINDS: GraphNodeKind[] = ['decision', 'person', 'topic', 'doc', 'skill'];
 const NODE_MAX = 30;
@@ -142,7 +126,8 @@ export async function listEntries(hub: HubService, caller: AgentRecord, args: { 
   const workspaces = ch ? [ch.workspaceId] : ws ? [ws] : caller.workspaces;
   // Channel and thread conversations of the caller's channels: what the ACL lets them read, minus DMs and skills.
   const scope = { conversationId: ch ? args.thread ? threadKey(ch.id, args.thread) : conversationFilter({ workspaceId: ch.workspaceId, channelId: ch.id }) : readableFilter(caller) };
-  const counts = await graph.countByKind(workspaces, scope);
+  // Counts come with the first page only; later pages keep the first page's.
+  const counts = args.cursor ? {} : await graph.countByKind(workspaces, scope);
   if (args.q) {
     const found = await searchEntries(hub, caller, args.q, { channel: args.channel, thread: args.thread, workspaceId: ws, kind: args.kind, limit: args.limit });
     return { entries: found.map(explorerNodeView), edges: await edgesAmong(hub, caller, found), counts, nextCursor: null };
@@ -170,10 +155,9 @@ export async function nodeDetails(hub: HubService, caller: AgentRecord, id: stri
   const near = first.nodes.filter((n) => n.id !== node.id);
   for (const n of near.slice(0, NODE_MAX - 1)) nodes.set(n.id, n);
   let edges = first.edges;
-  if (depth === 2) {
-    for (const n of near) {
-      if (nodes.size >= NODE_MAX) break;
-      const next = await relatedEntries(hub, caller, { id: n.id });
+  if (depth === 2 && nodes.size < NODE_MAX) {
+    // In parallel, merged in neighbour order so the cap keeps the same entries.
+    for (const next of await Promise.all(near.slice(0, NODE_MAX - 1).map((n) => relatedEntries(hub, caller, { id: n.id })))) {
       edges = [...edges, ...next.edges];
       for (const m of next.nodes) if (nodes.size < NODE_MAX && !nodes.has(m.id)) nodes.set(m.id, m);
     }

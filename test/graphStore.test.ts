@@ -169,6 +169,46 @@ describe('GraphStore', () => {
     expect(await count('graph_nodes', { title: 'Ship Monday' })).toBe(0);
   });
 
+  it('a thread past the window keeps decisions citing only older replies, with their edges and embeddings, unless a source was deleted', async () => {
+    const { db, graph, count } = setup();
+    const conversationId = 'thread:c:p';
+    const msg = (id: string, seq: number) => ({ id, conversationId, seq, from: 'Bo', fromId: 'agent-bo', at: new Date(seq * 1000).toISOString(), parts: [{ kind: 'text', text: id }] }) as unknown as MessageDoc;
+    let replies = [1, 2, 3].map((i) => msg(`r${i}`, i));
+    const deleted = new Set<string>();
+    // Indexes are 1-based over [root, ...window]: 2 is the window's first reply.
+    let answer: object = { decisions: [{ title: 'Old call', text: 'r1', topics: ['legacy'], messages: [2] }, { title: 'Gone call', text: 'r2', topics: ['gone'], messages: [3] }] };
+    let seq = 0;
+    const run = graphExtractor({
+      graph,
+      store: {
+        message: async (id: string) => (id === 'p' ? msg('p', 0) : deleted.has(id) ? undefined : replies.find((m) => m.id === id)),
+        page: async (_c: string, limit: number) => replies.slice(-limit),
+        since: async () => [],
+        conversation: async () => ({ seq: ++seq }) as never,
+      },
+      registry: { channelDoc: async () => ({}), workspaceDoc: async () => ({}) },
+      llm: { project: 'p', location: 'global', model: 'm', accessToken: async () => 't', fetchImpl: (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] }))) as typeof fetch },
+    });
+    const job = { kind: 'graph' as const, workspaceId: 'w', conversationId };
+    await run(job);
+    const ids = async () => new Map((await db.execute(() => db.mongoDb.collection<{ _id: string; title: string }>('graph_nodes').find({ kind: 'decision' }).toArray())).map((n) => [n.title, n._id]));
+    const before = await ids();
+    for (const nodeId of before.values()) await db.execute(() => db.mongoDb.collection('graph_embeddings').insertOne({ workspaceId: 'w', conversationId, kind: 'decision', key: nodeId, nodeId }));
+
+    // 90 replies: the window is the newest 80, so r1 and r2 went unread; r2 is deleted.
+    replies = Array.from({ length: 90 }, (_, i) => msg(`r${i + 1}`, i + 1));
+    deleted.add('r2');
+    answer = { decisions: [{ title: 'New call', text: 'r11', topics: ['launch'], messages: [2] }] };
+    await run(job);
+    const after = await ids();
+    expect([...after.keys()].sort()).toEqual(['New call', 'Old call']);
+    expect(after.get('Old call')).toBe(before.get('Old call'));
+    expect(await count('graph_edges', { from: before.get('Old call') })).toBe(1);
+    expect(await count('graph_nodes', { kind: 'topic', title: 'legacy' })).toBe(1);
+    expect(await count('graph_embeddings', { nodeId: before.get('Old call') })).toBe(1);
+    expect(await count('graph_embeddings', { nodeId: before.get('Gone call') })).toBe(0);
+  });
+
   it('a reopened old thread keeps newer threads\' supersedes edges into it, and cannot replace them', async () => {
     const { db, graph, count } = setup();
     const at = { a: '2026-01-01T00:00:00.000Z', b: '2026-02-01T00:00:00.000Z' };

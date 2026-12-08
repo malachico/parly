@@ -65,6 +65,27 @@ describe('graph extraction (pure)', () => {
     ).toEqual([{ title: 'Use Mongo', text: '', people: ['Ana'], topics: [] }]);
   });
 
+  it('a full 80-reply window keeps decisions citing only older replies that still exist', async () => {
+    const { graph, store, run } = setup();
+    const replies = Array.from({ length: 81 }, (_, i) => msg(`r${i}`, 'Bo', 'agent-bo', 'ok', i + 1));
+    store.page.mockResolvedValue(replies);
+    await run(job);
+    expect(store.page).toHaveBeenCalledWith(job.conversationId, 81);
+    const keep = (graph.purgeGraphFor.mock.calls[0] as unknown[])[1] as { keepOutsideWindow: (ids: string[]) => Promise<boolean> };
+    const byId = new Map(replies.map((m) => [m.id, { ...m, conversationId: job.conversationId }]));
+    store.message.mockImplementation((async (id: string) => byId.get(id)) as never);
+    expect(await keep.keepOutsideWindow(['r0'])).toBe(true); // older than the window
+    expect(await keep.keepOutsideWindow(['r0', 'r1'])).toBe(false); // r1 is in the window
+    expect(await keep.keepOutsideWindow(['r0', 'gone'])).toBe(false); // a deleted source
+  });
+
+  it('exactly 80 replies is not a full window', async () => {
+    const { graph, store, run } = setup();
+    store.page.mockResolvedValue(Array.from({ length: 80 }, (_, i) => msg(`r${i}`, 'Bo', 'agent-bo', 'ok', i + 1)));
+    await run(job);
+    expect(graph.purgeGraphFor).toHaveBeenCalledWith({ workspaceId: 'w', conversationId: job.conversationId }, { keepIncomingSupersedes: true, keepRemembered: true });
+  });
+
   it('upserts decisions, people (keyed by agent id when known) and topics with edges, metering the call', async () => {
     const { graph, fetchImpl, run } = setup();
     await run(job);
@@ -241,7 +262,7 @@ describe('graph extraction (pure)', () => {
       expect(store.since).toHaveBeenCalledWith('channel:c1', 4, 80);
       expect(fetchImpl).toHaveBeenCalledTimes(1);
       expect(graph.purgeGraphFor).not.toHaveBeenCalled();
-      expect(graph.upsertNode).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'channel:c1', kind: 'decision' }));
+      expect(graph.upsertNode).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'channel:c1', kind: 'decision' }), expect.anything());
       expect(graph.setChannelWatermark).toHaveBeenCalledWith('w', 'channel:c1', 7);
       expect(graph.setChannelWatermark.mock.invocationCallOrder[0]).toBeGreaterThan(Math.max(...graph.upsertEdge.mock.invocationCallOrder));
     });

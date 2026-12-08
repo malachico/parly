@@ -14,7 +14,7 @@ type GraphToolDeps = {
 };
 
 // One entry per entity (duplicates merged), each readable source's text kept apart under it.
-const nodeView = (n: MergedNode) => ({ id: n.id, kind: n.kind, title: n.title, sources: n.sources.map((s) => ({
+const nodeView = (n: MergedNode & { replacedBy?: string }) => ({ id: n.id, kind: n.kind, title: n.title, ...(n.replacedBy ? { replacedBy: n.replacedBy } : {}), sources: n.sources.map((s) => ({
   conversation: s.conversationId, ...(s.text ? { text: s.text } : {}),
   // ponytail: the first 5 cited messages; page them if agents need the rest.
   ...(s.messageIds?.length ? { messageIds: s.messageIds.slice(0, 5) } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt,

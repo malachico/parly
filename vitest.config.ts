@@ -26,6 +26,7 @@ const pureTests = [
   'test/graphSearch.pure.test.ts',
   'test/graphSources.pure.test.ts',
   'test/graphMerge.pure.test.ts',
+  'test/graphQueries.pure.test.ts',
   'test/graphAclSupersedes.pure.test.ts',
   'test/graphQuality.test.ts',
   'test/graphLayout.test.ts',

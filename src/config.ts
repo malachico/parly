@@ -249,7 +249,7 @@ export function loadConfig(): HubConfig {
       pricePerMTok: num('CONTEXT_GRAPH_EMBEDDING_PRICE_PER_MTOK', 0.15, true),
     },
     graphChannelQuietMinutes: num('GRAPH_CHANNEL_QUIET_MINUTES', 30),
-    graphThreadQuietMinutes: num('GRAPH_THREAD_QUIET_MINUTES', 5),
+    graphThreadQuietMinutes: num('GRAPH_THREAD_QUIET_MINUTES', 30),
     llmMonthlyAllowanceUsd: num('LLM_MONTHLY_ALLOWANCE_USD', 3),
     agentTurnCreditCap: num('AGENT_TURN_CREDIT_CAP', 500, true),
     publicTurnLimitPerHour: num('PUBLIC_TURN_LIMIT_PER_HOUR', 20),

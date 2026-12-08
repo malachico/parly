@@ -112,18 +112,25 @@ export class GraphStore {
     return this.options.dailyCapMicros;
   }
 
-  /** Inserts or refreshes a node (keyed by `key`, default its title) and returns its id; undefined when disabled. `source` defaults to its conversation. */
-  async upsertNode(node: GraphScope & { conversationId: string; kind: GraphNodeKind; title: string; text?: string; key?: string; sourceMessageIds?: string[]; source?: GraphSource; evidenceAt?: string; remembered?: boolean }): Promise<string | undefined> {
+  /** Inserts or refreshes a node (keyed by `key`, default its title) and returns its id; undefined when disabled. `source` defaults to its conversation.
+   *  `candidates` caches the duplicate-match read per kind across calls (one extraction run reads each kind once). */
+  async upsertNode(node: GraphScope & { conversationId: string; kind: GraphNodeKind; title: string; text?: string; key?: string; sourceMessageIds?: string[]; source?: GraphSource; evidenceAt?: string; remembered?: boolean }, candidates?: Map<GraphNodeKind, Promise<(EntityRef & { _id: string; canonicalId?: string })[]>>): Promise<string | undefined> {
     if (!this.options.enabled) return undefined;
     const { workspaceId, conversationId, kind, title, text, evidenceAt, source = { kind: 'conversation', conversationId } } = node;
     const key = normalizeKey(node.key ?? title);
     const id = idOf(workspaceId, conversationId, kind, key);
     const now = new Date().toISOString();
     // Duplicate people and topics share a canonicalId; each keeps its own row, text and source (see mergedReadableGraph).
-    const canonicalId = kind === 'person' || kind === 'topic'
-      ? canonicalIdFor({ workspaceId, kind, key, title }, await this.db.execute(() => this.db.mongoDb.collection<EntityRef & { _id: string; canonicalId?: string }>(NODES)
-        .find({ workspaceId, kind }, { projection: { kind: 1, key: 1, title: 1, canonicalId: 1 } }).sort({ updatedAt: -1 }).limit(MERGE_CANDIDATES).toArray()))
-      : undefined;
+    let canonicalId: string | undefined;
+    if (kind === 'person' || kind === 'topic') {
+      const read = candidates?.get(kind) ?? this.db.execute(() => this.db.mongoDb.collection<EntityRef & { _id: string; canonicalId?: string }>(NODES)
+        .find({ workspaceId, kind }, { projection: { kind: 1, key: 1, title: 1, canonicalId: 1 } }).sort({ updatedAt: -1 }).limit(MERGE_CANDIDATES).toArray());
+      candidates?.set(kind, read);
+      const existing = await read;
+      canonicalId = canonicalIdFor({ workspaceId, kind, key, title }, existing);
+      // Later calls sharing the cache see this node too.
+      if (candidates && !existing.some((e) => e._id === id)) existing.push({ _id: id, kind, key, title, canonicalId });
+    }
     await this.db.execute(() => this.db.mongoDb.collection<{ _id: string }>(NODES).updateOne(
       { _id: id },
       {
@@ -158,13 +165,15 @@ export class GraphStore {
     return id;
   }
 
-  /** Deletes the scope's nodes and embeddings, and every edge with either end in it. */
   /**
    * Deletes a scope's graph. `keepIncomingSupersedes` (a thread rebuild only) keeps other conversations' supersedes
    * edges into this one; call pruneDanglingEdges after the rebuild to drop those whose target didn't come back.
    * `keepRemembered` (the extractor's rebuild) keeps nodes saved with the remember tool.
+   * `keepOutsideWindow` (a thread rebuild that read only its newest replies) keeps decisions whose source ids it
+   * accepts (all older than the window and still there), with their outgoing edges and what those point to: the model
+   * never saw their evidence.
    */
-  async purgeGraphFor(scope: GraphScope, opts: { keepIncomingSupersedes?: boolean; keepRemembered?: boolean } = {}): Promise<void> {
+  async purgeGraphFor(scope: GraphScope, opts: { keepIncomingSupersedes?: boolean; keepRemembered?: boolean; keepOutsideWindow?: (sourceMessageIds: string[]) => Promise<boolean> } = {}): Promise<void> {
     if (!this.options.enabled) return;
     const { workspaceId } = scope;
     const conv = conversationFilter(scope);
@@ -173,9 +182,15 @@ export class GraphStore {
       ? { $nor: [{ kind: 'supersedes', toConversationId: scope.conversationId, fromConversationId: { $ne: scope.conversationId } }] }
       : {};
     const edges = conv === undefined ? { workspaceId } : { workspaceId, $or: [{ fromConversationId: conv }, { toConversationId: conv }], ...keep };
-    const col = (name: string) => this.db.mongoDb.collection(name);
-    const nodes = opts.keepRemembered ? { ...own, remembered: { $ne: true } } : own;
-    await this.db.execute(() => Promise.all([col(NODES).deleteMany(nodes), col(EMBEDDINGS).deleteMany(own), col(EDGES).deleteMany(edges), col(WATERMARKS).deleteMany(own)]));
+    const col = (name: string) => this.db.mongoDb.collection<{ _id: string; to: string; sourceMessageIds: string[] }>(name);
+    const keepIf = opts.keepOutsideWindow;
+    const candidates = keepIf ? await this.db.execute(() => col(NODES).find({ ...own, kind: 'decision', 'sourceMessageIds.0': { $exists: true } }, { projection: { sourceMessageIds: 1 } }).toArray()) : [];
+    const keptDecisions = (await Promise.all(candidates.map(async (n) => ((await keepIf!(n.sourceMessageIds)) ? [n._id] : [])))).flat();
+    const kept = keptDecisions.length ? [...keptDecisions, ...(await this.db.execute(() => col(EDGES).find({ workspaceId, from: { $in: keptDecisions } }, { projection: { to: 1 } }).toArray())).map((e) => e.to)] : [];
+    const nodes = { ...own, ...(opts.keepRemembered ? { remembered: { $ne: true } } : {}), ...(kept.length ? { _id: { $nin: kept } } : {}) };
+    const embeddings = kept.length ? { ...own, nodeId: { $nin: kept } } : own;
+    const edgeFilter = keptDecisions.length ? { ...edges, from: { $nin: keptDecisions } } : edges;
+    await this.db.execute(() => Promise.all([col(NODES).deleteMany(nodes), col(EMBEDDINGS).deleteMany(embeddings), col(EDGES).deleteMany(edgeFilter), col(WATERMARKS).deleteMany(own)]));
     // A thread run purges its own graph; its run counter must outlive that, so only wider purges drop counters.
     if (scope.conversationId === undefined) await this.db.execute(() => col(RUNS).deleteMany(own));
     else await this.db.execute(() => col(RUNS).updateOne({ _id: idOf(workspaceId, scope.conversationId!) as never }, { $unset: { extractedSeq: '' } }));

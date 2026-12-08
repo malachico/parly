@@ -141,6 +141,7 @@ export function graphExtractor(deps: {
     const [channel, workspace] = await Promise.all([registry.channelDoc(key.channelId), registry.workspaceDoc(workspaceId)]);
     if (!channel || channel.archived || !workspace || workspace.archived) return;
     let messages: MessageDoc[] | undefined;
+    let olderThanWindow: ((sourceMessageIds: string[]) => Promise<boolean>) | undefined;
     if (key.kind === 'channel') {
       // ponytail: a burst over the cap keeps only its newest MAX_CATCHUP_MESSAGES; page from the watermark if big bursts lose facts.
       messages = await store.since(conversationId, await graph.channelWatermark(workspaceId, conversationId), MAX_CATCHUP_MESSAGES);
@@ -160,7 +161,15 @@ export function graphExtractor(deps: {
     }
     if (key.kind === 'thread') {
       const root = await store.message(key.post);
-      messages = [...(root ? [root] : []), ...(await store.page(conversationId, MAX_CATCHUP_MESSAGES))];
+      // One more than the window, to tell a full window from a thread of exactly MAX_CATCHUP_MESSAGES replies.
+      const page = await store.page(conversationId, MAX_CATCHUP_MESSAGES + 1);
+      const window = page.slice(-MAX_CATCHUP_MESSAGES);
+      messages = [...(root ? [root] : []), ...window];
+      // Older replies went unread: a decision citing only those, all still there, is kept (a deleted source drops it).
+      if (page.length > MAX_CATCHUP_MESSAGES) {
+        const oldest = window[0]!.seq;
+        olderThanWindow = async (ids) => (await Promise.all(ids.map((id) => store.message(id)))).every((m) => m?.conversationId === conversationId && m.seq < oldest);
+      }
     }
     // Overlapping thread runs (a reopen and a re-done, or a duplicate task): the last-started one writes, older ones drop.
     const run = key.kind === 'thread' ? await graph.startGraphRun(workspaceId, conversationId) : 0;
@@ -185,13 +194,14 @@ export function graphExtractor(deps: {
       // few-ms write window can interleave with it. Serialise per thread (or write under a run tag) if that ever bites.
       if (!(await graph.isLatestGraphRun(workspaceId, conversationId, run))) return;
       // Keeps other conversations' supersedes edges into this thread; pruned below if the target didn't come back or is now newer.
-      await graph.purgeGraphFor({ workspaceId, conversationId }, { keepIncomingSupersedes: true, keepRemembered: true });
+      await graph.purgeGraphFor({ workspaceId, conversationId }, { keepIncomingSupersedes: true, keepRemembered: true, ...(olderThanWindow ? { keepOutsideWindow: olderThanWindow } : {}) });
     }
     // A person the thread knows is keyed on their agent id (titled with their thread name), so a rename or a
     // differently-cased mention is one node. ponytail: names the thread never posted as stay keyed by name.
     const authors = new Map(messages.map((m) => [m.from.toLowerCase(), { id: m.fromId, name: m.from }]));
+    const candidates = new Map(); // person and topic duplicate-match candidates, read once per run
     const node = (kind: 'decision' | 'person' | 'topic', title: string, extra: { key?: string; text?: string; sourceMessageIds?: string[]; evidenceAt?: string } = {}) =>
-      graph.upsertNode({ workspaceId, conversationId, kind, title, ...extra });
+      graph.upsertNode({ workspaceId, conversationId, kind, title, ...extra }, candidates);
     const edge = async (kind: string, from: string | undefined, to: Promise<string | undefined>) => {
       const toId = await to;
       if (from && toId) await graph.upsertEdge({ workspaceId, kind, from: { id: from, conversationId }, to: { id: toId, conversationId } });

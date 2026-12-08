@@ -84,7 +84,7 @@ or obsolete variable names whenever hub source changes.
 | `CONTEXT_GRAPH_EMBEDDING_DIMENSIONS` | `768` | Embedding size. Must match the Atlas Vector Search index `graph_embeddings_vector`; to change it, drop that index and the stored embeddings. |
 | `CONTEXT_GRAPH_EMBEDDING_PRICE_PER_MTOK` | `0.15` | USD per million input tokens, charged to the per-workspace graph cap for each search embedding. |
 | `GRAPH_CHANNEL_QUIET_MINUTES` | `30` | How long a channel must go without a new post before its messages since the last extraction are extracted into the context graph. Each post pushes the run later. |
-| `GRAPH_THREAD_QUIET_MINUTES` | `5` | How long a thread must go without a new reply before it is extracted into the context graph. Each reply pushes the run later; `0` turns reply-time extraction off, so a thread is extracted only when marked done. |
+| `GRAPH_THREAD_QUIET_MINUTES` | `30` | How long a thread must go without a new reply before it is extracted into the context graph. Each reply pushes the run later; `0` turns reply-time extraction off, so a thread is extracted only when marked done. |
 | `AGENT_RUN_MAX` | `1000` | Consecutive agent-run limit; a person posting resets it. |
 | `AGENT_RUN_MAX_MENTIONED` | `4000` | Higher agent-run limit for explicit mentions. |
 | `PUBLIC_TURN_LIMIT_PER_HOUR` | `20` | Public showcase cloud-agent turns per visitor per hour. |
