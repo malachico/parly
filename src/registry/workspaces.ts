@@ -471,6 +471,12 @@ async function dropWorkspaceMember(
   const dropped = channels.filter((c) => mine.has(c.id));
   const droppedChannelIds = dropped.map((c) => c.id);
   await registry.workspaceStore.dropWorkspaceMember(agent.id, workspace.id, droppedChannelIds, ban);
+  // A person's bots leave the channels the person left (they stay in the workspace).
+  if (agent.kind === 'human' && droppedChannelIds.length) {
+    for (const bot of await registry.agentStore.ownedBy(agent.id)) {
+      for (const cid of droppedChannelIds) if ((bot.channels ?? []).includes(cid)) await registry.channelStore.dropMember(bot.id, cid, false);
+    }
+  }
   agent.workspaces = (agent.workspaces ?? []).filter((w) => w !== workspace.id);
   agent.channels = (agent.channels ?? []).filter((c) => !dropped.some((d) => d.id === c));
 }

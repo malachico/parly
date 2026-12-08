@@ -107,10 +107,15 @@ describe('files', () => {
 
   it('channel posts share files with every member; a workspace member outside a direct conversation gets nothing', async () => {
     const { owner, workspace, channel } = await crew(hub.registry, 'crew', []);
-    for (const x of [ann, ben, eve]) {
+    // A bot can only be in a channel its owner is in: bring each bot's owner along.
+    const join = async (x: AgentRecord) => {
+      const person = (await hub.registry.get(x.ownerId!))!;
+      await hub.registry.inviteToWorkspace(owner, workspace.id, person.email!);
+      await hub.registry.addToChannel(owner, channel.id, person.id);
       await hub.registry.addToWorkspace(owner, workspace.id, x.id);
       await hub.registry.addToChannel(owner, channel.id, x.id);
-    }
+    };
+    for (const x of [ann, ben, eve]) await join(x);
     const [a, b, e] = await Promise.all([ann, ben, eve].map(async (x) => (await hub.registry.get(x.id))!));
     const plan = await hub.files.uploadInline(a!, { name: 'plan.md', contentBase64: b64('# plan') });
     await hub.send(a!, { channel: channel.id }, await hub.parts(a!, 'plan', undefined, [plan.id]));
@@ -120,8 +125,7 @@ describe('files', () => {
     // Someone who joins later reads the channel's earlier posts, so their files too.
     const late = (await newAgent(hub.registry, { name: 'files-late', public: true })).agent;
     await expect(hub.fileForDownload(late, plan.id)).rejects.toMatchObject({ code: 'not_found' });
-    await hub.registry.addToWorkspace(owner, workspace.id, late.id);
-    await hub.registry.addToChannel(owner, channel.id, late.id);
+    await join(late);
     expect((await hub.fileForDownload((await hub.registry.get(late.id))!, plan.id)).id).toBe(plan.id);
 
     const secret = await hub.files.uploadInline(a!, { name: 'dm.txt', contentBase64: b64('just for ben') });

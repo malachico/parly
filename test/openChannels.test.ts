@@ -46,7 +46,8 @@ describe('open channels', () => {
     const legacy = await hub.registry.createChannel(owner, workspace.id, 'legacy');
     for (const c of [general, legacy]) await db.collection(COLLECTIONS.channels).doc(c.id).update({ open: FieldValue.delete() });
 
-    const { agent: bot } = await newAgent(hub.registry, { name: 'open-bot', public: true });
+    // The owner's own bot: a bot only joins channels its owner is in, and the owner is in all of these.
+    const { agent: bot } = await newAgent(hub.registry, { name: 'open-bot', public: true }, undefined, owner);
     await hub.registry.addToWorkspace(owner, workspace.id, bot.id);
     const newcomer = (await hub.registry.get(bot.id))!;
     expect((await hub.registry.joinableChannels(newcomer, workspace.id)).map((c) => c.name)).toEqual(['general', channel.name].sort());

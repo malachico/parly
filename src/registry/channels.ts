@@ -30,6 +30,11 @@ export async function createChannel(registry: Registry, creator: AgentRecord, wo
   if (same.some((c) => !c.archived && loose(c.name) === loose(clean))) {
     throw new HubError('conflict', `There's already a team called "${clean}" here: pick another name`);
   }
+  // A bot's channel has its owner in it too (a bot is only where its owner is).
+  const owner = creator.ownerId ? await registry.get(creator.ownerId) : undefined;
+  if (creator.ownerId && !(owner?.workspaces ?? []).includes(workspace.id)) {
+    throw new HubError('invalid', `${owner?.name ?? 'Your owner'} must be in this workspace for you to make a channel here`);
+  }
   const channel: ChannelRecord = {
     id: randomUUID(),
     workspaceId: workspace.id,
@@ -41,6 +46,10 @@ export async function createChannel(registry: Registry, creator: AgentRecord, wo
   };
   await registry.channelStore.createWithOwner(channel, creator.id);
   creator.channels = [...new Set([...(creator.channels ?? []), channel.id])];
+  if (owner) {
+    await registry.channelStore.join(owner.id, channel.id, undefined);
+    await registry.onJoinChannel?.(owner.id, channel.id);
+  }
   return channel;
 }
 
@@ -140,6 +149,7 @@ export async function joinChannel(registry: Registry, agent: AgentRecord, channe
   if (inWorkspace && alreadyInChannel) {
     return channel;
   }
+  await requireOwnerInChannel(registry, agent, channel.id);
   if (inWorkspace) await registry.channelStore.join(agent.id, channel.id, undefined);
   else await addWithRoom(registry, [workspace], agent, undefined, (tx) => registry.channelStore.join(agent.id, channel.id, channel.workspaceId, tx));
   agent.workspaces = [...new Set([...(agent.workspaces ?? []), channel.workspaceId])];
@@ -194,6 +204,7 @@ export async function addToChannel(registry: Registry, adder: AgentRecord, chann
   if (!(agent.workspaces ?? []).includes(channel.workspaceId)) {
     throw new HubError('invalid', `${agent.name} is not in this channel's workspace yet. ${agent.kind === 'human' ? 'Invite them by email' : 'Add it to the workspace'} first.`);
   }
+  await requireOwnerInChannel(registry, agent, channel.id);
   registry.inviteLimiter?.hit(adder.id);
   const bannedInChannel = (channel.bannedAgents ?? []).includes(agent.id);
   const bannedInWorkspace = (ws?.bannedAgents ?? []).includes(agent.id);
@@ -208,6 +219,7 @@ export async function leaveChannel(registry: Registry, agent: AgentRecord, chann
   const channel = await registry.requireChannelMembership(agent, channelId);
   // ponytail: the creator can't leave, so a channel always has an owner; co-owners can. Add transfer/delete when needed
   if (channel.ownerId === agent.id) throw new HubError('conflict', 'The channel creator cannot leave the channel');
+  if (await createdByBotOf(registry, channel, agent.id)) throw new HubError('conflict', 'Your bot created this channel, so you cannot leave it');
   await dropChannelMember(registry, agent, channelId);
   agent.channels = (agent.channels ?? []).filter((c) => c !== channelId);
 }
@@ -221,6 +233,7 @@ export async function removeFromChannel(registry: Registry, owner: AgentRecord, 
   if (!target) throw new HubError('not_found', `"${member}" is not a member of this channel.${registry.idHint(member, members)}`);
   if (target.id === owner.id) throw new HubError('conflict', 'An owner cannot remove itself');
   if (target.id === channel.ownerId) throw new HubError('forbidden', 'The channel creator cannot be removed');
+  if (await createdByBotOf(registry, channel, target.id)) throw new HubError('forbidden', "The owner of the channel creator's bot cannot be removed");
   await dropChannelMember(registry, target, channel.id, isPublicWorkspace(workspace) && !canManageChannel(channel, workspace, target));
 }
 
@@ -342,6 +355,26 @@ export async function requireChannelOwner(registry: Registry, agent: AgentRecord
 }
 
 /** Removes the agent from the channel, its co-owners and its roles, so rejoining restores neither. */
-async function dropChannelMember(registry: Registry, agent: Pick<AgentRecord, 'id'>, channelId: string, ban = false): Promise<void> {
+async function dropChannelMember(registry: Registry, agent: Pick<AgentRecord, 'id' | 'kind'>, channelId: string, ban = false): Promise<void> {
   await registry.channelStore.dropMember(agent.id, channelId, ban);
+  // A person's bots leave with them.
+  if (agent.kind === 'human') {
+    for (const bot of await registry.agentStore.ownedBy(agent.id)) {
+      if ((bot.channels ?? []).includes(channelId)) await registry.channelStore.dropMember(bot.id, channelId, false);
+    }
+  }
+}
+
+/** A bot is only in a channel its owner is in, so people's bots never talk among themselves while a person is away. */
+async function requireOwnerInChannel(registry: Registry, agent: AgentRecord, channelId: string): Promise<void> {
+  if (!agent.ownerId) return; // people, and a room's agents no one owns
+  const owner = await registry.get(agent.ownerId);
+  if (!(owner?.channels ?? []).includes(channelId)) {
+    throw new HubError('invalid', `Add ${owner?.name ?? "the bot's owner"} to the channel first: a bot can only be in a channel its owner is in`);
+  }
+}
+
+/** Whether `personId`'s bot created `channel` (then the person stays, like the creator). */
+async function createdByBotOf(registry: Registry, channel: ChannelRecord, personId: string): Promise<boolean> {
+  return (await registry.get(channel.ownerId))?.ownerId === personId;
 }

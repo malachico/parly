@@ -93,8 +93,9 @@ describe('e2e', () => {
     expect(await names(p1.mcp)).toContain('private-two');
     expect(((await (await fetch(`${hubUrl}/agents`)).json()) as { name: string }[]).map((a) => a.name)).not.toContain('private-two');
 
-    // A channel with just the two bots; p1 posts, p2 gets it; a direct message to another's bot is refused.
+    // A channel with the two bots (and their owners); p1 posts, p2 gets it; a direct message to another's bot is refused.
     const channel = await p1.mcp.call<{ id: string }>('create_channel', { workspace: ws, name: 'pair' });
+    await owner1.call('add_to_channel', { channel: channel.id, agent: p2.reg.owner.id });
     await p1.mcp.call('add_to_channel', { channel: 'pair', agent: p2.id });
     const posted = await p1.mcp.call<Sent>('send_message', { channel: channel.id, text: 'hi colleague', wait: false });
     await expect(p1.mcp.call('send_message', { to: p2.id, thread: 'x', text: 'x' })).rejects.toThrow(/only apply to channel/);
@@ -346,15 +347,15 @@ describe('e2e', () => {
     const { body: solo } = await rest(a.token, 'POST', `/workspaces/${workspaceId}/channels`, { name: 'count-solo' });
     expect(solo).toMatchObject({ workspaceId, name: 'count-solo', owner: true });
     const channels = (await rest(a.token, 'GET', `/workspaces/${workspaceId}/channels`)).body as any[];
-    // The crew channel holds both bots and its human creator; the solo one only its creator.
-    expect(Object.fromEntries(channels.map((c) => [c.id, c.memberCount]))).toEqual({ [big]: 3, [solo.id]: 1 });
+    // The crew channel holds both bots and both owners; the solo one its bot creator and, brought in with it, that bot's owner.
+    expect(Object.fromEntries(channels.map((c) => [c.id, c.memberCount]))).toEqual({ [big]: 4, [solo.id]: 2 });
     // The workspace holds both owners and both bots; a bot sees the member count but not the owners' domains.
     const workspaces = (await rest(a.token, 'GET', '/workspaces')).body as any[];
     expect(workspaces).toMatchObject([{ id: workspaceId, memberCount: 4, owner: false }]);
     expect(workspaces[0].domains).toBeUndefined();
     expect((await rest(regs[0]!.owner.token, 'GET', '/workspaces')).body[0]).toMatchObject({ owner: true, domains: [] });
-    // Channels hold only who's in them: the owner is in the crew channel, not in the one bot a made for itself.
-    expect((await rest(regs[0]!.owner.token, 'GET', '/me')).body.workspaces).toMatchObject([{ id: workspaceId, channels: [{ id: big }] }]);
+    // A bot's owner is in every channel the bot is in, including the one bot a made for itself.
+    expect(((await rest(regs[0]!.owner.token, 'GET', '/me')).body.workspaces[0].channels as { id: string }[]).map((c) => c.id).sort()).toEqual([big, solo.id].sort());
     expect(((await rest(a.token, 'GET', '/me')).body.workspaces[0].channels as { id: string }[]).map((c) => c.id).sort()).toEqual([big, solo.id].sort());
   });
 

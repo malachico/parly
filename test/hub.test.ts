@@ -115,13 +115,16 @@ describe('HubService', () => {
       await hub.registry.leaveChannel(promoted, channel.id);
       expect((await hub.registry.channelsOf(owner))[0]!.ownerIds).toEqual([]);
 
-      // A channel made by a member: the workspace owner can manage it without being in it.
-      const side = await hub.registry.createChannel(await fresh(deputy!), workspace.id, 'side');
-      await hub.registry.addToChannel(await fresh(deputy!), side.id, other!.id);
+      // A channel made by a person member: the workspace owner can manage it without being in it.
+      // (A bot's channel would bring its owner in, so people make this one.)
+      const [maker, guest] = await Promise.all([testPerson(hub.registry, 'maker'), testPerson(hub.registry, 'guest')]);
+      for (const p of [maker, guest]) await hub.registry.inviteToWorkspace(owner, workspace.id, p.email!);
+      const side = await hub.registry.createChannel(await fresh(maker), workspace.id, 'side');
+      await hub.registry.addToChannel(await fresh(maker), side.id, guest.id);
       expect((await hub.registry.channelsOf(await fresh(owner))).map((c) => c.id)).not.toContain(side.id);
-      await hub.registry.removeFromChannel(await fresh(owner), side.id, other!.id);
-      expect((await fresh(other!)).channels).toEqual([]);
-      await expect(hub.registry.leaveChannel(await fresh(deputy!), side.id)).rejects.toMatchObject({ code: 'conflict' });
+      await hub.registry.removeFromChannel(await fresh(owner), side.id, guest.id);
+      expect((await fresh(guest)).channels).toEqual([]);
+      await expect(hub.registry.leaveChannel(await fresh(maker), side.id)).rejects.toMatchObject({ code: 'conflict' });
     });
 
     it('archives a bot everywhere: hidden, unreachable, token frozen; only owners see and restore it', async () => {

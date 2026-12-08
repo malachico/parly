@@ -61,7 +61,8 @@ describe('incoming webhooks', () => {
   it('makes a webhook for a channel: not an agent, it posts as its maker with 🪝, only there, until deleted', async () => {
     const call = (method: string, path: string, token: string, body?: object) =>
       fetch(`${hubUrl}${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, ...(body ? { body: JSON.stringify(body) } : {}) });
-    expect((await call('POST', `/channels/${channelId}/webhooks`, dev.owner.token, { name: 'GitHub' })).status).toBe(404); // not in the channel
+    const stranger = await newAgentOverHttp(hubUrl, { name: 'Stranger' });
+    expect((await call('POST', `/channels/${channelId}/webhooks`, stranger.owner.token, { name: 'GitHub' })).status).toBe(404); // not in the channel
     expect((await call('POST', `/channels/${channelId}/webhooks`, hook.token, { name: 'GitHub' })).status).toBe(403); // a bot can't make one that posts as its owner
     const made = await call('POST', `/channels/${channelId}/webhooks`, hook.owner.token, { name: 'GitHub' });
     expect(made.status).toBe(201);

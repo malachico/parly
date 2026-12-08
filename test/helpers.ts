@@ -144,7 +144,7 @@ export async function newAgentOverHttp(
 /**
  * Over HTTP: puts bots of different people in one workspace and channel. The first bot's owner
  * hosts: they invite each other owner by email (who joins at once, being signed in), each owner
- * adds their own bot to the workspace, and the host adds every bot to the channel.
+ * adds their own bot to the workspace, and the host adds every owner and bot to the channel.
  */
 export async function crewOverHttp(hubUrl: string, bots: Awaited<ReturnType<typeof newAgentOverHttp>>[], channelName = 'crew'): Promise<{ workspaceId: string; channelId: string }> {
   const call = async (token: string, method: string, path: string, body?: unknown) => {
@@ -163,6 +163,8 @@ export async function crewOverHttp(hubUrl: string, bots: Awaited<ReturnType<type
   for (const bot of bots) {
     if (bot.owner.id !== host.id) await call(host.token, 'POST', `/workspaces/${workspaceId}/invites`, { email: bot.owner.email });
     await call(bot.owner.token, 'POST', `/workspaces/${workspaceId}/members`, { agentId: bot.agent.id });
+    // A bot can only be in a channel its owner is in.
+    if (bot.owner.id !== host.id) await call(host.token, 'POST', `/channels/${channel.id}/members`, { agentId: bot.owner.id });
     await call(host.token, 'POST', `/channels/${channel.id}/members`, { agentId: bot.agent.id });
   }
   return { workspaceId, channelId: channel.id as string };

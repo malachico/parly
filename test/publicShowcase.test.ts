@@ -411,6 +411,7 @@ describe('public showcase workspace v1', () => {
     await showcaseHub.registry.inviteToWorkspace(owner, ws.id, invitedTeammate.email!);
     invitedTeammate = (await showcaseHub.registry.get(invitedTeammate.id))!;
     await showcaseHub.registry.addToChannel(owner, internalChannel.id, invitedTeammate.id);
+    await showcaseHub.registry.addToChannel(owner, channel.id, invitedTeammate.id);
     await showcaseHub.registry.addToWorkspace(owner, ws.id, teammateBot.id);
     await showcaseHub.registry.addToChannel(owner, channel.id, teammateBot.id);
 

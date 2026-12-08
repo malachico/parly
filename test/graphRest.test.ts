@@ -46,6 +46,9 @@ describe('graph explorer routes', () => {
     const both = await hub.registry.createBot(w.owner, { name: 'graph-ex-both', public: true });
     await hub.registry.addToWorkspace(w.owner, w.workspace.id, both.agent.id);
     await hub.registry.addToChannel(w.owner, w.channel.id, both.agent.id);
+    // The bot's owner must be in a channel before the bot can be.
+    await hub.registry.inviteToWorkspace(other.owner, other.workspace.id, w.owner.email!);
+    await hub.registry.addToChannel(other.owner, other.channel.id, w.owner.id);
     await hub.registry.addToWorkspace(other.owner, other.workspace.id, both.agent.id);
     await hub.registry.addToChannel(other.owner, other.channel.id, both.agent.id);
     tokens = { member: member.token, outsider: outsider.token, elsewhere: elsewhere.token, both: both.token };

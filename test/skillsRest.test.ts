@@ -39,10 +39,13 @@ describe('skills & processes REST API', () => {
     await hub.registry.addToChannel(owner, channel.id, ownerBot.id);
     await hub.registry.addWorkspaceOwner(owner, workspace.id, ownerBot.id);
 
-    const { agent: memberBot, token: memberToken } = await hub.registry.createBot(await testPerson(hub.registry, 'rest-skills-member'), {
+    const member = await testPerson(hub.registry, 'rest-skills-member');
+    const { agent: memberBot, token: memberToken } = await hub.registry.createBot(member, {
       name: 'rest-skills-member-bot',
       public: true,
     });
+    await hub.registry.inviteToWorkspace(owner, workspace.id, member.email!);
+    await hub.registry.addToChannel(owner, channel.id, member.id);
     await hub.registry.addToWorkspace(owner, workspace.id, memberBot.id);
     await hub.registry.addToChannel(owner, channel.id, memberBot.id);
 
