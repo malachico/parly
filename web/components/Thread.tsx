@@ -482,7 +482,8 @@ function MessageRow({
         {children}
         {m.replyTo && action && <div className="mt-1 flex justify-end text-xs">{action}</div>}
       </div>
-      <div className="absolute top-1 right-2 hidden items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-sm group-focus-within:flex group-hover:flex has-[[open]]:flex">
+      {/* Touch has no hover: keep ⋯ visible there (same pattern as the message time). */}
+      <div className="absolute top-1 right-2 hidden items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-sm group-focus-within:flex group-hover:flex has-[[open]]:flex [@media(hover:none)]:flex">
         {!m.replyTo && action}
         <MessageMenu
           id={m.id}

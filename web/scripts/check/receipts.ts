@@ -216,6 +216,8 @@ assert.deepEqual(readBy(message(2, 'other'), { bot: 2, other: 1, me: 3 }), ['bot
 assert.deepEqual(readBy(message(2, 'bot'), { bot: 5 }), []);
 const menuHtml = renderToStaticMarkup(createElement(Timeline, { messages: three, meId: 'me', hrefBase: '/c', people, seen: { bot: 3 } }));
 assert.equal(menuHtml.match(/aria-label="More actions"/g)?.length, 3);
+// Phones have no hover: the ⋯ toolbar must stay visible without hover/focus.
+assert.ok(menuHtml.includes('[@media(hover:none)]:flex'));
 assert.ok(menuHtml.includes('Read by'));
 assert.ok(menuHtml.includes('Everyone in this conversation'));
 // The post in a thread has no Read by (its seq is the channel's, the thread's read marks don't cover it).
