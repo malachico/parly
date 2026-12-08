@@ -3,6 +3,7 @@
  * Rendered at /blog and /blog/<slug>; indexed in sitemap.ts, llms.txt and /blog/rss.xml.
  */
 
+import agentsMdVsClaudeMd from './blog/posts/agents-md-vs-claude-md';
 import aiCodeReviewSecondAgent from './blog/posts/ai-code-review-second-agent';
 import controlClaudeCodeFromYourPhone from './blog/posts/control-claude-code-from-your-phone';
 import introducingTheParlyBlog from './blog/posts/introducing-the-parly-blog';
@@ -23,6 +24,7 @@ export type Post = {
 
 /** All posts, newest first. Keep this list sorted by date when adding a post. */
 export const POSTS: Post[] = [
+  agentsMdVsClaudeMd,
   manageMultipleAiCodingAgents,
   controlClaudeCodeFromYourPhone,
   aiCodeReviewSecondAgent,
