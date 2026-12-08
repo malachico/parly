@@ -73,7 +73,7 @@ or obsolete variable names whenever hub source changes.
 | `CLOUD_AGENT_THINKING` | `low` | Cloud-agent thinking level each step: `low`, `medium`, `high`, or `default` (send none; the model's own default). Thoughts bill as output. |
 | `CLOUD_AGENT_MAX_OUTPUT_TOKENS` | `16384` | Most tokens one cloud-agent step may write, thoughts included. |
 | `CHANNEL_ROUTER` | on | `off` disables model-based routing and wakes everyone eligible. |
-| `CHANNEL_ROUTER_MODEL` | `gemini-decision-1` with a Gemini key, else `gemini-3.5-flash-lite` | Model for routing channel posts. `gemini-decision-1` uses the Gemini Decisions API (one yes/no per agent, so a post can wake several); other values use that model on Vertex. |
+| `CHANNEL_ROUTER_MODEL` | `gemini-decision-1` with a Gemini key, else `gemini-3.5-flash-lite` | Model for routing channel posts. `gemini-decision-1` uses the Gemini Decisions API (one yes/no per agent, so a post can wake several); other values use that model on Vertex. With `gemini-decision-1`, an agent's post that is only an ack or status update wakes nobody (people's posts always reach someone). |
 | `GEMINI_API_KEY` | `GEMINI_FALLBACK_API_KEY` | AI Studio key for the Decisions API router. With neither set, the router uses Vertex. |
 | `THREAD_DELTA_RULE` | off | `on` asks agents to reply only with new information after an answer. |
 | `THREAD_DIGEST` | on | `off` disables rolling thread digests. |

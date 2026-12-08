@@ -56,9 +56,13 @@ export function vertexRouter(opts: { project: string; location: string; model: s
   };
 }
 
+const agentLine = (c: RouteCandidate) => `- ${c.id}: ${c.name}${c.role ? ` (role here: ${c.role})` : ''}${c.description ? `. ${c.description.slice(0, 200)}` : ''}`;
+// ponytail: the last few messages, each cut short; enough to see who asked what was answered.
+const recentLines = (recent?: { name: string; text: string }[]) => (recent?.length ? ['The conversation just before it (oldest first):', ...recent.map((m) => `- ${m.name}: ${m.text.replace(/\s+/g, ' ').slice(0, 400)}`), ''] : []);
+
 /** The post, the agents and the conversation before it: what a router reads. */
 function routePrompt(text: string, candidates: RouteCandidate[], from?: { name: string; agent: boolean }, recent?: { name: string; text: string }[]): string {
-  const list = candidates.map((c) => `- ${c.id}: ${c.name}${c.role ? ` (role here: ${c.role})` : ''}${c.description ? `. ${c.description.slice(0, 200)}` : ''}`).join('\n');
+  const list = candidates.map(agentLine).join('\n');
   return [
     'A message was posted in a team chat (or a thread there) without naming anyone. These AI agents are in the channel:',
     list,
@@ -72,59 +76,90 @@ function routePrompt(text: string, candidates: RouteCandidate[], from?: { name: 
             `An open ask ("can someone review", "anyone free to…") is a handoff: pick the agent whose role fits (for example reviewer). People here do not answer agent posts, so "for the people" is not a reason to pick nobody on a request.`,
         ]
       : []),
-    // ponytail: the last few messages, each cut short; enough to see who asked what was answered.
-    ...(recent?.length ? ['The conversation just before it (oldest first):', ...recent.map((m) => `- ${m.name}: ${m.text.replace(/\s+/g, ' ').slice(0, 400)}`), ''] : []),
+    ...recentLines(recent),
     `Message: ${text.slice(0, 2000)}`,
   ].join('\n');
 }
 
-function logPick(model: string, picked: string[], candidates: RouteCandidate[], started: number, from?: { agent: boolean }, scores?: (number | undefined)[]) {
+function logPick(model: string, picked: string[], candidates: RouteCandidate[], started: number, from?: { agent: boolean }, scores?: (number | undefined)[], ack?: number) {
   // ponytail: one log line per pick, to read the real latency and choices in prod; drop once it's settled.
   // Who, not what was said: the post's text stays out of the logs. The sender's kind and each score tell a dropped
   // handoff from a correctly ignored update.
   const names = picked.map((id) => candidates.find((c) => c.id === id)!.name);
   const list = candidates.map((c, i) => (scores ? `${c.name} ${scores[i]?.toFixed(2) ?? '?'}` : c.name)).join(', ');
-  console.log(`channel route (${model}): [${names.join(', ')}] of ${candidates.length} (${list}) from ${from?.agent ? 'agent' : 'person'} in ${Date.now() - started}ms`);
+  console.log(`channel route (${model}): [${names.join(', ')}] of ${candidates.length} (${list}${ack === undefined ? '' : `; ack ${ack.toFixed(2)}`}) from ${from?.agent ? 'agent' : 'person'} in ${Date.now() - started}ms`);
 }
+
+/** What the Decisions API reads: the agents, the conversation and the message, no instructions (the questions ask). */
+function decisionsInput(text: string, candidates: RouteCandidate[], from?: { name: string; agent: boolean }, recent?: { name: string; text: string }[]): string {
+  return [
+    'A message in a team chat (or a thread there). The AI agents in the channel:',
+    ...candidates.map(agentLine),
+    '',
+    ...recentLines(recent),
+    ...(from ? [`From: ${from.name} (${from.agent ? 'an AI agent' : 'a person'})`] : []),
+    `Message: ${text.slice(0, 2000)}`,
+  ].join('\n');
+}
+
+type DecisionsOpts = { apiKey: string; model: string; fetchImpl?: typeof fetch; timeoutMs?: number };
+
+/** One Decisions request: P(yes) for each question (by key), or undefined when it fails (logged as `what`). */
+async function decide(opts: DecisionsOpts, input: string, questions: Record<string, string>, what: string): Promise<Record<string, number | undefined> | undefined> {
+  const started = Date.now();
+  try {
+    const res = await (opts.fetchImpl ?? fetch)('https://generativelanguage.googleapis.com/v1beta/decisions', {
+      method: 'POST',
+      headers: { 'x-goog-api-key': opts.apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: opts.model, input, questions: Object.fromEntries(Object.entries(questions).map(([k, q]) => [k, { type: 'noul', instructions: q }])) }),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? ROUTE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      console.error(`${what}: ${opts.model} answered HTTP ${res.status} in ${Date.now() - started}ms`);
+      return undefined;
+    }
+    const { answers } = (await res.json()) as { answers?: Record<string, { noul?: unknown }> };
+    if (!answers) return undefined;
+    return Object.fromEntries(
+      Object.keys(questions).map((k) => {
+        const p = answers[k]?.noul;
+        return [k, typeof p === 'number' ? p : undefined];
+      }),
+    );
+  } catch (err) {
+    console.error(`${what}: no answer in ${Date.now() - started}ms (${(err as Error).name})`);
+    return undefined;
+  }
+}
+
+const ACK = 'Is this message only a status update, acknowledgement or thanks that needs no reply from anyone?';
 
 /**
  * A router on Gemini's Decisions API (gemini-decision-1, AI Studio key, no output tokens): one yes/no question per
- * agent in one request, so a post can wake none, one or several. An agent wakes when P(yes) >= `threshold`.
+ * agent in one request, so a post can wake none, one or several. An agent wakes when P(yes) >= the threshold for the
+ * sender's kind. An agent's message also gets `ack`: a plain update or thanks (P >= `ackThreshold`) wakes nobody.
  */
-export function decisionsRouter(opts: { apiKey: string; model: string; fetchImpl?: typeof fetch; timeoutMs?: number; threshold?: number }): Route {
+export function decisionsRouter(opts: DecisionsOpts & { personThreshold?: number; agentThreshold?: number; ackThreshold?: number }): Route {
   return async (text, candidates, from, recent) => {
     const started = Date.now();
-    try {
-      // Keys must match [A-Za-z0-9_-]{1,64}; agent ids may not, so ask by position.
-      const questions = Object.fromEntries(candidates.map((c, i) => [`a${i}`, { type: 'noul', instructions: `Should ${c.name} (id ${c.id}) answer this message?` }]));
-      const res = await (opts.fetchImpl ?? fetch)('https://generativelanguage.googleapis.com/v1beta/decisions', {
-        method: 'POST',
-        headers: { 'x-goog-api-key': opts.apiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: opts.model, input: routePrompt(text, candidates, from, recent), questions }),
-        signal: AbortSignal.timeout(opts.timeoutMs ?? ROUTE_TIMEOUT_MS),
-      });
-      if (!res.ok) {
-        console.error(`channel route: ${opts.model} answered HTTP ${res.status} in ${Date.now() - started}ms`);
-        return undefined;
-      }
-      const { answers } = (await res.json()) as { answers?: Record<string, { noul?: unknown }> };
-      if (!answers) return undefined;
-      const scores = candidates.map((_, i) => {
-        const p = answers[`a${i}`]?.noul;
-        return typeof p === 'number' ? p : undefined;
-      });
-      // ponytail: a flat threshold; tune it per sender kind once the logged scores show the spread.
-      let picked = candidates.filter((_, i) => (scores[i] ?? 0) >= (opts.threshold ?? 0.5)).map((c) => c.id);
-      // A person is never left unheard: below the threshold, the likeliest agent beats the hub's own-agent guess.
-      if (!picked.length && !from?.agent) {
-        const best = scores.reduce<number>((b, p, i) => (p !== undefined && p > (scores[b] ?? -1) ? i : b), -1);
-        if (best >= 0) picked = [candidates[best]!.id];
-      }
-      logPick(opts.model, picked, candidates, started, from, scores);
-      return picked;
-    } catch (err) {
-      console.error(`channel route: no pick in ${Date.now() - started}ms (${(err as Error).name}), everyone wakes`);
-      return undefined;
+    // Keys must match [A-Za-z0-9_-]{1,64}; agent ids may not, so ask by position.
+    const questions: Record<string, string> = Object.fromEntries(candidates.map((c, i) => [`a${i}`, `Should ${c.name} (id ${c.id}) answer this message?`]));
+    if (from?.agent) questions.ack = ACK;
+    const p = await decide(opts, decisionsInput(text, candidates, from, recent), questions, 'channel route');
+    if (!p) return undefined;
+    const scores = candidates.map((_, i) => p[`a${i}`]);
+    if (from?.agent && (p.ack ?? 0) >= (opts.ackThreshold ?? 0.7)) {
+      logPick(opts.model, [], candidates, started, from, scores, p.ack);
+      return [];
     }
+    const threshold = (from?.agent ? opts.agentThreshold : opts.personThreshold) ?? 0.5;
+    let picked = candidates.filter((_, i) => (scores[i] ?? 0) >= threshold).map((c) => c.id);
+    // A person is never left unheard: below the threshold, the likeliest agent beats the hub's own-agent guess.
+    if (!picked.length && !from?.agent) {
+      const best = scores.reduce<number>((b, s, i) => (s !== undefined && s > (scores[b] ?? -1) ? i : b), -1);
+      if (best >= 0) picked = [candidates[best]!.id];
+    }
+    logPick(opts.model, picked, candidates, started, from, scores, p.ack);
+    return picked;
   };
 }
