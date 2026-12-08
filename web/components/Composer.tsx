@@ -345,16 +345,21 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
     if (quoteRef.current?.id === sentQuote?.id) setQuote(undefined);
     box.current?.focus();
 
+    // The send failed: drop the sending bubble and put the text, quote and attachments back for a retry.
+    const failed = (message: string) => {
+      setOptimistic((cur) => cur.filter((o) => o.clientId !== clientId));
+      setError(message);
+      setFailedPayload({ body, attachments: sentAttachments, quote: sentQuote });
+      setText((cur) => (cur ? cur : body));
+      setQuote((cur) => cur ?? sentQuote);
+      setAttachments((cur) => [...sentAttachments.filter((sa) => !cur.some((x) => x.key === sa.key)), ...cur]);
+    };
+
     void (async () => {
       try {
         const res = await sendInConversation({ workspaceId, to, channelId, text: body, thread, files, replyTo: sentQuote?.id });
         if (!res.ok) {
-          setOptimistic((cur) => cur.filter((o) => o.clientId !== clientId));
-          setError(res.error);
-          setFailedPayload({ body, attachments: sentAttachments, quote: sentQuote });
-          setText((cur) => (cur ? cur : body));
-          setQuote((cur) => cur ?? sentQuote);
-          setAttachments((cur) => [...sentAttachments.filter((sa) => !cur.some((x) => x.key === sa.key)), ...cur]);
+          failed(res.error);
           return;
         }
         sentAttachments.forEach(forget);
@@ -367,12 +372,7 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
           ),
         );
       } catch (err) {
-        setOptimistic((cur) => cur.filter((o) => o.clientId !== clientId));
-        setError(err instanceof Error ? err.message : 'Failed to send message');
-        setFailedPayload({ body, attachments: sentAttachments, quote: sentQuote });
-        setText((cur) => (cur ? cur : body));
-        setQuote((cur) => cur ?? sentQuote);
-        setAttachments((cur) => [...sentAttachments.filter((sa) => !cur.some((x) => x.key === sa.key)), ...cur]);
+        failed(err instanceof Error ? err.message : 'Failed to send message');
       }
     })();
   }
