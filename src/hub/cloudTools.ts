@@ -93,7 +93,7 @@ export function hasGitHubToolkit(agent: Pick<AgentRecord, 'tools'>): boolean {
 /** The apps an agent may write in (Write: send, create, change, delete); the rest it only reads. Before access was per app, `act` meant all of them. */
 export function writeApps(agent: Pick<AgentRecord, 'tools'>): string[] {
   const t = agent.tools;
-  return t ? (t.write ?? (t.act ? t.toolkits : [])).map((x) => x.toLowerCase()) : [];
+  return t ? (t.write ?? (t.act ? t.toolkits : [])).filter((x) => typeof x === 'string').map((x) => x.toLowerCase()) : [];
 }
 
 /** The apps an agent may use: turned on for it by its owner, with a working account of theirs (Composio's github is excluded; GitHub uses Parly's native App). */

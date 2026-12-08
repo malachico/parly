@@ -59,14 +59,14 @@ export function ToolsSection({ ws, agent, tools, query, hired, error, only }: { 
                 <li key={t.slug} className="space-y-1.5 px-3 py-2">
                   <div className="flex min-h-10 items-center gap-3">
                     <label className="flex min-w-0 flex-1 items-center gap-2.5">
-                      <input type="checkbox" name="toolkit" value={t.slug} defaultChecked={agent.tools?.toolkits.includes(t.slug)} disabled={!live && !isNative} className="size-4" />
+                      <input type="checkbox" name="toolkit" value={t.slug} defaultChecked={agent.tools?.toolkits?.includes(t.slug)} disabled={!live && !isNative} className="size-4" />
                       <AppLogo app={t} />
                       <span className="truncate font-medium">{t.name}</span>
-                      {!live && !isNative && accounts[0] && <span className="text-xs text-[var(--muted)]">{accounts[0].status.toLowerCase()}</span>}
+                      {!live && !isNative && accounts[0] && <span className="text-xs text-[var(--muted)]">{accounts[0].status?.toLowerCase()}</span>}
                     </label>
                     <select
                       name="write"
-                      defaultValue={write.includes(t.slug.toLowerCase()) ? t.slug : ''}
+                      defaultValue={write.includes((t.slug ?? '').toLowerCase()) ? t.slug : ''}
                       aria-label={`${agent.name}'s access to ${t.name}`}
                       title="Read: search and look things up. Write: also send, create, change and delete."
                       className="input min-h-8 w-auto shrink-0 py-0 text-xs"
@@ -97,7 +97,7 @@ export function ToolsSection({ ws, agent, tools, query, hired, error, only }: { 
                         <li key={a.id} className="flex items-center gap-2 text-xs">
                           <span className="min-w-0 flex-1 truncate text-[var(--muted)]">
                             {accountLabel(a, `${t.name} ${i + 1}`)}
-                            {a.status !== 'ACTIVE' ? ` · ${a.status.toLowerCase()}` : ''}
+                            {a.status !== 'ACTIVE' ? ` · ${a.status?.toLowerCase() ?? 'disconnected'}` : ''}
                           </span>
                           <PendingButton formAction={disconnectTool.bind(null, ws, agent.id, a.id)} className="btn-ghost min-h-7 px-2 text-xs text-[var(--bad-fg)]" title={`Disconnect this ${t.name} account from all your agents`}>
                             Disconnect
@@ -245,7 +245,7 @@ export function TriggersSection({
   const topTypes = sortedGroupTypes.slice(0, topCount);
   const restTypes = sortedGroupTypes.slice(topCount);
   const isGmail = type?.slug === 'GMAIL_NEW_GMAIL_MESSAGE';
-  const hasTool = typeGroup ? Boolean(agent.tools?.toolkits.includes(typeGroup.toolkit)) : true;
+  const hasTool = typeGroup ? Boolean(agent.tools?.toolkits?.includes(typeGroup.toolkit)) : true;
   const triggerAccounts = typeGroup
     ? accountsOf({
         accounts: typeGroup.accounts,

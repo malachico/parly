@@ -786,6 +786,7 @@ describe('cloud agents', () => {
     expect(writeApps({ tools: { toolkits: ['Linear', 'gmail'], act: true } })).toEqual(['linear', 'gmail']);
     expect(writeApps({ tools: { toolkits: ['linear'], act: false } })).toEqual([]);
     expect(writeApps({ tools: { toolkits: ['linear', 'gmail'], write: ['gmail'], act: true } })).toEqual(['gmail']);
+    expect(writeApps({ tools: { toolkits: ['linear'], write: ['gmail', undefined as unknown as string] } })).toEqual(['gmail']);
   });
   it('find_tools looks for several things at once, each tool once', async () => {
     const asked: string[] = [];
