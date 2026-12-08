@@ -341,6 +341,8 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
     }
     const sentKeys = new Set(sentAttachments.map((a) => a.key));
     setAttachments((cur) => cur.filter((a) => !sentKeys.has(a.key)));
+    // The sending bubble already shows the quote; don't leave it above the input too.
+    if (quoteRef.current?.id === sentQuote?.id) setQuote(undefined);
     box.current?.focus();
 
     void (async () => {
@@ -351,10 +353,10 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
           setError(res.error);
           setFailedPayload({ body, attachments: sentAttachments, quote: sentQuote });
           setText((cur) => (cur ? cur : body));
+          setQuote((cur) => cur ?? sentQuote);
           setAttachments((cur) => [...sentAttachments.filter((sa) => !cur.some((x) => x.key === sa.key)), ...cur]);
           return;
         }
-        if (quoteRef.current?.id === sentQuote?.id) setQuote(undefined);
         sentAttachments.forEach(forget);
         if (res.message) onSentRef.current?.(res.message);
         setOptimistic((cur) =>
@@ -369,6 +371,7 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
         setError(err instanceof Error ? err.message : 'Failed to send message');
         setFailedPayload({ body, attachments: sentAttachments, quote: sentQuote });
         setText((cur) => (cur ? cur : body));
+        setQuote((cur) => cur ?? sentQuote);
         setAttachments((cur) => [...sentAttachments.filter((sa) => !cur.some((x) => x.key === sa.key)), ...cur]);
       }
     })();
