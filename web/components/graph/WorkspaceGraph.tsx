@@ -7,7 +7,8 @@ import type { GraphEdge, GraphEntry } from '@/lib/actions/graph';
 import { degrees, ensureVisible, labelled, nearestInDirection, reconcileActive, truncate, workspaceLayout } from '@/lib/graphLayout';
 import { plural } from '@/lib/plural';
 
-const radius = (deg: number) => Math.min(16, 6 + 2 * Math.sqrt(deg));
+// Screen px at the fitted view: big enough to see and tap on a phone.
+const radius = (deg: number) => Math.min(26, 12 + 3 * Math.sqrt(deg));
 const clampK = (k: number) => Math.min(6, Math.max(0.4, k));
 
 type View = { k: number; x: number; y: number; smooth: boolean };
@@ -15,7 +16,7 @@ const FIT: View = { k: 1, x: 0, y: 0, smooth: true };
 
 /**
  * The Knowledge page's graph: every entry a dot coloured by kind and sized by its connections, lines for how they connect. Plain SVG.
- * One tab stop: arrow keys move an active node, Enter opens it. Ctrl/⌘+wheel or a pinch zooms, a mouse drag or two fingers pan.
+ * One tab stop: arrow keys move an active node, Enter opens it. Ctrl/⌘+wheel or a pinch zooms, a drag (mouse or one finger) or two fingers pan.
  */
 export function WorkspaceGraph({ entries, edges, selected, onOpen }: { entries: GraphEntry[]; edges: GraphEdge[]; selected: string | null; onOpen: (e: GraphEntry) => void }) {
   const { nodes } = useMemo(() => workspaceLayout(entries, edges), [entries, edges]);
@@ -52,6 +53,11 @@ export function WorkspaceGraph({ entries, edges, selected, onOpen }: { entries: 
   const lastActive = useRef<{ id: string; x: number; y: number } | null>(null);
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
   const dragged = useRef(false);
+  // Fingers down, so the one left after a pinch can take over the pan.
+  const fingers = useRef(new Set<number>());
+  // Full screen: the default on phones, a toggle elsewhere.
+  const [full, setFull] = useState(false);
+  useEffect(() => setFull(window.matchMedia('(max-width: 767px)').matches), []);
 
   // A filter that drops the active node moves it to the nearest one left (or none).
   useEffect(() => setActive(reconcileActive(lastActive.current, nodes)), [nodes]);
@@ -153,14 +159,15 @@ export function WorkspaceGraph({ entries, edges, selected, onOpen }: { entries: 
 
   const focusId = hover ?? (keyboard ? active : null) ?? selected;
   const lit = focusId ? new Set([focusId, ...(nbrs.get(focusId) ?? [])]) : null;
-  // Labels keep a constant on-screen size, so zooming in makes room for more; hovered, active and their neighbours always show.
+  // Labels keep a constant on-screen size, so zooming in makes room for more.
   // A label near the edge slides inward so it isn't clipped at the fitted view.
   const labelX = (n: { x: number; title: string }) => {
     const half = truncate(n.title, 22).length * 3.1 * grow;
     return Math.min(Math.max(n.x, bounds.x + half), bounds.x + bounds.w - half);
   };
   const boxes = nodes.map((n) => ({ id: n.id, x: labelX(n), y: n.y + (radius(deg.get(n.id) ?? 0) + 2) * grow, w: truncate(n.title, 22).length * 6.2 * grow, h: 14 * grow }));
-  const shown = labelled(boxes, deg, [...(lit ?? []), ...(selected ? [selected] : []), ...(active ? [active] : [])]);
+  // The focused, selected and active titles always draw; neighbours draw only where they don't pile onto another title.
+  const shown = labelled(boxes, deg, [focusId, selected, active].filter((id): id is string => !!id), lit ?? []);
   const activeIndex = nodes.findIndex((n) => n.id === active);
   const open = (id: string) => {
     const e = entryById.get(id);
@@ -202,7 +209,7 @@ export function WorkspaceGraph({ entries, edges, selected, onOpen }: { entries: 
   const ctrl = 'inline-flex size-10 items-center justify-center rounded-[10px] text-[var(--muted)] hover:bg-[var(--subtle)] hover:text-[var(--fg)]';
 
   return (
-    <div className="card relative overflow-hidden !p-0">
+    <div className={full ? 'fixed inset-0 z-[60] flex flex-col overflow-hidden bg-[var(--surface)]' : 'card relative overflow-hidden !p-0'} onKeyDown={(e) => e.key === 'Escape' && full && setFull(false)}>
       <div
         ref={box}
         role="listbox"
@@ -213,11 +220,23 @@ export function WorkspaceGraph({ entries, edges, selected, onOpen }: { entries: 
         onFocus={(e) => setKeyboard(e.currentTarget.matches(':focus-visible'))}
         onBlur={() => setKeyboard(false)}
         onPointerDown={(e) => {
-          if (e.pointerType !== 'mouse' || e.button !== 0) return;
+          if (e.pointerType === 'touch') fingers.current.add(e.pointerId);
+          // A second finger hands over to the pinch handler.
+          if (fingers.current.size > 1) {
+            drag.current = null;
+            return;
+          }
+          if (e.button !== 0) return;
           dragged.current = false;
           drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
         }}
         onPointerMove={(e) => {
+          // The finger left after a pinch picks the pan up from where it is now.
+          if (!drag.current && fingers.current.size === 1 && fingers.current.has(e.pointerId)) {
+            drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: true };
+            dragged.current = true;
+            return;
+          }
           const d = drag.current;
           if (!d) return;
           const dx = e.clientX - d.x;
@@ -228,11 +247,16 @@ export function WorkspaceGraph({ entries, edges, selected, onOpen }: { entries: 
           dragged.current = true;
           setView((v) => ({ ...v, x: d.vx + dx * unit(), y: d.vy + dy * unit(), smooth: false }));
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
+          fingers.current.delete(e.pointerId);
           drag.current = null;
         }}
-        className="peer relative cursor-grab outline-none [touch-action:pan-y] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
-        style={{ height: 'min(70vh, max(320px, calc(100dvh - 15rem)))' }}
+        onPointerCancel={(e) => {
+          fingers.current.delete(e.pointerId);
+          drag.current = null;
+        }}
+        className="peer relative cursor-grab outline-none [touch-action:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+        style={full ? { flex: 1, minHeight: 0 } : { height: 'min(70vh, max(320px, calc(100dvh - 15rem)))' }}
       >
         <svg ref={svg} viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`} className="block size-full select-none" aria-hidden="false">
           <g
@@ -309,7 +333,7 @@ export function WorkspaceGraph({ entries, edges, selected, onOpen }: { entries: 
         </svg>
       </div>
       <p className="pointer-events-none absolute top-2 left-2 hidden rounded-md bg-[var(--surface)] px-2 py-1 text-xs text-[var(--muted)] shadow-sm peer-focus-visible:block">Arrow keys to move, Enter to open</p>
-      <div className="absolute right-2 bottom-2 flex flex-col rounded-[12px] border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+      <div className="absolute right-2 bottom-[max(0.5rem,env(safe-area-inset-bottom))] flex flex-col rounded-[12px] border border-[var(--border)] bg-[var(--surface)] shadow-sm">
         <button type="button" aria-label="Zoom in" className={ctrl} onClick={() => zoom(1.25)}>
           <Icon name="plus" size={18} />
         </button>
@@ -317,6 +341,15 @@ export function WorkspaceGraph({ entries, edges, selected, onOpen }: { entries: 
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
             <path d="M5 12h14" />
           </svg>
+        </button>
+        <button type="button" aria-label={full ? 'Exit full screen' : 'Full screen'} aria-pressed={full} className={ctrl} onClick={() => setFull((f) => !f)}>
+          {full ? (
+            <Icon name="close" size={18} />
+          ) : (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+            </svg>
+          )}
         </button>
         <button type="button" aria-label="Fit to screen" className={ctrl} onClick={() => setView(FIT)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

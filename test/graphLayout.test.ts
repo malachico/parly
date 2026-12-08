@@ -118,6 +118,9 @@ describe('degrees, labelled, nearestInDirection', () => {
     expect([...labelled([box('a', 0), box('b', 100), box('c', 10)], deg)].sort()).toEqual(['a', 'b']);
     expect([...labelled([box('a', 0), box('c', 10), box('d', 10)], deg, ['c', 'd'])].sort()).toEqual(['c', 'd']);
     expect([...labelled([box('c', 0), box('d', 10)], deg)]).toEqual(['c']);
+    // Preferred (a focus's neighbours) go before better-connected titles, but never pile onto one already drawn.
+    expect([...labelled([box('a', 0), box('c', 10), box('d', 100)], deg, ['a'], ['c', 'd'])].sort()).toEqual(['a', 'd']);
+    expect([...labelled([box('a', 0), box('d', 10)], deg, [], ['d'])]).toEqual(['d']);
   });
 
   it('moves to the nearest node in the arrow direction, or stays', () => {

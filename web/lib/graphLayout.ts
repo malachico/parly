@@ -255,12 +255,14 @@ export function degrees(nodes: { id: string }[], edges: { from: string; to: stri
 }
 
 /**
- * Which titles to draw: `keep` first, then best connected (ties by id, so stable), skipping any whose
- * box (`x` centred, `y` top) overlaps one already drawn. Kept titles always draw.
+ * Which titles to draw: `keep` first, then `prefer`, then best connected (ties by id, so stable), skipping any
+ * whose box (`x` centred, `y` top) overlaps one already drawn. Kept titles always draw; preferred ones only if they fit.
  */
-export function labelled<T extends { id: string; x: number; y: number; w: number; h: number }>(boxes: T[], deg: Map<string, number>, keep: Iterable<string> = []): Set<string> {
+export function labelled<T extends { id: string; x: number; y: number; w: number; h: number }>(boxes: T[], deg: Map<string, number>, keep: Iterable<string> = [], prefer: Iterable<string> = []): Set<string> {
   const must = new Set(keep);
-  const order = [...boxes].sort((a, b) => Number(must.has(b.id)) - Number(must.has(a.id)) || (deg.get(b.id) ?? 0) - (deg.get(a.id) ?? 0) || (a.id < b.id ? -1 : 1));
+  const first = new Set(prefer);
+  const rank = (id: string) => (must.has(id) ? 2 : first.has(id) ? 1 : 0);
+  const order = [...boxes].sort((a, b) => rank(b.id) - rank(a.id) || (deg.get(b.id) ?? 0) - (deg.get(a.id) ?? 0) || (a.id < b.id ? -1 : 1));
   const placed: T[] = [];
   for (const b of order) {
     // ponytail: O(n²) overlap scan, fine for a page of entries; a grid index if pages grow to thousands.

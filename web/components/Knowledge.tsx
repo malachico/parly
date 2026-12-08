@@ -15,7 +15,7 @@ import { knowledgeHref } from '@/lib/routes';
 const KnowledgeDrawer = dynamic(() => import('@/components/KnowledgeDrawer').then((m) => m.KnowledgeDrawer), { ssr: false });
 
 const pill = (active: boolean) =>
-  `inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--subtle)] hover:text-[var(--fg)]'}`;
+  `inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--subtle)] hover:text-[var(--fg)]'}`;
 
 const seg = (active: boolean) =>
   `inline-flex min-h-10 items-center gap-1.5 rounded-[9px] px-3 text-xs font-medium transition-colors ${active ? 'bg-[var(--surface)] text-[var(--fg)] shadow-sm' : 'text-[var(--muted)] hover:text-[var(--fg)]'}`;
@@ -98,7 +98,7 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
     <div className="space-y-4">
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-0 flex-1 basis-60">
+          <label className="relative min-w-0 flex-1 basis-48">
             <span className="sr-only">Search knowledge</span>
             <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--muted)]" />
             <input
@@ -120,12 +120,12 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
             {(['graph', 'list'] as const).map((v) => (
               <button key={v} type="button" aria-pressed={view === v} className={seg(view === v)} onClick={() => setView(v)}>
                 <Icon name={v === 'graph' ? 'graph' : 'menu'} size={14} />
-                {v === 'graph' ? 'Graph' : 'List'}
+                <span className="max-sm:sr-only">{v === 'graph' ? 'Graph' : 'List'}</span>
               </button>
             ))}
           </div>
         </div>
-        <nav aria-label="Filter by kind" className="flex flex-wrap gap-2">
+        <nav aria-label="Filter by kind" className="flex gap-2 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1 sm:flex-wrap">
           <button type="button" aria-pressed={!kind} className={pill(!kind)} onClick={() => setKind(undefined)}>
             All <span className="tabular-nums opacity-70">{total}</span>
           </button>
