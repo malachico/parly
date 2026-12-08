@@ -25,6 +25,11 @@ interface CanvasView {
   waiting: Awaited<ReturnType<HubService['chat']['waitingFor']>>;
   /** The viewer's own agents that aren't in this workspace: the bench offers to add them. */
   elsewhere?: { id: string; name: string; kind: string; avatar: string; cloud?: boolean; hosted?: boolean }[];
+  /**
+   * Workspace members (as the viewer may see them) who are in a team the viewer isn't in: the web
+   * leaves them out of "Not in a team". Only ids, never which team: a private channel stays private.
+   */
+  inOtherTeams: string[];
 }
 
 /** A channel that was never placed: a 4-wide grid, in creation order. */
@@ -58,10 +63,13 @@ export class CanvasService {
     // A showcase guest joined the public tables that existed then: tables opened since are joined on their next visit.
     if (isShowcaseGuest(workspace, viewer) && viewer.kind === 'human') await this.registry.joinPublicWorkspace(viewer, workspace.id).catch(() => undefined);
     const channels = (await this.registry.channelsOf(viewer, workspace.id)).filter((c) => !c.archived).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    const [members, waiting, mine] = await Promise.all([
+    const [members, waiting, mine, workspaceChannels, workspaceMembers] = await Promise.all([
       this.registry.channelMembers(viewer, channels),
       this.chat.waitingFor(viewer),
       this.registry.botsOf(viewer),
+      this.registry.workspaceStore.listWorkspaceChannels(workspace.id),
+      // The roster the web shows (GET /agents?workspace): only who the viewer may see. Never for a showcase guest.
+      isShowcaseGuest(workspace, viewer) ? Promise.resolve([]) : this.registry.search(viewer, { workspace: workspace.id }),
     ]);
     const agents = new Map<string, AgentRecord>();
     members.flat().forEach((a) => !a.archived && agents.set(a.id, a));
@@ -87,6 +95,11 @@ export class CanvasService {
       members: members[i]!.filter((a) => !a.archived).map((a) => a.id),
       needsYou: waiting.filter((w) => w.channelId === c.id).length,
     }));
+    // Whoever the viewer may see who is also in a team (an unarchived channel) the viewer isn't in, on their canvas or
+    // not: if the viewer takes one out of their own teams, it still isn't team-less.
+    const mineIds = new Set(channels.map((c) => c.id));
+    const others = new Set(workspaceChannels.filter((c) => !c.archived && !mineIds.has(c.id)).map((c) => c.id));
+    const inOtherTeams = workspaceMembers.filter((a) => !a.archived && (a.channels ?? []).some((c) => others.has(c))).map((a) => a.id);
     const inTeams = (id: string) => teams.filter((t) => t.members.includes(id)).map((t) => t.channelId);
     // Agents share conversations and Scheduled-bot channels: each is read once.
     const once = <T>(m: Map<string, Promise<T>>, key: string, read: () => Promise<T>) => m.get(key) ?? m.set(key, read()).get(key)!;
@@ -122,6 +135,7 @@ export class CanvasService {
           ...(a.kind !== 'human' && !a.webhookChannel && a.ownerId === viewer.id ? { myCloud: true } : {}),
         })),
       ),
+      inOtherTeams,
       needsYou: waiting.length,
       waiting,
     };

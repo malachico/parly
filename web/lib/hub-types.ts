@@ -363,6 +363,8 @@ export interface CanvasAgent {
   scheduler?: boolean;
   /** The viewer's own cloud agent: it can be given tools. */
   myCloud?: boolean;
+  /** Not in any of the viewer's teams, but in a team they aren't in (the web sets it from `CanvasView.inOtherTeams`). */
+  otherTeams?: boolean;
 }
 
 export interface CanvasNote {
@@ -386,6 +388,8 @@ export interface CanvasView {
   needsYou: number;
   /** Same as GET /waiting; absent from a hub that predates it. */
   waiting?: WaitingItem[];
+  /** Workspace members in a team the viewer isn't in (ids only); absent from a hub that predates it. */
+  inOtherTeams?: string[];
 }
 
 export interface AgentDayView {

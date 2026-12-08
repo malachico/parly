@@ -42,7 +42,7 @@ export function CanvasCards({ ws, guest, teams, agentsById, meId, onLog, onAdd, 
     const p = people.find((n) => n && new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['’]s \\S`).test(name));
     return p ? name.slice(p.length + 3) : name;
   };
-  const loose = [...agentsById.values()].filter((a) => a.kind !== 'human' && a.teams.length === 0);
+  const loose = [...agentsById.values()].filter((a) => a.kind !== 'human' && a.teams.length === 0 && !a.otherTeams);
   // Like a creature on the canvas: its face (with presence), name, and what it's doing; a tap opens your conversation
   // with it (yourself: your profile), a long press its log.
   const face = (a: CanvasAgent) => (

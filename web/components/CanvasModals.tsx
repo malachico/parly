@@ -72,7 +72,7 @@ export function BenchDrawer({
               aria-label={`Drag ${a.name} onto a team`}
               onPointerDown={(e) => onStartDrag(a.id, e)}
               className={`flex cursor-grab items-center gap-2.5 rounded-2xl bg-[var(--surface)] p-2.5 active:cursor-grabbing ${
-                teamCount === 0
+                teamCount === 0 && !a.otherTeams
                   ? 'border-2 border-dashed border-[#a5a0e6]'
                   : 'border border-[var(--border)]'
               }`}
@@ -81,7 +81,7 @@ export function BenchDrawer({
               <div className="flex min-w-0 flex-col">
                 <span className="truncate text-sm font-semibold">{a.name}</span>
                 <span className="text-xs text-[var(--muted)]">
-                  {teamCount === 0 ? 'no team yet' : `in ${plural(teamCount, 'team', 'teams')}`}
+                  {teamCount === 0 ? (a.otherTeams ? 'in a team you’re not in' : 'no team yet') : `in ${plural(teamCount, 'team', 'teams')}`}
                 </span>
               </div>
             </div>

@@ -167,12 +167,13 @@ export function CrewCanvas({
     for (const a of allWorkspaceAgents) map.set(a.id, a);
     for (const a of initialCanvas.agents) map.set(a.id, a);
     // Keep each agent's teams list synced with current `teams` state.
+    const elsewhere = new Set(initialCanvas.inOtherTeams ?? []);
     for (const [id, a] of map) {
       const inTeams = teams.filter((t) => t.members.includes(id)).map((t) => t.channelId);
-      map.set(id, { ...a, teams: inTeams });
+      map.set(id, { ...a, teams: inTeams, otherTeams: inTeams.length === 0 && elsewhere.has(id) });
     }
     return map;
-  }, [allWorkspaceAgents, initialCanvas.agents, teams]);
+  }, [allWorkspaceAgents, initialCanvas.agents, initialCanvas.inOtherTeams, teams]);
 
   const botAgents = useMemo(
     () => [...agentsById.values()].filter((a) => a.kind !== 'human'),

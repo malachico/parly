@@ -77,6 +77,33 @@ describe('The canvas (PLAN-CANVAS.md)', () => {
     expect(second.next).toBeUndefined();
   });
 
+  it("tells a teammate who is in a team they aren't in, without saying which, so only the truly team-less are 'Not in a team'", async () => {
+    const hub = createHub({ db: testDb(), config: testConfig() });
+    const { owner, workspace, members } = await crew(hub.registry, `cvo-${uid()}`, ['Busy']);
+    const [busy] = members as [any];
+    const { agent: idle } = await hub.registry.createBot(owner, { name: 'Idle' });
+    await hub.registry.addToWorkspace(owner, workspace.id, idle.id);
+    const mate = await testPerson(hub.registry, 'Mate');
+    await hub.registry.inviteToWorkspace((await hub.registry.get(owner.id))!, workspace.id, mate.email!);
+
+    const view = await hub.canvasService.canvas((await hub.registry.get(mate.id))!, workspace.id);
+    expect(view.teams).toEqual([]);
+    expect(view.inOtherTeams).toContain(busy.id);
+    expect(view.inOtherTeams).toContain(owner.id);
+    expect(view.inOtherTeams).not.toContain(idle.id);
+    // Ids only: nothing names the channel.
+    expect(JSON.stringify(view)).not.toContain(members[0]!.channels[0]);
+    // The owner is in Busy's only team: nothing is elsewhere for them.
+    expect((await hub.canvasService.canvas((await hub.registry.get(owner.id))!, workspace.id)).inOtherTeams).not.toContain(busy.id);
+    // Busy is in the mate's team too: still listed, so taking it out of that team doesn't make it look team-less.
+    const ours = await hub.registry.createChannel((await hub.registry.get(mate.id))!, workspace.id, `ours-${uid()}`);
+    await hub.registry.addToChannel((await hub.registry.get(mate.id))!, ours.id, owner.id);
+    await hub.registry.addToChannel((await hub.registry.get(mate.id))!, ours.id, busy.id);
+    const again = await hub.canvasService.canvas((await hub.registry.get(mate.id))!, workspace.id);
+    expect(again.teams.map((t) => t.channelId)).toEqual([ours.id]);
+    expect(again.inOtherTeams).toContain(busy.id);
+  });
+
   it('never shows a private channel, or what an agent said about it, to someone outside it', async () => {
     const hub = createHub({ db: testDb(), config: testConfig() });
     const { owner, workspace, channel, members } = await crew(hub.registry, `cvp-${uid()}`);

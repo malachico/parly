@@ -159,7 +159,7 @@ export function buildPaletteItems({
           id: `agent:${a.id}`,
           group: 'Agents and people',
           title: a.name,
-          subtitle: [a.status ? a.status.text : presenceLabel(a.presence).text, inTeams.length ? inTeams.map((n) => `#${n}`).join(' ') : 'no team'].join(' · '),
+          subtitle: [a.status ? a.status.text : presenceLabel(a.presence).text, inTeams.length ? inTeams.map((n) => `#${n}`).join(' ') : a.otherTeams ? 'in a team you’re not in' : 'no team'].join(' · '),
           keywords: inTeams.join(' '),
           who: a,
           run: () => pushPanel(guest && a.kind !== 'human' ? agentHref(ws, a.id) : dmHref(ws, a.id)),
