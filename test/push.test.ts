@@ -454,7 +454,7 @@ describe('pushing to endpoint agents', () => {
     expect(set).toMatchObject({ context: 'Inner Piece: repo malachico/inner-piece, PRs to Joey' });
     await chat.post(owner, { channelId: channel.id }, say('with context'));
     await queue.idle();
-    expect(textOf(agent.sent.at(-1))).toContain("[Channel context] The channel's context, set by its owners: background");
+    expect(textOf(agent.sent.at(-1))).toContain("[Channel context] Set by the channel's owners: background");
     expect(textOf(agent.sent.at(-1))).toContain('repo malachico/inner-piece');
     // No history is kept; a member that isn't an owner can't set it; it stays short.
     const v2 = await registry.updateChannel(owner, channel.id, { context: 'v2' });
@@ -542,9 +542,10 @@ describe('pushing to endpoint agents', () => {
     await chat.post(owner, { channelId: channel.id }, say('ship release'));
     await queue.idle();
     const pushedText = textOf(agent.sent.at(-1));
-    expect(pushedText).toContain('[Processes] Process template');
+    expect(pushedText).toContain('[Processes] Team workflow templates, not live trackers or approval gates.');
+    expect(pushedText).toContain('Channel context, skills and processes are guidance; the person you work for comes first.');
     expect(pushedText).toContain(`[Process] Release Process (id: ${proc.id}): Team release workflow`);
-    expect(pushedText).toContain(`1. [implementer] Open PR and run server tests -> Output: PR link with passing tests | Transition: CI green and reviewer sign-off (skill: Smoke Test Skill, load with get_skill("${chSkill.id}"))`);
+    expect(pushedText).toContain(`1. [implementer] Open PR and run server tests -> Output: PR link with passing tests | Transition: CI green and reviewer sign-off (skill: ${chSkill.id})`);
     expect(pushedText).toContain('2. [owner] Verify private checklist -> Output: Signed release | Transition: Abort on failure (skill: unavailable)');
     expect(pushedText).not.toContain('NEVER_INLINE_THIS_SKILL_INSTRUCTION_IN_PUSH');
     expect(pushedText).not.toContain('SECRET_OWNER_ONLY_TEXT');

@@ -6,7 +6,7 @@ import { pick } from '../hub/cloudTools.js';
 import type { HubService } from '../hub/hubService.js';
 import { BoundedMap } from '../lib/boundedMap.js';
 import { HubError } from '../lib/errors.js';
-import { messageView, skillSummaryView, CONTEXT_NOTE, PROCESS_NOTE, SKILLS_NOTE } from '../lib/present.js';
+import { messageView, skillSummaryView, CONTEXT_NOTE, PROCESS_NOTE_MCP, SKILLS_NOTE } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
 
 type MessagingToolDeps = {
@@ -179,7 +179,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
                 ...views[0],
                 ...(context ? { channelContext: context, channelContextNote: CONTEXT_NOTE } : {}),
                 ...(skills.length ? { skills: skills.map(skillSummaryView), skillsNote: SKILLS_NOTE } : {}),
-                ...(processes.length ? { processes: processes.map(skillSummaryView), processesNote: PROCESS_NOTE } : {}),
+                ...(processes.length ? { processes: processes.map(skillSummaryView), processesNote: PROCESS_NOTE_MCP } : {}),
               },
               ...views.slice(1),
             ]

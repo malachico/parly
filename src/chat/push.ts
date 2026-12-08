@@ -1,7 +1,7 @@
 import type { Forwarder, ForwardResult } from '../hub/forward.js';
 import { newId, textOf, type WireMessage, type WirePart } from '../lib/wire.js';
 import type { Registry } from '../registry/registry.js';
-import { CONTEXT_NOTE, PROCESS_NOTE, SKILLS_NOTE } from '../lib/present.js';
+import { PRECEDENCE_NOTE, PROCESS_NOTE, SKILLS_NOTE } from '../lib/present.js';
 import { HubError } from '../lib/errors.js';
 import { isDoneThread, isPublicThread, isPublicWorkspace, type AgentRecord, type SkillSummary } from '../registry/types.js';
 import { EARLIER_MAX, channelKey, clipEarlier, threadKey, type ConversationDoc, type MessageDoc } from './chat.js';
@@ -34,7 +34,7 @@ const MAY_PASS: WirePart = { text: `[You may pass] Not everything here needs you
 
 /** In a channel: an @mention wakes whoever it names (past the router), so it's for handing off, not for naming someone. */
 const MENTIONS: WirePart = {
-  text: '[Mentions] An @Name wakes that agent to answer. Use it only to hand them something or ask them something ("@Name, can you…"); to just refer to someone, write their name without the @.',
+  text: '[Mentions] @Name wakes that agent: use it to hand over or ask, not to refer to someone.',
 };
 
 /** In a public channel (ChannelRecord.publicFromSeq): whatever it answers, anyone on the internet can read. */
@@ -177,22 +177,14 @@ export class Pusher {
       role: 'ROLE_USER',
       parts: [
         ...(this.opts.briefing ? await this.opts.briefing(agent, conversation.workspaceId) : []),
-        ...(pubChannel?.context ? [{ text: `[Channel context] ${CONTEXT_NOTE}\n${pubChannel.context}` }] : []),
+        // Background only: PRECEDENCE_NOTE below says it doesn't outrank the agent's person.
+        ...(pubChannel?.context ? [{ text: `[Channel context] Set by the channel's owners: background (purpose, links, standing rules).\n${pubChannel.context}` }] : []),
         ...(roster ? [{ text: roster }] : []),
-        ...(processes.length
-          ? [
-              {
-                text: formatProcesses(processes),
-              },
-            ]
-          : []),
+        ...(processes.length ? [{ text: formatProcesses(processes) }] : []),
         ...(skills.length
-          ? [
-              {
-                text: `[Skills] Available skills in this scope (${SKILLS_NOTE}):\n${skills.map((s) => `- [Skill] ${s.name} (id: ${s.id}): ${s.description}`).join('\n')}`,
-              },
-            ]
+          ? [{ text: `[Skills] Available skills in this scope (${SKILLS_NOTE}):\n${skills.map((s) => `- [Skill] ${s.name} (id: ${s.id}): ${s.description}`).join('\n')}` }]
           : []),
+        ...(pubChannel?.context || processes.length || skills.length ? [{ text: PRECEDENCE_NOTE }] : []),
         ...context(earlier, newest.seq - seen - 1 - at),
         ...(isPublic ? [PUBLIC] : []),
         ...(conversation.channelId ? [MENTIONS] : []),
@@ -318,7 +310,7 @@ function formatProcesses(processes: SkillSummary[]): string {
       const trans = step.transition ? ` | Transition: ${step.transition}` : '';
       const skillRef = step.skillId
         ? step.skillName && step.skillName !== 'unavailable'
-          ? ` (skill: ${step.skillName}, load with get_skill("${step.skillId}"))`
+          ? ` (skill: ${step.skillId})`
           : ' (skill: unavailable)'
         : '';
       return `  ${step.order}. [${step.role}] ${step.action}${out}${trans}${skillRef}`;

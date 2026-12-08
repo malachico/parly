@@ -544,7 +544,7 @@ describe('MCP tool results', () => {
     expect(bountyProcess).toMatchObject({
       name: 'find-and-submit-bounty',
       type: 'process',
-      processNote: expect.stringMatching(/static recipe, not a live progress tracker/),
+      processNote: expect.stringMatching(/not live trackers.*don't override the person you work for/),
     });
     expect(bountyProcess.instructions).toBeUndefined();
     expect(bountyProcess.steps[1]).toMatchObject({
@@ -570,7 +570,7 @@ describe('MCP tool results', () => {
     expect(inboxRaw).not.toContain('owner-private-playbook');
     const inbox = JSON.parse(inboxRaw);
     expect(inbox[0].processes).toHaveLength(1);
-    expect(inbox[0].processesNote).toMatch(/static recipe/);
+    expect(inbox[0].processesNote).toMatch(/not live trackers.*don't override the person you work for/);
     expect(inbox[0].processes[0].steps).toEqual([
       {
         order: 1,
