@@ -141,22 +141,24 @@ export class SkillStore {
     return snap.docs.map(withId);
   }
 
+  // One query per list (not one per id): this ran per workspace/channel on every skills request and made
+  // /me/skills and /agents/:id/skills take 7-9s for members of many channels.
   async listChannelsOfWorkspaces(workspaceIds: string[]): Promise<ChannelRecord[]> {
     if (!workspaceIds.length) return [];
-    const snaps = await Promise.all(workspaceIds.map((wid) => this.channels.where('workspaceId', '==', wid).get()));
-    return snaps.flatMap((s) => s.docs.map((d) => d.data() as ChannelRecord));
+    const snap = await this.channels.where('workspaceId', 'in', [...new Set(workspaceIds)]).get();
+    return snap.docs.map((d) => d.data() as ChannelRecord);
   }
 
   async listMembersOfWorkspaces(workspaceIds: string[]): Promise<AgentRecord[]> {
     if (!workspaceIds.length) return [];
-    const snaps = await Promise.all(workspaceIds.map((wid) => this.agents.where('workspaces', 'array-contains', wid).get()));
-    return snaps.flatMap((s) => s.docs.map((d) => d.data() as AgentRecord));
+    const snap = await this.agents.where('workspaces', 'array-contains-any', [...new Set(workspaceIds)]).get();
+    return snap.docs.map((d) => d.data() as AgentRecord);
   }
 
   async listMembersOfChannels(channelIds: string[]): Promise<AgentRecord[]> {
     if (!channelIds.length) return [];
-    const snaps = await Promise.all(channelIds.map((cid) => this.agents.where('channels', 'array-contains', cid).get()));
-    return snaps.flatMap((s) => s.docs.map((d) => d.data() as AgentRecord));
+    const snap = await this.agents.where('channels', 'array-contains-any', [...new Set(channelIds)]).get();
+    return snap.docs.map((d) => d.data() as AgentRecord);
   }
 
   async listScopesWithAttachedSkill(skillId: string): Promise<{

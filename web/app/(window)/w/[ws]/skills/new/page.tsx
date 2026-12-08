@@ -51,7 +51,7 @@ export default async function NewSkillPage({ params, searchParams }: Props) {
   let returnTo: string | undefined;
   if (validScope === 'agent' && targetId) {
     targetLabel = scopeAgent ? `agent ${scopeAgent.name}` : 'this agent';
-    returnTo = `${agentHref(ws, targetId)}#skills`;
+    returnTo = `${agentHref(ws, targetId)}?skills=open#skills`;
   } else if (validScope === 'channel' && targetId) {
     const ch = user.workspaces.flatMap((w) => w.channels ?? []).find((c) => c.id === targetId);
     targetLabel = ch ? `#${ch.name}` : 'this channel';

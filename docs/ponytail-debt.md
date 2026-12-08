@@ -279,6 +279,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - `no-trigger` the name hint reads the viewer's whole directory, like search(); only on a miss
 - the whole directory reads every public agent plus the viewer's workspaces, channels and owned agents, unpaged; page it when public agents number thousands
 
+## `src/registry/skills.ts`
+
+- time-boxed memo keyed by the request's caller object; switch to explicit per-request ctx if it ever bites.
+
 ## `src/registry/workspaces.ts`
 
 - the newest 100 (Mongo index: room.appId + createdAt); add a cursor when an app needs more.

@@ -26,12 +26,12 @@ import { plural } from '@/lib/plural';
 /** The square icon buttons in the profile's action row. */
 const iconBtn = 'min-h-9 px-2.5';
 
-type Props = { params: Promise<{ ws: string; id: string }>; searchParams: Promise<{ error?: string; token?: string; code?: string; hired?: string; tq?: string; trigger?: string; only?: string }> };
+type Props = { params: Promise<{ ws: string; id: string }>; searchParams: Promise<{ error?: string; token?: string; code?: string; hired?: string; tq?: string; trigger?: string; only?: string; skills?: string }> };
 
 /** A profile, beside the rail. */
 export default async function AgentPage({ params, searchParams }: Props) {
   const { ws, id } = await params;
-  const { error, token: tokenShown, code: codeShown, hired, tq, trigger: triggerPicked, only } = await searchParams;
+  const { error, token: tokenShown, code: codeShown, hired, tq, trigger: triggerPicked, only, skills: skillsParam } = await searchParams;
   const toolQuery = tq?.trim() || undefined;
   // A one-time code makeConnectionCode just made, shown once as a command.
   let newCode: { code: string; expiresAt: string } | undefined;
@@ -69,9 +69,13 @@ export default async function AgentPage({ params, searchParams }: Props) {
   const canSchedule = !!user && user.kind === 'human' && agent.id !== user.id && agent.kind !== 'human' && !agent.archived && !agent.webhookChannel;
   // Skills & processes attached to or inherited by this agent.
   const canManageSkills = Boolean(user && agent.kind !== 'human' && !agent.webhookChannel && (agent.ownerId === user.id || agent.id === user.id || user.admin));
-  const showSkills = agent.kind !== 'human' && !agent.webhookChannel && !!user;
+  const hasSkills = agent.kind !== 'human' && !agent.webhookChannel && !!user;
+  // Loaded only when opened (?skills=open, or the ?only=skills view): the skills calls are the slowest on this page.
+  const skillsOpen = only === 'skills' || skillsParam === 'open';
+  const showSkills = hasSkills && skillsOpen;
+  const skillsOpenHref = `${agentHref(ws, agent.id)}?skills=open#skills`;
   // Everything below is independent, so it's asked for at once.
-  const [usage, triggers, tools, schedules, effectiveSkills, librarySkills, cardResult, allTriggerTypes] = await Promise.all([
+  const [usage, triggers, tools, schedules, effectiveSkills, librarySkills, cardResult, allTriggerTypes, myBots] = await Promise.all([
     // The owner of an agent Parly runs (cloud or hosted) sees what it used this month.
     (agent.cloud || agent.hosted) && agent.ownerId === user?.id
       ? hub<{ calls: number; input: number; output: number; micros: number }>(`/agents/${aid}/usage`).catch(() => undefined)
@@ -95,6 +99,8 @@ export default async function AgentPage({ params, searchParams }: Props) {
       : {},
     // What the owner's connected apps can tell this agent about (the "When something happens" picker); used below only with triggers.
     ownsBot ? hub<TriggerTypeGroup[]>('/me/trigger-types').catch(() => [] as TriggerTypeGroup[]) : ([] as TriggerTypeGroup[]),
+    // My bots' names, for the "add sibling" suggestion (fetched here, not serially while rendering).
+    myMailbox && !agent.cloud && !agent.hosted ? hub<Agent[]>('/agents/bots').catch(() => [] as Agent[]) : ([] as Agent[]),
   ]);
   const { card, cardError } = cardResult as { card?: unknown; cardError?: string };
   const triggerTypes = triggers && tools?.triggers ? allTriggerTypes : [];
@@ -114,7 +120,14 @@ export default async function AgentPage({ params, searchParams }: Props) {
       channels={(user?.workspaces.flatMap((w) => w.channels ?? []) ?? []).filter((c) => agent.channels.includes(c.id) && !c.archived)}
     />
   );
-  const skillsCard = agent.kind !== 'human' && !agent.webhookChannel && user && (
+  const skillsCard = !hasSkills ? null : !skillsOpen ? (
+    <section id="skills" className="card scroll-mt-6">
+      <Link href={skillsOpenHref} className="flex items-center justify-between gap-2">
+        <h2 className="font-medium">Skills &amp; Processes</h2>
+        <span className="text-xs font-medium text-[var(--accent)]">Show</span>
+      </Link>
+    </section>
+  ) : (
     <SkillsSection
       ws={ws}
       scope="agent"
@@ -123,7 +136,7 @@ export default async function AgentPage({ params, searchParams }: Props) {
       canManage={canManageSkills}
       effectiveSkills={effectiveSkills}
       librarySkills={librarySkills}
-      backHref={only === 'skills' ? `${agentHref(ws, agent.id)}?only=skills` : `${agentHref(ws, agent.id)}#skills`}
+      backHref={only === 'skills' ? `${agentHref(ws, agent.id)}?only=skills` : skillsOpenHref}
       error={only === 'skills' ? error : undefined}
     />
   );
@@ -186,7 +199,7 @@ export default async function AgentPage({ params, searchParams }: Props) {
                   </Link>
                 )}
                 {myMailbox && !agent.cloud && !agent.hosted && (
-                  <AddSiblingButton disabledHint={agent.hostsSiblings ? undefined : 'Needs background sessions (workers) on this client: in Claude Code run /parly:connect workers; in Cursor or Codex, turn workers on when connecting it.'} action={addSiblingAgent.bind(null, agent.id, ws)} suggested={nextFreeName(agent.name, (await hub<Agent[]>('/agents/bots').catch(() => [] as Agent[])).filter((b) => !b.archived).map((b) => b.name))} className={`btn-ghost ${iconBtn}`} />
+                  <AddSiblingButton disabledHint={agent.hostsSiblings ? undefined : 'Needs background sessions (workers) on this client: in Claude Code run /parly:connect workers; in Cursor or Codex, turn workers on when connecting it.'} action={addSiblingAgent.bind(null, agent.id, ws)} suggested={nextFreeName(agent.name, myBots.filter((b) => !b.archived).map((b) => b.name))} className={`btn-ghost ${iconBtn}`} />
                 )}
                 {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
                   <EditDescriptionButton action={updateProfile.bind(null, agent.id, ws)} description={agent.description ?? ''} className={`btn-ghost ${iconBtn}`} />

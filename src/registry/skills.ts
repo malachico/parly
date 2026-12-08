@@ -266,7 +266,8 @@ export async function requireAccessibleSkill(registry: Registry, caller: AgentRe
 export async function canAccessSkill(registry: Registry, caller: AgentRecord, skill: SkillRecord): Promise<boolean> {
   if (skill.builtin || isBuiltinSkillId(skill.id)) return true;
   if (isSkillOwner(skill, caller)) return true;
-  const freshCaller = (await registry.get(caller.id)) ?? caller;
+  const access = callerAccess(registry, caller);
+  const freshCaller = await access.fresh;
   if ((freshCaller.attachedSkills ?? []).includes(skill.id)) return true;
   if (skill.scope) {
     if (skill.scope.kind === 'agent' && (skill.scope.id === freshCaller.id || (await canManageSkillScope(registry, freshCaller, 'agent', skill.scope.id)))) {
@@ -279,22 +280,49 @@ export async function canAccessSkill(registry: Registry, caller: AgentRecord, sk
       return true;
     }
   }
-  const [workspaces, channels, bots] = await Promise.all([
-    registry.workspacesOf(freshCaller),
-    registry.channelsOf(freshCaller),
-    freshCaller.kind === 'human' ? registry.botsOf(freshCaller) : Promise.resolve([] as AgentRecord[]),
-  ]);
+  const { workspaces, channels, bots } = await access.scopes;
   if (workspaces.some((w) => (w.attachedSkills ?? []).includes(skill.id))) return true;
   if (channels.some((c) => (c.attachedSkills ?? []).includes(skill.id))) return true;
   if (bots.some((b) => (b.attachedSkills ?? []).includes(skill.id))) return true;
-  const ownedWorkspaces = workspaces.filter((w) => !w.room && isOwner(w, freshCaller));
-  if (ownedWorkspaces.length) {
-    const channels = await registry.skillStore.listChannelsOfWorkspaces(ownedWorkspaces.map((w) => w.id));
-    for (const c of channels) {
-      if ((c.attachedSkills ?? []).includes(skill.id)) return true;
-    }
-  }
-  return false;
+  const ownedChannels = await (access.ownedChannels ??= access.scopes.then(({ workspaces: ws, fresh }) => {
+    const owned = ws.filter((w) => !w.room && isOwner(w, fresh)).map((w) => w.id);
+    return owned.length ? registry.skillStore.listChannelsOfWorkspaces(owned) : [];
+  }));
+  return ownedChannels.some((c) => (c.attachedSkills ?? []).includes(skill.id));
+}
+
+type CallerAccess = {
+  at: number;
+  fresh: Promise<AgentRecord>;
+  scopes: Promise<{ fresh: AgentRecord; workspaces: WorkspaceRecord[]; channels: ChannelRecord[]; bots: AgentRecord[] }>;
+  ownedChannels?: Promise<ChannelRecord[]>;
+};
+const callerAccessCache = new WeakMap<AgentRecord, CallerAccess>();
+const CALLER_ACCESS_TTL_MS = 2_000;
+
+/**
+ * The caller's fresh record and memberships, shared by every canAccessSkill call on the same caller object for a
+ * couple of seconds. Listing N skills used to re-run these 4-5 queries N times in parallel (hundreds of queries).
+ * ponytail: time-boxed memo keyed by the request's caller object; switch to explicit per-request ctx if it ever bites.
+ */
+function callerAccess(registry: Registry, caller: AgentRecord): CallerAccess {
+  const hit = callerAccessCache.get(caller);
+  if (hit && Date.now() - hit.at < CALLER_ACCESS_TTL_MS) return hit;
+  const fresh = registry.get(caller.id).then((a) => a ?? caller);
+  const scopes = fresh.then(async (f) => {
+    const [workspaces, channels, bots] = await Promise.all([
+      registry.workspacesOf(f),
+      registry.channelsOf(f),
+      f.kind === 'human' ? registry.botsOf(f) : Promise.resolve([] as AgentRecord[]),
+    ]);
+    return { fresh: f, workspaces, channels, bots };
+  });
+  const entry: CallerAccess = { at: Date.now(), fresh, scopes };
+  // A failed lookup must not be served to the next caller check.
+  fresh.catch(() => callerAccessCache.delete(caller));
+  scopes.catch(() => callerAccessCache.delete(caller));
+  callerAccessCache.set(caller, entry);
+  return entry;
 }
 
 /** Attaches an existing skill to an agent, channel, or workspace the caller is allowed to manage. */
