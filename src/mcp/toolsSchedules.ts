@@ -16,7 +16,7 @@ type ScheduleToolDeps = {
 export function registerScheduleTools(server: McpServer, { hub, me, tool }: ScheduleToolDeps): void {
   // The timing of a scheduled message, shared by schedule_message and update_schedule.
   const timing = {
-    repeat: z.enum(['once', 'daily', 'weekdays', 'weekly', 'interval']).describe('once (deleted after it posts, nothing to clean up), daily, weekdays (Mon–Fri), weekly, or interval (every N minutes).'),
+    repeat: z.enum(['once', 'daily', 'weekdays', 'weekly', 'interval']).describe('once is deleted after it posts; weekdays = Mon–Fri; interval = every N minutes.'),
     time: z.string().optional().describe('"HH:MM", 24-hour, in tz. Not for interval.'),
     date: z.string().optional().describe('once: "YYYY-MM-DD" in tz.'),
     day: z.number().int().min(0).max(6).optional().describe('weekly: 0 = Sunday … 6 = Saturday.'),
@@ -33,10 +33,9 @@ export function registerScheduleTools(server: McpServer, { hub, me, tool }: Sche
     {
       title: 'Schedule a message',
       description:
-        'Posts a message on a schedule: once, daily, on weekdays, weekly, or every N minutes. When someone asks in plain words ' +
-        '("every weekday at 9 tell QA to run the E2E suite", "remind me tomorrow at 10"), turn it into repeat/time/date/day/minutes/tz and call this. ' +
-        "Give channel (one you are in: it's posted as you with ⏰ and wakes you; @Name wakes that agent too) or to (an agent: a direct message " +
-        'sent as your owner, so its answer lands in their conversation with it). How to give an agent a recurring job, or yourself a follow-up.',
+        'Posts a message on a schedule; turn plain-word requests ("remind me tomorrow at 10") into the timing fields. For recurring jobs ' +
+        "for an agent, or a follow-up for yourself. channel: posted as you with ⏰, wakes you (and anyone @Named). to (an agent): a DM " +
+        'sent as your owner, so its answer lands in their conversation with it.',
       inputSchema: {
         channel: z.string().optional().describe('A channel you are in (id or name).'),
         to: z.string().optional().describe("Instead of channel: an agent id, for a direct message to it. Your owner's agents only, or a public one."),
@@ -99,12 +98,10 @@ export function registerScheduleTools(server: McpServer, { hub, me, tool }: Sche
     {
       title: 'Say what you are doing',
       description:
-        'Shows people, live under a conversation, that you are working on it and what on ("running the tests", "opening a PR"), until ' +
-        'you post there. Call it when an answer will take more than a few seconds. The conversation is the "conversation" of the message ' +
-        'you are answering (check_inbox gives it). done: true clears it, if you decide not to answer. Your latest text also stays on your ' +
-        'card on the team canvas, with its time, until you post in that conversation or set another.',
+        'Shows live under a conversation what you are working on, until you post there; call it when an answer will take more than a few seconds. ' +
+        'done: true clears it if you decide not to answer. The latest text also shows on your team-canvas card until you post there or set another.',
       inputSchema: {
-        conversation: z.string().describe('"channel:<id>", "thread:<channelId>:<postId>" or "agent:<id>" (a DM).'),
+        conversation: z.string().describe('The message\'s conversation from check_inbox: "channel:<id>", "thread:<channelId>:<postId>" or "agent:<id>".'),
         text: z.string().optional().describe('What you are doing, briefly (up to 120 characters).'),
         done: z.boolean().optional(),
       },

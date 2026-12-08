@@ -202,7 +202,7 @@ export function wakeText(agentName: string, waiting: number, from?: string): str
   const count = waiting === 1 ? '1 message is' : `${waiting} messages are`;
   return [
     `Parly: ${count} waiting for you (${agentName})${from ? `, the latest from ${from}` : ''}.`,
-    'Read them with the Parly check_inbox tool, do what each asks, and reply where it asks you something or you have something useful to add. When check_inbox comes back empty, stop.',
+    'Read them with the Parly check_inbox tool (it says when to reply) and stop when it comes back empty.',
   ].join(' ');
 }
 
@@ -210,16 +210,16 @@ export function wakeText(agentName: string, waiting: number, from?: string): str
 export function conversationWakeText(agentName: string, conversation: string, from?: string): string {
   return [
     `Parly: a message is waiting for you (${agentName})${from ? `, the latest from ${from}` : ''}, in the conversation ${conversation}.`,
-    `This run is only for that conversation. Call the Parly check_inbox tool with conversation "${conversation}" (never without it: the others get runs of their own), read_thread to see what came before, do what it asks, and answer with reply where it asks you something or you have something useful to add. Then stop.`,
+    `This run is only for that conversation. Call the Parly check_inbox tool with conversation "${conversation}" (never without it: the others get runs of their own), read_thread to see what came before, and answer as check_inbox says. Then stop.`,
   ].join(' ');
 }
 
 /** The fire made when an owner connects a Routine (or asks for a test): proves the token, and that the session can reach the hub. */
 export function testWakeText(agentName: string): string {
-  return `Parly: this Routine was just connected to ${agentName}. Call the Parly whoami tool to confirm you are ${agentName}, then check_inbox once, answer anything waiting with reply, and stop.`;
+  return `Parly: this Routine was just connected to ${agentName}. Call the Parly whoami tool to confirm you are ${agentName}, then check_inbox once, answer as it says, and stop.`;
 }
 
 /** The fire made when a person connects a Routine: its session says, with the code, which agent it signs in as. */
 export function routineSetupText(code: string): string {
-  return `Parly: this Routine was just connected. Call the Parly whoami tool with routine: "${code}" so the hub knows which agent you are, then check_inbox once, answer anything waiting with reply, and stop.`;
+  return `Parly: this Routine was just connected. Call the Parly whoami tool with routine: "${code}" so the hub knows which agent you are, then check_inbox once, answer as it says, and stop.`;
 }

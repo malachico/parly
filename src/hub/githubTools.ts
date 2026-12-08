@@ -12,139 +12,130 @@ export const GITHUB_OFF = 'GitHub is not enabled for this agent: ask your owner 
 export const GITHUB_READ_ONLY = 'Read only: ask your owner to give you Write on GitHub in Tools before posting to GitHub.';
 export const GITHUB_WRITE_TOOL_NAMES = new Set(['github_comment', 'github_open_pr', 'github_merge_pr', 'github_create_branch', 'github_put_file']);
 
+const OWNER = { type: 'string' } as const;
+const REPO = { type: 'string', description: 'e.g. "web", or "acme/web"' } as const;
+const REF = { type: 'string', description: 'Branch, tag or SHA' } as const;
+
 /** `github_pr_diff` and `github_pr_files` take the same arguments: which pull request. */
 const PR_PARAMETERS = {
   type: 'object',
-  properties: {
-    owner: { type: 'string', description: 'Repository owner (e.g. "malachico")' },
-    repo: { type: 'string', description: 'Repository name (e.g. "a2a-hub", or "owner/repo")' },
-    number: { type: 'integer', description: 'Pull request number' },
-  },
+  properties: { owner: OWNER, repo: REPO, number: { type: 'integer' } },
   required: ['owner', 'repo', 'number'],
 } as const;
 
 export const GITHUB_CLOUD_TOOLS = [
   {
     name: 'github_pr_diff',
-    description: "Fetches the unified git diff of a GitHub pull request using Parly's GitHub App (read-only).",
+    description: "Read-only, via Parly's GitHub App: a pull request's unified diff.",
     parametersJsonSchema: PR_PARAMETERS,
   },
   {
     name: 'github_pr_files',
-    description: "Lists the changed files and patches of a GitHub pull request using Parly's GitHub App (read-only).",
+    description: "Read-only: a pull request's changed files and patches.",
     parametersJsonSchema: PR_PARAMETERS,
   },
   {
     name: 'github_list_dir',
-    description: "Lists files and directories in a GitHub repository directory (or the full recursive tree when `recursive: true`) in one call using Parly's GitHub App (read-only).",
+    description: 'Read-only: list a repository directory, or the whole tree with recursive: true.',
     parametersJsonSchema: {
       type: 'object',
       properties: {
-        owner: { type: 'string', description: 'Repository owner (e.g. "malachico")' },
-        repo: { type: 'string', description: 'Repository name (e.g. "a2a-hub", or "owner/repo")' },
-        path: { type: 'string', description: 'Optional directory path within the repository (defaults to "" for repository root, e.g. "src/hub")' },
-        ref: { type: 'string', description: 'Optional branch, tag, or commit SHA' },
-        recursive: { type: 'boolean', description: 'Optional: when true, lists the full recursive file tree in a single call' },
+        owner: OWNER,
+        repo: REPO,
+        path: { type: 'string', description: 'Directory; default "" (root)' },
+        ref: REF,
+        recursive: { type: 'boolean' },
       },
       required: ['owner', 'repo'],
     },
   },
   {
     name: 'github_get_content',
-    description: "Reads one file (`path`) or multiple files in a single batch call (`paths`) from a GitHub repository at an optional ref/SHA using Parly's GitHub App (read-only).",
+    description: 'Read-only: read one file (path) or several in one call (paths), at an optional ref.',
     parametersJsonSchema: {
       type: 'object',
       properties: {
-        owner: { type: 'string', description: 'Repository owner (e.g. "malachico")' },
-        repo: { type: 'string', description: 'Repository name (e.g. "a2a-hub", or "owner/repo")' },
-        path: { type: 'string', description: 'Repository file path when reading a single file (e.g. "src/telegram/bridge.ts")' },
-        paths: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Multiple repository file paths to read in a single batch call (e.g. ["src/app.ts", "src/config.ts"])',
-        },
-        ref: { type: 'string', description: 'Optional branch, tag, or commit SHA' },
+        owner: OWNER,
+        repo: REPO,
+        path: { type: 'string' },
+        paths: { type: 'array', items: { type: 'string' } },
+        ref: REF,
       },
       required: ['owner', 'repo'],
     },
   },
   {
     name: 'github_comment',
-    description: "Posts a comment on a GitHub issue or pull request using Parly's GitHub App.",
+    description: 'Write: comment on an issue or pull request.',
     parametersJsonSchema: {
       type: 'object',
-      properties: {
-        owner: { type: 'string', description: 'Repository owner (e.g. "malachico")' },
-        repo: { type: 'string', description: 'Repository name (e.g. "a2a-hub", or "owner/repo")' },
-        number: { type: 'integer', description: 'Issue or pull request number' },
-        body: { type: 'string', description: 'Markdown comment body' },
-      },
+      properties: { owner: OWNER, repo: REPO, number: { type: 'integer' }, body: { type: 'string', description: 'Markdown' } },
       required: ['owner', 'repo', 'number', 'body'],
     },
   },
   {
     name: 'github_open_pr',
-    description: "Opens a pull request on a GitHub repository using Parly's GitHub App.",
+    description: 'Write: open a pull request from head into base.',
     parametersJsonSchema: {
       type: 'object',
       properties: {
-        owner: { type: 'string', description: 'Repository owner (e.g. "malachico")' },
-        repo: { type: 'string', description: 'Repository name (e.g. "a2a-hub", or "owner/repo")' },
-        title: { type: 'string', description: 'Pull request title' },
-        head: { type: 'string', description: 'Branch containing the changes (e.g. "feat/my-branch")' },
-        base: { type: 'string', description: 'Target branch to merge into (e.g. "main")' },
-        body: { type: 'string', description: 'Optional Markdown description for the pull request' },
-        draft: { type: 'boolean', description: 'Optional: open as a draft pull request' },
+        owner: OWNER,
+        repo: REPO,
+        title: { type: 'string' },
+        head: { type: 'string', description: 'Branch with the changes' },
+        base: { type: 'string', description: 'Branch to merge into, e.g. "main"' },
+        body: { type: 'string', description: 'Markdown' },
+        draft: { type: 'boolean' },
       },
       required: ['owner', 'repo', 'title', 'head', 'base'],
     },
   },
   {
     name: 'github_merge_pr',
-    description: "Merges an open pull request on a GitHub repository using Parly's GitHub App.",
+    description: 'Write: merge an open pull request.',
     parametersJsonSchema: {
       type: 'object',
       properties: {
-        owner: { type: 'string', description: 'Repository owner (e.g. "malachico")' },
-        repo: { type: 'string', description: 'Repository name (e.g. "a2a-hub", or "owner/repo")' },
-        number: { type: 'integer', description: 'Pull request number' },
-        method: { type: 'string', enum: ['merge', 'squash', 'rebase'], description: 'Merge method: "squash" (default), "merge", or "rebase"' },
-        commitTitle: { type: 'string', description: 'Optional title for the automatic merge/squash commit' },
-        commitMessage: { type: 'string', description: 'Optional extra detail to append to the automatic commit message' },
-        sha: { type: 'string', description: 'Optional SHA that the pull request head must match to allow merge' },
+        owner: OWNER,
+        repo: REPO,
+        number: { type: 'integer' },
+        method: { type: 'string', enum: ['merge', 'squash', 'rebase'], description: 'Default squash' },
+        commitTitle: { type: 'string' },
+        commitMessage: { type: 'string', description: 'Appended to the merge commit message' },
+        sha: { type: 'string', description: 'Merge only if the head is still this SHA' },
       },
       required: ['owner', 'repo', 'number'],
     },
   },
   {
     name: 'github_create_branch',
-    description: "Creates a new branch on a GitHub repository from a base branch or commit SHA using Parly's GitHub App.",
+    description: 'Write: create a branch from a base branch or commit SHA.',
     parametersJsonSchema: {
       type: 'object',
       properties: {
-        owner: { type: 'string', description: 'Repository owner (e.g. "malachico")' },
-        repo: { type: 'string', description: 'Repository name (e.g. "a2a-hub", or "owner/repo")' },
-        branch: { type: 'string', description: 'New branch name to create (e.g. "feat/my-branch")' },
-        from: { type: 'string', description: 'Optional base branch name or commit SHA to branch from (defaults to "main")' },
-        base: { type: 'string', description: 'Alias for `from`: base branch name or commit SHA to branch from' },
-        sha: { type: 'string', description: 'Optional explicit 40-char commit SHA to branch from' },
+        owner: OWNER,
+        repo: REPO,
+        branch: { type: 'string', description: 'New branch name' },
+        from: { type: 'string', description: 'Base branch or commit SHA; default "main"' },
+        base: { type: 'string', description: 'Alias for from' },
+        sha: { type: 'string', description: 'Explicit 40-char commit SHA to branch from' },
       },
       required: ['owner', 'repo', 'branch'],
     },
   },
   {
     name: 'github_put_file',
-    description: "Creates or updates a file on a branch in a GitHub repository using Parly's GitHub App (content as base64, capped at 1 MB).",
+    description: 'Write: create or update a file on a branch.',
     parametersJsonSchema: {
       type: 'object',
       properties: {
-        owner: { type: 'string', description: 'Repository owner (e.g. "malachico")' },
-        repo: { type: 'string', description: 'Repository name (e.g. "a2a-hub", or "owner/repo")' },
-        path: { type: 'string', description: 'Repository-relative file path (e.g. "src/feature.ts")' },
-        content: { type: 'string', description: 'Base64-encoded file contents (max 1 MB decoded)' },
-        message: { type: 'string', description: 'Commit message describing the change' },
-        branch: { type: 'string', description: 'Target branch name (e.g. "feat/my-branch")' },
-        sha: { type: 'string', description: 'Optional blob SHA of the existing file when updating' },
+        owner: OWNER,
+        repo: REPO,
+        path: { type: 'string' },
+        content: { type: 'string', description: 'Base64, max 1 MB decoded' },
+        message: { type: 'string', description: 'Commit message' },
+        branch: { type: 'string' },
+        sha: { type: 'string', description: "Existing file's blob SHA, when updating" },
       },
       required: ['owner', 'repo', 'path', 'content', 'message', 'branch'],
     },

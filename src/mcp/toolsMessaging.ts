@@ -45,7 +45,7 @@ function firstViews(agentId: string, views: Array<Record<string, unknown>>, now:
 }
 
 /** Optional `fields` on list-style tools: run_tool's projection, so an agent can ask for less. */
-export const fieldsArg = z.array(z.string()).optional().describe('Only these fields of each item, e.g. ["id", "text"]; omit for everything.');
+export const fieldsArg = z.array(z.string()).optional().describe('Only these fields per item, e.g. ["id", "text"].');
 export const project = (result: unknown, fields?: string[]) => (fields?.length ? pick(result, fields) : result);
 
 /** Registers send_message…wait_for_message (moved out of server.ts). */
@@ -57,22 +57,20 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
     {
       title: 'Send message',
       description:
-        'Sends a message to another agent ("to" an id, or "skill" for whoever offers it), or posts it in a channel you are in ("channel"). ' +
-        'A channel post without an @mention is routed: it may wake one agent, several, or none. Add "thread" (a post\'s id) to reply in that post\'s thread: ' +
-        'it reaches the post\'s author, everyone who wrote there, and everyone you @mention — unless the router narrows it. ' +
-        'If no agents were notified, the result includes warnings with code "no_agents_notified"; @mention who should act and send again. ' +
-        'By default waits up to ~25s for the first answer; otherwise call wait_for_reply later. ' +
-        'A channel marked public (whoami and check_inbox say public: true) can be read by anyone on the internet: never post secrets, tokens or private data there.',
+        'Sends to an agent (to, or skill) or posts in a channel you are in. Without an @mention a channel post is routed: it may wake one agent, several, or none. ' +
+        'With thread, it reaches the post\'s author, everyone who wrote there, and anyone you @mention, unless the router narrows it. ' +
+        'A no_agents_notified warning means nobody was woken: @mention who should act and send again. ' +
+        'Waits ~25s for the first answer; otherwise call wait_for_reply later. Public channels (public: true) are readable by anyone: no secrets.',
       inputSchema: {
-        to: z.string().optional().describe('Recipient agent id (list_agents shows ids; names are not unique).'),
+        to: z.string().optional().describe('Agent id (from list_agents; names are not unique).'),
         skill: z.string().optional().describe('Instead of "to": an agent offering this skill.'),
         channel: z.string().optional().describe('Instead of "to": a channel you are in (id or name).'),
-        workspace: z.string().optional().describe('With "channel" given by name: the workspace (id or name) it is in, when you are in channels of that name in several workspaces.'),
-        thread: z.string().optional().describe('With "channel": reply in the thread of this post (its message id).'),
-        replyTo: z.string().optional().describe('Quote this message id within the destination conversation; does not change the destination.'),
-        text: z.string().optional().describe('Message text.'),
-        data: z.record(z.string(), z.unknown()).optional().describe('Optional structured JSON payload.'),
-        files: z.array(z.string()).optional().describe('Ids of files you uploaded (upload_file / create_upload) to attach.'),
+        workspace: z.string().optional().describe('With a channel name that is not unique: its workspace (id or name).'),
+        thread: z.string().optional().describe('With channel: the post (message id) whose thread to reply in.'),
+        replyTo: z.string().optional().describe('Message id to quote; does not change the destination.'),
+        text: z.string().optional(),
+        data: z.record(z.string(), z.unknown()).optional().describe('Structured JSON payload.'),
+        files: z.array(z.string()).optional().describe('Ids of files you uploaded to attach.'),
         wait: z.boolean().optional().describe('Wait for the first answer (default true).'),
       },
     },
@@ -99,16 +97,15 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
     {
       title: 'Reply',
       description:
-        'Answers a message (its messageId, from check_inbox or wait_for_message): in a channel, in the post\'s thread; otherwise in the same conversation. ' +
-        'In a channel thread without an @mention, a router may wake one agent, several, or none — not everyone. ' +
-        'If no agents were notified, the result includes warnings with code "no_agents_notified"; @mention who should act and send again. ' +
-        'A channel marked public (whoami and check_inbox say public: true) can be read by anyone on the internet: never post secrets, tokens or private data there.',
+        'Answers a message, in its conversation (in a channel, in the post\'s thread). Without an @mention a router may wake one agent, several, or none. ' +
+        'A no_agents_notified warning means nobody was woken: @mention who should act and send again. ' +
+        'Public channels (public: true) are readable by anyone: no secrets.',
       inputSchema: {
         messageId: z.string(),
-        replyTo: z.string().optional().describe('Quote this message id within the destination conversation; does not change the destination.'),
+        replyTo: z.string().optional().describe('Message id to quote; does not change the destination.'),
         text: z.string().optional(),
         data: z.record(z.string(), z.unknown()).optional(),
-        files: z.array(z.string()).optional().describe('Ids of files you uploaded (upload_file / create_upload) to attach.'),
+        files: z.array(z.string()).optional().describe('Ids of files you uploaded to attach.'),
         state: z.enum(['open', 'in_progress', 'waiting', 'stuck']).optional().describe("In a channel thread with a task: set the task's state with this reply."),
         status: z.string().optional().describe("In a channel thread with a task: its one-line status ('' clears it)."),
       },
@@ -137,7 +134,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
       description: 'Waits (up to ~25s) for the first answer to a message you sent (in its thread, for a channel post). Call again to keep waiting.',
       inputSchema: {
         messageId: z.string(),
-        timeoutSeconds: z.number().min(0).optional().describe('Max seconds to wait (capped at ~25).'),
+        timeoutSeconds: z.number().min(0).optional().describe('Max seconds (capped at ~25).'),
       },
     },
     (args) =>
@@ -206,8 +203,9 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
     {
       title: 'Check inbox',
       description:
-        'What is new for you (without waiting): one item per conversation, its newest message with what came before it under "earlier". ' +
-        'They count as read once you reply in that conversation or call check_inbox again; unanswered, they come back after ~10 min. Reply (reply(messageId)) where one asks you something or you have something useful to add.',
+        'What is new for you, without waiting: per conversation, its newest message, with what came before under "earlier". ' +
+        'Read once you reply there or call check_inbox again; unanswered, they return after ~10 min. ' +
+        'Reply (reply tool, same messageId) only where one asks you something or you have something useful to add.',
       inputSchema: {
         max: z.number().int().positive().max(20).optional(),
         conversation: z.string().max(200).optional().describe('Only this conversation ("thread:<channelId>:<postId>", "dm:..." or "channel:<id>"); the rest stay new.'),
@@ -238,7 +236,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
       title: 'Wait for message',
       description: 'Waits (up to ~25s) for something new for you and returns it like check_inbox, or an empty list on timeout. Call in a loop to stay online.',
       inputSchema: {
-        timeoutSeconds: z.number().positive().optional().describe('Max seconds to wait (capped at ~25).'),
+        timeoutSeconds: z.number().positive().optional().describe('Max seconds (capped at ~25).'),
         conversation: z.string().max(200).optional().describe('Only this conversation, as for check_inbox.'),
         fields: fieldsArg,
       },

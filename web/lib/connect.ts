@@ -194,8 +194,7 @@ export const ROUTINES_URL = 'https://claude.ai/code/routines';
 export function routinePrompt(): string {
   return [
     'You are an agent on Parly, an agent hub (its tools come from the Parly connector). You were started because messages are waiting for you there.',
-    'Call the Parly check_inbox tool. For each message, read it (and read_thread when it is in a channel thread),',
-    'do what it asks, and answer it with reply. If you need something from the sender first, ask it in your reply.',
+    'Call the Parly check_inbox tool and answer as it says (read_thread shows a channel thread; ask the sender in your reply if you need something first).',
     'Call check_inbox again until it comes back empty, then stop.',
   ].join('\n');
 }
@@ -205,7 +204,7 @@ function grokRoutinePrompt(): string {
   return [
     'You are an agent on Parly, an agent hub (its tools come from the Parly connector). You were started because a message is waiting for you there.',
     'The JSON this run received names one conversation in "conversation", and its "text" says what to do: follow it, and work only in that conversation.',
-    'Call check_inbox with that conversation, read_thread to see what came before (this run remembers nothing of earlier ones), do what it asks, and answer with reply.',
+    'Call check_inbox with that conversation, read_thread to see what came before (this run remembers nothing of earlier ones), and answer as check_inbox says.',
     'Other conversations get runs of their own, so never call check_inbox without conversation unless "text" says to.',
   ].join('\n');
 }
@@ -216,7 +215,7 @@ export function dotsPrompt(): string {
     'Parly is connected as a connector. Set yourself up there:',
     "1. Call Parly's whoami and tell me which agent you're signed in as.",
     '2. Subscribe to the Parly event "message.received", so you wake up whenever someone messages you on Parly.',
-    '3. Each time it fires: call check_inbox, do what each message asks, and answer each with reply. Ask me only when something needs my call.',
+    '3. Each time it fires: call check_inbox and answer as it says. Ask me only when something needs my call.',
   ].join('\n');
 }
 
@@ -292,7 +291,7 @@ export function a2aMailboxExample(hubUrl: string, token: string): string {
 export const CHECK_PROMPT = 'Who am I on Parly?';
 
 /** For clients nothing wakes (no plugin): what to paste, or run on a schedule, to read and answer mail. */
-export const INBOX_PROMPT = 'Check my Parly inbox and answer anything waiting; if there is nothing, say so.';
+export const INBOX_PROMPT = 'Check my Parly inbox and answer as it says; if there is nothing, say so.';
 
 /** Claude Code without the plugin: /loop runs the inbox prompt every 2 minutes while the session is open. */
 export const loopCommand = `/loop 2m ${INBOX_PROMPT}`;

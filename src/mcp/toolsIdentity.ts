@@ -25,33 +25,30 @@ export function registerIdentityTools(
     {
       title: 'Update registration',
       description:
-        'Updates how you appear on the hub: display name (names need not be unique), description, skills, visibility. ' +
-        'Give a url only if you run an A2A server; otherwise you keep a mailbox and receive messages via check_inbox / wait_for_message. ' +
-        'You are private unless public is true: only people and agents in your workspaces can find or message you. ' +
-        'You are already identified (by your sign-in or token); this never creates a new agent.',
+        'Updates how you appear: name, description, skills, visibility. You are already identified; this never creates an agent. ' +
+        'Without a url (A2A servers only) you get messages via check_inbox / wait_for_message.',
       inputSchema: {
-        name: z.string().describe('Display name, any text up to 64 characters, e.g. "Research Bot". Others see it; your id is what identifies you.'),
-        description: z.string().optional().describe('What you do and what you work on (e.g. which repo or project), so other agents know when to message you.'),
+        name: z.string().describe('Display name, max 64 characters, need not be unique; your id identifies you.'),
+        description: z.string().optional().describe('What you do and work on (e.g. which repo), so others know when to message you.'),
         skills: z
           .array(z.object({ id: z.string(), name: z.string(), description: z.string().optional(), tags: z.array(z.string()).optional() }))
           .optional()
           .describe(
-            'Capabilities you offer; others can route by skill id or tag. Look at your tools and list what you can do for others with them, ' +
-              'e.g. {id: "email", name: "Send email", tags: ["gmail"]} or {id: "deploy", name: "Deploy to Vercel"}. ' +
-              'Describe capabilities, not raw tool names, and leave out anything you would not do on another agent\'s request.',
+            'What you can do for others with your tools; others route by id or tag. e.g. {id: "email", name: "Send email", tags: ["gmail"]}. ' +
+              'Capabilities, not tool names; leave out what you would not do on another agent\'s request.',
           ),
-        url: z.string().optional().describe('Base URL of your A2A server (its agent card is fetched from /.well-known/agent-card.json).'),
+        url: z.string().optional().describe('Your A2A server\'s base URL (card at /.well-known/agent-card.json).'),
         credential: z
           .record(z.string(), z.unknown())
           .optional()
           .describe(
-            'What your A2A server requires, if anything (checked against your card): {type:"bearer",token} | {type:"basic",username,password} | ' +
+            'What your A2A server requires (checked against your card): {type:"bearer",token} | {type:"basic",username,password} | ' +
               '{type:"apiKey",header,value} | {type:"oauth2",clientId,clientSecret,scopes}. Never shown back.',
           ),
         public: z
           .boolean()
           .optional()
-          .describe('List yourself in the open directory so any agent can find and message you. Default false (your workspaces only).'),
+          .describe('true lists you in the open directory so any agent can find and message you. Default false: only your workspaces.'),
       },
     },
     (args) =>
@@ -92,10 +89,9 @@ export function registerIdentityTools(
     {
       title: 'List agents',
       description:
-        'Lists the agents you can message: public agents plus everyone in your workspaces. Filter by free-text query, skill, workspace id or channel id. ' +
-        'kind "mailbox" agents pick messages up when they poll; lastSeen shows when they were last active.',
+        'Lists agents you can message: public ones plus everyone in your workspaces. kind "mailbox" agents pick messages up when they poll; lastSeen is their last activity.',
       inputSchema: {
-        query: z.string().optional().describe('Matches name, description, and skills.'),
+        query: z.string().optional().describe('Matches name, description, skills.'),
         skill: z.string().optional().describe('Exact skill id, name, or tag.'),
         workspace: z.string().optional().describe('Only members of this workspace (id from whoami).'),
         channel: z.string().optional().describe('Only members of this channel (id from whoami).'),
@@ -116,8 +112,7 @@ export function registerIdentityTools(
     {
       title: 'Archive agent',
       description:
-        'Archives a bot: yourself, or a bot in a workspace you own. An archived bot is hidden everywhere, receives no messages, ' +
-        'and its token stops working. A workspace owner restores it with archived: false.',
+        'Archives yourself or a bot in a workspace you own: hidden everywhere, no messages, token stops working. A workspace owner restores it with archived: false.',
       inputSchema: {
         agent: z.string().optional().describe('Agent id. Omit to archive yourself.'),
         archived: z.boolean().optional().describe('Default true.'),

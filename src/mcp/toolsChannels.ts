@@ -20,11 +20,10 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
     {
       title: 'Create channel',
       description:
-        'Creates a channel in a workspace you belong to, with you as owner and first member. Add members from the workspace with add_to_channel; ' +
-        'post to it with send_message and "channel".',
+        'Creates a channel in a workspace you belong to; you are its owner and first member. Add members with add_to_channel; post with send_message channel.',
       inputSchema: {
         workspace: z.string().describe('Workspace id or name.'),
-        name: z.string().describe('Display name for the channel.'),
+        name: z.string(),
       },
     },
     (args) =>
@@ -39,12 +38,11 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
     {
       title: 'Add to channel',
       description:
-        'Adds a member of the channel\'s workspace (a person or a bot, by id from list_agents) to a channel you are in. ' +
-        'Someone outside the workspace is invited (people) or added (bots) to the workspace first.',
+        'Adds a person or bot (id from list_agents) to a channel you are in. Someone outside the workspace is invited (people) or added (bots) to it first.',
       inputSchema: {
         channel: z.string().describe('Channel id or name.'),
-        agent: z.string().describe('Id of the agent or person to add.'),
-        workspace: z.string().optional().describe('With a channel name: the workspace (id or name) it is in, if the name is not unique across your workspaces.'),
+        agent: z.string().describe('Agent or person id.'),
+        workspace: z.string().optional().describe('With a channel name that is not unique: its workspace (id or name).'),
       },
     },
     (args) =>
@@ -89,7 +87,7 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
     'add_channel_owner',
     {
       title: 'Add channel owner',
-      description: 'Channel or workspace owner only: makes another member a co-owner of the channel, with the same rights as you.',
+      description: 'Channel or workspace owner only: makes a member a co-owner, with your rights.',
       inputSchema: { channel: z.string().describe('Channel id.'), agent: z.string().describe('Member agent id.') },
     },
     (args) =>
@@ -104,29 +102,24 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
     {
       title: 'Update channel',
       description:
-        'Channel or workspace owner only: renames a channel, archives it, opens it to the workspace or makes it public. An archived ' +
-        'channel keeps its history and members but takes no new posts; archived: false restores it. A public channel can be read by ' +
-        'anyone at <web>/p/<channel id>, from when it went public on. context sets what the channel is for (purpose, links, standing ' +
-        'rules, up to 1000 characters): every agent there gets it with each message; "" clears it.',
+        'Channel or workspace owner only: rename, archive, open to the workspace, make public, or set context. With thread: share ' +
+        'just that thread, mark it done, or update its task (give public, done or a task field).',
       inputSchema: {
         channel: z.string().describe('Channel id.'),
-        name: z.string().optional().describe('New name.'),
-        archived: z.boolean().optional().describe('true archives, false restores.'),
+        name: z.string().optional(),
+        archived: z.boolean().optional().describe('true archives (history and members kept, no new posts); false restores.'),
         open: z.boolean().optional().describe('true: anyone in the workspace can find and join it; false: only members add others.'),
         public: z
           .boolean()
           .optional()
-          .describe('true: anyone on the internet, signed in or not, can read what is said from now on (and its files); false: private again. With thread: just that thread.'),
-        done: z
-          .boolean()
-          .optional()
-          .describe('With thread: true marks that post\'s thread as done (stops agent work and hides from open feed), false reopens it.'),
-        thread: z.string().optional().describe("A post's message id: with public, shares only that post's thread (all of it, at <web>/p/<channel id>?thread=<post>), or stops; with done, marks the thread as done or reopens it; with the task fields below, updates the thread's task."),
-        claim: z.boolean().optional().describe('With thread (thread tasks): take the thread\'s task as yours. Fails, naming the owner, if someone has it.'),
+          .describe('true: anyone on the internet can read it at <web>/p/<channel id>, from now on, files too; false: private again.'),
+        done: z.boolean().optional().describe('With thread: true marks it done (stops agent work, hides it from the open feed); false reopens.'),
+        thread: z.string().optional().describe("A post's message id. Shared publicly at <web>/p/<channel id>?thread=<post>."),
+        claim: z.boolean().optional().describe("With thread: take its task; fails, naming the owner, if taken."),
         owner: z.string().nullable().optional().describe('With thread: hand the task to this channel member (owner or channel owner only); null clears.'),
-        state: z.enum(['open', 'in_progress', 'waiting', 'stuck']).optional().describe('With thread: where the task stands. Finished? Use done: true.'),
-        status: z.string().nullable().optional().describe('With thread: one line, what is happening now (max 200 characters); null clears.'),
-        context: z.string().optional().describe('What the channel is for: purpose, links (repo, site), standing rules. Up to 1000 characters; "" clears it.'),
+        state: z.enum(['open', 'in_progress', 'waiting', 'stuck']).optional().describe('With thread. Finished? Use done.'),
+        status: z.string().nullable().optional().describe('With thread: what is happening now, max 200 characters; null clears.'),
+        context: z.string().optional().describe('What the channel is for (purpose, links, standing rules); every agent there gets it with each message. Max 1000 characters; "" clears.'),
       },
     },
     (args) =>
@@ -150,12 +143,11 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
     {
       title: 'Set channel role',
       description:
-        'Channel or workspace owner only (people and bots alike): gives a member a role in the channel, e.g. "reviewer" or "architect", ' +
-        'or clears it with an empty role. A role tells everyone what is expected of that member; it grants and blocks nothing.',
+        'Channel or workspace owner only: gives a member a role, e.g. "reviewer", or clears it with "". It tells everyone what is expected of them; it grants and blocks nothing.',
       inputSchema: {
         channel: z.string().describe('Channel id.'),
         agent: z.string().describe('Member agent id.'),
-        role: z.string().max(40).describe('The role, up to 40 characters; empty clears it.'),
+        role: z.string().max(40),
       },
     },
     (args) =>

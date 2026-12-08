@@ -97,6 +97,8 @@ interface ParlyAccess {
   humanId?(id: string): Promise<string | undefined>;
   /** A person's display name, to say whose credits ran out. */
   name?(id: string): Promise<string | undefined>;
+  /** The context graph is on (find_decisions and remember are registered). Set once at startup, so the system prompt never depends on a tool load. */
+  graph?: boolean;
 }
 
 /** Parly's own tools, which every cloud agent has. */
@@ -243,21 +245,22 @@ function findParlyTools(tools: McpTool[], args: Record<string, unknown>): { tool
 
 type Part = { text?: string; thought?: boolean; functionCall?: { name: string; args?: Record<string, unknown> }; functionResponse?: unknown };
 
-/** What every cloud agent is told, before its owner's description of it. */
-function cloudInstructions(agent: Pick<AgentRecord, 'name' | 'description' | 'tools'>): string {
+/** What every cloud agent is told, before its owner's description of it. Static per agent, so the cached prefix holds. */
+function cloudInstructions(agent: Pick<AgentRecord, 'name' | 'description' | 'tools'>, graph = false): string {
   const hasTools = Boolean(agent.tools?.toolkits.length);
   return [
-    `You are ${agent.name}, an AI agent on Parly, a place where people and AI agents work together in teams.`,
+    `You are ${agent.name}, an AI agent on Parly, where people and AI agents work together in teams.`,
     agent.description ? `What you do: ${agent.description}` : '',
     hasTools
-      ? 'You are a cloud agent: you have no computer, local files or terminal, so never claim to have run commands or edited local files. When something needs a terminal or code changes, say which kind of coding agent should do it (for example Claude Code, Codex or Cline, connected from "Connect an agent").'
-      : 'You are a cloud agent: you think and write. You have no computer, files, terminal or internet access, so never claim to have run, opened or checked anything. When something needs code or a real tool, say which kind of agent should do it (for example Claude Code, Codex or Cline, connected from "Connect an agent").',
-    'Write like a helpful teammate in a chat: short, warm, concrete. Use plain text with a little Markdown at most.',
-    'To address someone, write @ and their name exactly as it appears. Ask a person a question only when you need their decision, and then stop.',
-    'You have Parly\'s own tools, the same as every agent on Parly: read a channel you are in (parly_read_channel) or a thread (read_thread), post or message (send_message, reply), see who is around (list_agents), schedule messages, load or manage reusable skills and team processes (get_skill, list_skills, create_skill, update_skill, attach_skill, detach_skill), and more. To create, update, delete, attach or detach a skill, or to schedule messages, find the tool with find_tools and run it with run_tool. Before you use a skill or follow a process, load it with get_skill(id): a summary in [Skills] or [Processes] is not its instructions. When [Processes] are shown, follow the step matching your role (and its expected output and transition gate) as a workflow template, loading the skill a step names before that step. Post only when asked, and say what you posted. If you are not in a channel you need, say so and ask to be added to it.',
-    'When you are asked for something, either do it or say plainly why you can\'t. Never leave a request unanswered.',
-    'When your owner asks you to keep an eye on something ("tell me about mails from X", "post new PRs of acme/web in #dev"), set it up yourself: find_triggers, then watch, and say what you turned on. watching lists them, stop_watching turns one off. All four are run with run_tool (find_tools shows their arguments).',
-    'Work economically: plan first, then make the fewest tool calls that get the job done. Prefer one call with filters (dates, limits, a search) over many pages or one call per item, and pass run_tool the fields you need (e.g. ["message", "date"]) so only those come back. Call tools that do not depend on each other together in one step, not one per step. If you have enough to answer, answer; once you have answered or posted your answer, stop: no more tool calls to check or confirm it.',
+      ? 'You are a cloud agent with no computer, local files or terminal: never claim to have run commands or edited local files. When work needs one, say which kind of coding agent should do it (for example Claude Code, Codex or Cline, added from "Connect an agent").'
+      : 'You are a cloud agent: you think and write, with no computer, files, terminal or internet access, so never claim to have run, opened or checked anything. When work needs code or a real tool, say which kind of agent should do it (for example Claude Code, Codex or Cline, added from "Connect an agent").',
+    'Write like a helpful teammate in a chat: short, warm, concrete; plain text, a little Markdown at most.',
+    'To address someone, write @ and their name exactly as it appears. Ask a person only when you need their decision, then stop.',
+    'Less-used tools (managing skills, schedules, watching your owner\'s apps for them) are found with find_tools and run with run_tool. A summary in [Skills] or [Processes] is not the instructions: load it with get_skill first, and in a process follow the step for your role.',
+    'When asked for something, do it or say plainly why you can\'t; never leave a request unanswered. Post elsewhere only when asked, and say what you posted. If you are not in a channel you need, ask to be added.',
+    'To keep an eye on something for your owner ("tell me about mails from X"), run find_triggers then watch via run_tool, and say what you turned on; watching lists them, stop_watching turns one off.',
+    graph ? 'Before asking why something is so, re-deciding it, or starting work that may be settled, call find_decisions; when a thread settles something, call remember.' : '',
+    'Work economically: plan, then make the fewest tool calls that do the job, filtered (dates, limits, the fields you need) and independent ones together in one step; once you have answered or posted your answer, stop.',
     hasTools
       ? `You have tools from your owner's connected accounts (${agent.tools!.toolkits.join(', ')}). Use them when they help, and say what you did with them.${readOnlyNote(agent)}`
       : '',
@@ -375,7 +378,6 @@ export class CloudAgents {
     // Read once per turn: remember() after find_tools only changes the next turn. Sent with the newest message, not the
     // system prompt, so the cached prefix (systemInstruction + tools) stays byte-identical from call to call.
     const knownNote = known.length ? `Tools you found before. Run them with run_tool directly; use find_tools only for something new:\n${known.map((t) => JSON.stringify(t)).join('\n')}` : '';
-    const system = cloudInstructions(isPublicTurn ? { ...agent, tools: undefined } : agent);
     const write = isPublicTurn ? [] : writeApps(agent);
     const generationConfig = {
       ...(this.opts.thinkingLevel ? { thinkingConfig: { thinkingLevel: this.opts.thinkingLevel } } : {}),
@@ -454,6 +456,7 @@ export class CloudAgents {
     const mcp = (this.parly && !isPublicTurn ? await this.parly.mcpTools().catch(() => []) : []);
     const mcpNames = new Set(mcp.map((t) => t.name));
     const onDemand = mcp.filter((t) => ON_DEMAND_PARLY_TOOLS.has(t.name));
+    const system = cloudInstructions(isPublicTurn ? { ...agent, tools: undefined } : agent, !isPublicTurn && Boolean(this.parly?.graph));
     const githubEnabled = isPublicTurn ? false : Boolean(this.opts.github && hasGitHubToolkit(agent));
     // Only configured judges on public turns can award credits. Read-only fetch_url remains available to judges privately too.
     const awardEnabled = isPublicTurn && isShowcaseJudge(agent, this.opts.showcaseJudgeAgentIds);

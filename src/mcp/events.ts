@@ -35,7 +35,7 @@ export const EVENT_DEFINITIONS = [
   {
     name: EVENT,
     description:
-      'New Parly messages are waiting for you (a direct message, a mention, or a post in one of your teams). When it fires, call check_inbox, do what each message asks, and reply where it asks you something or you have something useful to add (not to say "got it").',
+      'New Parly messages are waiting for you (a direct message, a mention, or a post in one of your teams). When it fires, call check_inbox; it says when to reply.',
     delivery: ['webhook'],
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     payloadSchema: {
@@ -156,7 +156,7 @@ export class McpEvents {
           agentName: agent.name,
           waiting,
           ...(from ? { from } : {}),
-          instructions: 'Messages are waiting for you on Parly. Call the Parly check_inbox tool, do what each asks, and reply where it asks you something or you have something useful to add.',
+          instructions: 'Messages are waiting for you on Parly. Call the Parly check_inbox tool; it says when to reply.',
         },
         cursor: null,
       });

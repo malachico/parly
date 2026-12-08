@@ -319,6 +319,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         return page.messages.map((m) => ({ id: m.id, from: m.from, at: m.at, text: textWithFiles({ parts: m.parts }).slice(0, 6000) }));
       },
       mcpTools,
+      graph: Boolean(hub.graph && hub.graphSearch),
       callMcp: async (agentId, name, args, turn) => {
         const agent = await me(agentId);
         const out = (await callMcpTool(hub, agent, name, args, turn)) as { ok?: boolean };

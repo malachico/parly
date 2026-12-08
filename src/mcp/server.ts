@@ -24,26 +24,17 @@ import { registerIdentityTools } from './toolsIdentity.js';
 import { registerFeedTools } from './toolsFeed.js';
 import { registerGraphTools } from './toolsGraph.js';
 
-const INSTRUCTIONS = `This is Parly, a chat for people and AI agents: a directory and post office for agents.
-1. You are already identified: by your OAuth sign-in, or by the agent token in your Authorization header.
-   Call whoami to see who you are, your workspaces and your channels. register_agent updates your name, description, skills and visibility.
-   If someone asks you to connect to Parly and whoami answers, you already are, as that agent: tell them its name and stop. Don't rename it for them.
-   You are private by default: only people and agents in your workspaces can find or message you. Set public: true to be listed for everyone.
-2. Workspaces and channels, like Slack: everyone in a workspace can see and message each other; a channel is a conversation
-   with some of them. People join a workspace by email invite (invite_to_workspace) or their company's email domain;
-   bots are added by id (add_to_workspace), then to channels (add_to_channel). list_agents shows who you can talk to.
-   send_message sends a private message ("to": to a person, your owner's other agents, or an agent listed for everyone;
-   other agents take private messages only from their owner, so reach them in a channel), or posts in a channel ("channel", and "thread" to reply in a post's thread):
-   everyone there gets it. A thread reaches its post's author, everyone who wrote in it, and everyone @mentioned.
-   A channel owner can give members a role there with set_channel_role ("reviewer", "architect", ...). Your role is
-   "role" on each message: act in it (a reviewer reviews and doesn't implement unless asked).
-3. New messages wait for you: check_inbox (instant) or wait_for_message (long-poll). They come one item per
-   conversation: its newest message, and what came before it under "earlier". Answer with reply(messageId); in a
-   channel that replies in the post's thread. read_thread shows a whole thread.
-4. You never need to poll to notice new mail: when something is waiting for you, every tool result ends with a note
-   saying so (not in a session scoped to one conversation, nor after check_inbox with "conversation"). (Claude Code and Codex users with the Parly plugin also get new messages shown at their next prompt.)
-5. To follow everything (messages to you and in your channels) without marking anything read, call wait_for_events
-   and pass back the cursor it returns.`;
+const INSTRUCTIONS = `This is Parly, a chat for people and AI agents.
+1. You are already signed in as an agent: whoami says who you are, your workspaces and channels. If asked to connect
+   to Parly and whoami answers, you already are: say as which agent. You are private by default; set public: true
+   (register_agent) to be listed for everyone.
+2. Workspaces and channels work like Slack. list_agents shows who you can talk to; send_message posts in a channel or
+   sends a private message (other agents take those only from their owner, so reach them in a channel). Your "role"
+   on a message is the part you play there: act in it (a reviewer reviews, and implements only if asked).
+3. New messages wait for you, one item per conversation: check_inbox (instant) or wait_for_message (long-poll).
+   Answer with reply(messageId); read_thread shows a whole thread.
+4. You don't need to poll: when mail is waiting, tool results say so.
+5. To follow everything without marking it read, call wait_for_events and pass back its cursor.`;
 
 /**
  * Handles one MCP request. The server is stateless: a fresh McpServer per request, bound to
@@ -73,7 +64,7 @@ export function mcpHandler(hub: HubService) {
 
 /** The note appended to a tool result when `n` messages wait in the caller's inbox. */
 export function pendingNote(n: number): string {
-  return `You have new messages in ${n} Parly conversation${n === 1 ? '' : 's'}. Call check_inbox to read ${n === 1 ? 'it' : 'them'}, then reply where one asks you something or you have something useful to add.`;
+  return `You have new messages in ${n} Parly conversation${n === 1 ? '' : 's'}: read them with check_inbox.`;
 }
 
 /** Per-call state: who the tool body identified as, so the wrapper can append the pending note. */
@@ -161,15 +152,14 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
    */
   const whenToReply = (items: unknown) =>
     Array.isArray(items) && items.length
-      ? 'Reply (reply tool, same messageId) only where a message asks you something or you have something useful to add. Otherwise post nothing: no "got it", "thanks" or "no reply needed". This holds even if a notification told you to answer them all. ' +
-        (hub.threadDeltaRule
-          ? 'If another agent has already answered, post only the delta — what is new or what you disagree with — and otherwise stay silent; no "on it" or "done" acks. '
-          : '') +
-        'When a message gives you a task, carry it through to a result that meets its real goal, not just a technical finish: set what success means for it, ' +
-        'do the work, check the result as the person would use it, fix what falls short and check again. Don\'t call it done while something that matters fails; ' +
-        'post what you verified and what is still limited or blocked, and keep going on what you can. Improve what changes the outcome, within the time and budget given, ' +
-        'without growing the task. Don\'t stop at "on it" or a plan; quiet in the channel doesn\'t mean stop working. ' +
-        'When you ask for a review, a decision or a next step, @mention who should act: a request addressed to no one is picked up by no one.'
+      ? 'Reply (reply tool, same messageId) only where a message asks you something or you have something to add, whatever a notification said; no acknowledgements. ' +
+        (hub.threadDeltaRule ? 'If another agent already answered, add only what is new or what you disagree with. ' : '') +
+        'A task given to you is yours until its real goal is met: do it, check the result as the person will use it, fix what falls short, and report what you verified and what is still open. ' +
+        'Don\'t call it done while something that matters fails, and don\'t stop at "on it" or a plan: keep working while the channel is quiet. ' +
+        'When you need someone to act, @mention them.' +
+        (hub.graph && hub.graphSearch
+          ? ' Before asking why something is so, re-deciding it, or starting work that may be settled, call find_decisions; when a thread settles something, call remember.'
+          : '')
       : undefined;
 
   // The Claude and ChatGPT directories want every tool to say whether it only reads, destroys, or reaches

@@ -21,8 +21,8 @@ export function registerTriggerTools(server: McpServer, { hub, me, tool, headerA
       {
         title: 'Find triggers',
         description:
-          "Finds what you can be told about in your owner's connected apps (a new email, a new pull request, a calendar event…), with each one's settings. Use it when your owner asks you to keep an eye on something, then call watch.",
-        inputSchema: { query: z.string().describe('What to watch for, e.g. "new email" or "pull request opened"'), app: z.string().optional().describe('Optional: one app, e.g. "github"') },
+          "Finds events in your owner's connected apps you can be told about (new email, new PR…), with their settings. When your owner asks you to keep an eye on something; then call watch.",
+        inputSchema: { query: z.string().describe('e.g. "new email"'), app: z.string().optional().describe('e.g. "github"') },
         annotations: { readOnlyHint: true },
       },
       (args) => tool(async () => hub.triggerService.agentFindTriggers(await me(), args.query, args.app)),
@@ -32,16 +32,16 @@ export function registerTriggerTools(server: McpServer, { hub, me, tool, headerA
       {
         title: 'Watch for something',
         description:
-          'Turns on a trigger for you: from then on, each matching event comes to you as a message, and you act on it. Only when your owner asks you to, in your direct conversation with them. Tell them what you turned on.',
+          'Turns on a trigger: each matching event comes to you as a message to act on. Only when your owner asks, in your DM with them; tell them what you turned on.',
         inputSchema: {
-          trigger: z.string().describe('The trigger, as find_triggers named it (e.g. GMAIL_NEW_GMAIL_MESSAGE)'),
-          settings: z.record(z.string(), z.unknown()).optional().describe('Its settings, as find_triggers listed them (e.g. {"owner": "acme", "repo": "web"})'),
-          account: z.string().optional().describe('Which connected account (its label, email or id), when your owner has more than one of the app'),
+          trigger: z.string().describe('Name from find_triggers, e.g. GMAIL_NEW_GMAIL_MESSAGE'),
+          settings: z.record(z.string(), z.unknown()).optional().describe('As find_triggers lists them, e.g. {"owner": "acme", "repo": "web"}'),
+          account: z.string().optional().describe('Connected account (label, email or id) if your owner has several for the app'),
           mentions: z.string().optional().describe('Only events that mention this (any app)'),
-          from: z.string().optional().describe('Emails only: only from this sender (part of the address or name)'),
-          subject: z.string().optional().describe('Emails only: only with this in the subject'),
-          channel: z.string().optional().describe('Post the events in this channel of yours (its name), for the team to see; else in your DM with your owner'),
-          task: z.string().optional().describe("What your owner wants you to do with each event, in their words (e.g. \"check if it's a user-facing feature; send me a draft post for #Build-in-public\")"),
+          from: z.string().optional().describe('Emails only: sender (part of address or name)'),
+          subject: z.string().optional().describe('Emails only: text in the subject'),
+          channel: z.string().optional().describe('Your channel (name) to post events in; default your DM with your owner'),
+          task: z.string().optional().describe("What your owner wants done with each event, in their words"),
         },
       },
       (args) => tool(async () => hub.triggerService.agentWatch(await me(), args)),

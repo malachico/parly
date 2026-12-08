@@ -18,12 +18,12 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
   const skillScopeSchema = z.enum(['agent', 'channel', 'workspace']);
   const skillTypeSchema = z.enum(['skill', 'process']);
   const processStepSchema = z.object({
-    order: z.number().int().positive().optional().describe('1-based step order (defaults to the step position).'),
-    role: z.string().max(100).describe('Role or agent responsible for this step (who).'),
-    action: z.string().max(1000).describe('What this step does (action).'),
-    output: z.string().max(500).optional().describe('Expected deliverable/output produced by this step.'),
-    transition: z.string().max(500).optional().describe('Transition gate or failure handling before advancing to the next step.'),
-    skillId: z.string().optional().describe('Optional skill id used to perform this step (referenced by name; loaded on demand via get_skill).'),
+    order: z.number().int().positive().optional().describe('1-based; defaults to position.'),
+    role: z.string().max(100).describe('Who does it.'),
+    action: z.string().max(1000),
+    output: z.string().max(500).optional(),
+    transition: z.string().max(500).optional().describe('Gate or failure handling before the next step.'),
+    skillId: z.string().optional().describe('Skill used for this step (loaded via get_skill).'),
   });
 
   server.registerTool(
@@ -31,18 +31,16 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
     {
       title: 'Create a skill or process',
       description:
-        'Creates a reusable skill (type "skill", default: single-agent how-to with Markdown instructions up to 8,000 characters) ' +
-        'or a team process template (type "process": ordered steps with role, action, optional output, transition gate, and skillId reference; ' +
-        'documents the recipe and does not track live progress or enforce approvals). ' +
-        'Optionally pass scope ("agent", "channel", or "workspace") and id to attach it immediately (requires owner rights on that scope).',
+        'Creates a skill (type "skill", default: one agent\'s how-to, Markdown instructions) or a team process (type "process": ordered steps, no instructions; ' +
+        'it documents the recipe, it does not track progress or enforce approvals). With scope and id, attaches it now (needs owner rights there).',
       inputSchema: {
-        name: z.string().max(100).describe('Short skill or process name (up to 100 characters).'),
-        description: z.string().max(300).describe('Compact one-line summary shown in briefings and inbox items (up to 300 characters).'),
-        type: skillTypeSchema.optional().describe('Record type: "skill" (default, requires instructions) or "process" (requires steps, no instructions).'),
-        instructions: z.string().max(8000).optional().describe('For type "skill": full Markdown instructions loaded on demand via get_skill (up to 8,000 characters).'),
-        steps: z.array(processStepSchema).optional().describe('For type "process": ordered workflow steps ({order?, role, action, output?, transition?, skillId?}).'),
-        scope: skillScopeSchema.optional().describe('Optional scope to attach the new skill or process to immediately: "agent", "channel", or "workspace".'),
-        id: z.string().optional().describe('Target id or name when scope is given (omit or pass "me" for yourself when scope is "agent").'),
+        name: z.string().max(100),
+        description: z.string().max(300).describe('One-line summary shown in briefings and inbox items.'),
+        type: skillTypeSchema.optional(),
+        instructions: z.string().max(8000).optional().describe('Markdown, for type "skill"; loaded via get_skill.'),
+        steps: z.array(processStepSchema).optional().describe('For type "process".'),
+        scope: skillScopeSchema.optional(),
+        id: z.string().optional().describe('Target id or name; for "agent", omit or "me" for yourself.'),
       },
     },
     (args) =>
@@ -63,15 +61,14 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
     {
       title: 'Update a skill or process',
       description:
-        'Owner or scope owner only: updates a skill or process\'s name, description, type, instructions (for "skill"), or steps (for "process"). ' +
-        'Switching type clears the previous type\'s content so a record never holds contradictory skill+process fields.',
+        'Owner or scope owner only: updates a skill or process. Switching type requires the new type\'s body (instructions or steps) and clears the other.',
       inputSchema: {
-        id: z.string().describe('Skill or process id.'),
-        name: z.string().max(100).optional().describe('New name (up to 100 characters).'),
-        description: z.string().max(300).optional().describe('New compact description (up to 300 characters).'),
-        type: skillTypeSchema.optional().describe('Target type ("skill" or "process"). Switching type requires the target type\'s body and clears the other.'),
-        instructions: z.string().max(8000).optional().describe('For type "skill": new Markdown instructions (up to 8,000 characters).'),
-        steps: z.array(processStepSchema).optional().describe('For type "process": new ordered steps ({order?, role, action, output?, transition?, skillId?}).'),
+        id: z.string(),
+        name: z.string().max(100).optional(),
+        description: z.string().max(300).optional(),
+        type: skillTypeSchema.optional(),
+        instructions: z.string().max(8000).optional().describe('Markdown, for type "skill".'),
+        steps: z.array(processStepSchema).optional().describe('For type "process".'),
       },
     },
     (args) =>
@@ -91,9 +88,9 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
     'delete_skill',
     {
       title: 'Delete a skill',
-      description: 'Skill owner or scope owner only: deletes a skill by id and detaches it from any scopes.',
+      description: 'Skill owner or scope owner only: deletes a skill and detaches it everywhere.',
       inputSchema: {
-        id: z.string().describe('Skill id to delete.'),
+        id: z.string(),
       },
       annotations: { destructiveHint: true },
     },
@@ -106,11 +103,11 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
       title: 'Attach a skill',
       description:
         'Attaches a skill to an agent (yourself or a bot you manage), a channel (channel/workspace owner), or a workspace (workspace owner). ' +
-        'Agents in that scope see its compact summary and can load its full instructions on demand with get_skill.',
+        'Agents there see its summary and load it with get_skill.',
       inputSchema: {
-        scope: skillScopeSchema.describe('Where to attach the skill: "agent", "channel", or "workspace".'),
-        id: z.string().optional().describe('Target id (or channel/workspace name). For scope "agent", omit or pass "me" for yourself.'),
-        skillId: z.string().describe('The skill id to attach.'),
+        scope: skillScopeSchema,
+        id: z.string().optional().describe('Target id or name; for "agent", omit or "me" for yourself.'),
+        skillId: z.string(),
       },
     },
     (args) =>
@@ -127,9 +124,9 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
       title: 'Detach a skill',
       description: 'Detaches a skill from an agent, channel, or workspace you manage.',
       inputSchema: {
-        scope: skillScopeSchema.describe('Where to detach the skill from: "agent", "channel", or "workspace".'),
-        id: z.string().optional().describe('Target id (or channel/workspace name). For scope "agent", omit or pass "me" for yourself.'),
-        skillId: z.string().describe('The skill id to detach.'),
+        scope: skillScopeSchema,
+        id: z.string().optional().describe('Target id or name; for "agent", omit or "me" for yourself.'),
+        skillId: z.string(),
       },
     },
     (args) =>
@@ -145,12 +142,11 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
     {
       title: 'List skills and processes',
       description:
-        'Lists compact summaries ({id, name, description, type}). Pass scope ("agent", "channel", or "workspace") and id to list records attached to that scope, ' +
-        'and optional type ("skill" or "process") to filter by kind.',
+        'Lists summaries ({id, name, description, type}); with scope and id, only those attached there; type filters by kind.',
       inputSchema: {
-        scope: skillScopeSchema.optional().describe('Optional scope filter: "agent", "channel", or "workspace".'),
-        id: z.string().optional().describe('Target id or name when scope is given (omit or "me" for yourself when scope is "agent").'),
-        type: skillTypeSchema.optional().describe('Optional type filter: "skill" or "process".'),
+        scope: skillScopeSchema.optional(),
+        id: z.string().optional().describe('Target id or name; for "agent", omit or "me" for yourself.'),
+        type: skillTypeSchema.optional(),
       },
       annotations: { readOnlyHint: true },
     },
@@ -178,10 +174,9 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
     {
       title: 'Get a skill or process',
       description:
-        'Loads a skill\'s full Markdown instructions or a process\'s full ordered steps by id (requires access to the skill or process). ' +
-        'A process is a static team workflow template and never inlines referenced skills\' private instructions.',
+        'Loads a skill\'s Markdown instructions or a process\'s ordered steps (needs access). A process never inlines referenced skills\' private instructions.',
       inputSchema: {
-        id: z.string().describe('The skill or process id to load.'),
+        id: z.string(),
       },
       annotations: { readOnlyHint: true },
     },

@@ -163,9 +163,9 @@ describe('MCP tool results', () => {
       const inbox = (await client.callTool({ name: 'check_inbox', arguments: {} })) as CallToolResult;
       return (inbox.content[1] as Block).text;
     };
-    expect(await noteFor(hub)).not.toMatch(/post only the delta/); // default off
+    expect(await noteFor(hub)).not.toMatch(/add only what is new/); // default off
     const onHub = createHub({ db: testDb(), config: { ...testConfig(), threadDeltaRule: true } });
-    expect(await noteFor(onHub)).toMatch(/post only the delta/);
+    expect(await noteFor(onHub)).toMatch(/add only what is new/);
   });
 
   it('tells an agent that posts in a public channel that anyone can read it', async () => {
