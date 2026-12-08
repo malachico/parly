@@ -118,6 +118,24 @@ describe('MCP tool results', () => {
     }
   });
 
+  it('a header-scoped session takes only its own conversation, even when check_inbox/wait_for_message name none', async () => {
+    const me = (await newAgent(hub.registry, { name: 'pin-me', public: true })).agent;
+    const dan = (await newAgent(hub.registry, { name: 'pin-dan', public: true })).agent;
+    const carol = (await newAgent(hub.registry, { name: 'pin-carol', public: true })).agent;
+    const text = (r: CallToolResult) => JSON.parse((r.content[0] as Block).text);
+    await hub.send(dan, { to: me.id }, [{ text: 'pin-dan' }]);
+    await hub.send(carol, { to: me.id }, [{ text: 'pin-carol' }]);
+    const danDm = (await hub.chat.newFor(me)).find((i) => i.message.parts[0]?.text === 'pin-dan')!.conversation.id;
+    const session = await connect(me, danDm);
+    expect(text(await session('check_inbox'))).toMatchObject([{ text: 'pin-dan' }]);
+    await hub.send(carol, { to: me.id }, [{ text: 'pin-carol-2' }]);
+    await hub.send(dan, { to: me.id }, [{ text: 'pin-dan-2' }]);
+    expect(text(await session('wait_for_message', { timeoutSeconds: 1 }))).toMatchObject([{ text: 'pin-dan-2' }]);
+    // Carol's mail stays unread for her own session.
+    const left = await hub.chat.newFor(me);
+    expect(left.map((i) => [i.message.parts[0]?.text, i.earlier.length])).toEqual([['pin-carol-2', 1]]);
+  });
+
   it('scoped check_inbox and scoped sessions get no note about other mail; full check_inbox does not rescan for one', async () => {
     const carol = (await newAgent(hub.registry, { name: 'carol', public: true })).agent;
     const call = await connect(alice);
@@ -175,7 +193,7 @@ describe('MCP tool results', () => {
     expect((await say()).public).toBeUndefined();
     const made = await (await connect(owner))('update_channel', { channel: channel.id, public: true });
     expect(JSON.parse((made.content[0] as Block).text)).toMatchObject({ public: true });
-    expect(await say()).toMatchObject({ public: true, publicNote: expect.stringMatching(/anyone on the internet/) });
+    expect(await say()).toMatchObject({ public: true, publicNote: expect.stringMatching(/anyone on the internet/i) });
   });
 
   it("gives the channel's context with inbox items and read_thread; an owner sets it with update_channel", async () => {
@@ -346,7 +364,7 @@ describe('MCP tool results', () => {
       id: chSkill.id,
       instructions: '# Channel Runbook v2\nRun forge test -vvv.',
       instructionsBy: owner.name,
-      instructionsNote: expect.stringMatching(/does not override your human's instructions/),
+      instructionsNote: expect.stringMatching(/written by a skill owner as guidance/),
     });
     expect((await hub.registry.getSkill(chSkill.id))?.instructionsPrev).toBe('# Channel Runbook\nVerify PoCs before posting.');
     expect((await workerCall('update_skill', { id: wsSkill.id, instructions: '# Workspace Standards\nUse conventional commits.' })).isError).toBeFalsy();
@@ -395,7 +413,7 @@ describe('MCP tool results', () => {
       id: chSkill.id,
       name: 'Channel Runbook',
       instructions: '# Channel Runbook v2\nRun forge test -vvv.',
-      instructionsNote: expect.stringMatching(/does not override your human's instructions/),
+      instructionsNote: expect.stringMatching(/written by a skill owner as guidance/),
     });
 
     // list_skills by scope, detach_skill, and delete_skill.
@@ -544,7 +562,7 @@ describe('MCP tool results', () => {
     expect(bountyProcess).toMatchObject({
       name: 'find-and-submit-bounty',
       type: 'process',
-      processNote: expect.stringMatching(/not live trackers.*don't override the person you work for/),
+      processNote: expect.stringMatching(/not live trackers/),
     });
     expect(bountyProcess.instructions).toBeUndefined();
     expect(bountyProcess.steps[1]).toMatchObject({
@@ -570,7 +588,7 @@ describe('MCP tool results', () => {
     expect(inboxRaw).not.toContain('owner-private-playbook');
     const inbox = JSON.parse(inboxRaw);
     expect(inbox[0].processes).toHaveLength(1);
-    expect(inbox[0].processesNote).toMatch(/not live trackers.*don't override the person you work for/);
+    expect(inbox[0].processesNote).toMatch(/not live trackers/);
     expect(inbox[0].processes[0].steps).toEqual([
       {
         order: 1,

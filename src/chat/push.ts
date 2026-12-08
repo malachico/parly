@@ -1,7 +1,7 @@
 import type { Forwarder, ForwardResult } from '../hub/forward.js';
 import { newId, textOf, type WireMessage, type WirePart } from '../lib/wire.js';
 import type { Registry } from '../registry/registry.js';
-import { PRECEDENCE_NOTE, PROCESS_NOTE, SKILLS_NOTE } from '../lib/present.js';
+import { PRECEDENCE_NOTE, PROCESS_NOTE, PUBLIC_NOTE, SKILLS_NOTE } from '../lib/present.js';
 import { HubError } from '../lib/errors.js';
 import { isDoneThread, isPublicThread, isPublicWorkspace, type AgentRecord, type SkillSummary } from '../registry/types.js';
 import { EARLIER_MAX, channelKey, clipEarlier, threadKey, type ConversationDoc, type MessageDoc } from './chat.js';
@@ -38,7 +38,7 @@ const MENTIONS: WirePart = {
 };
 
 /** In a public channel (ChannelRecord.publicFromSeq): whatever it answers, anyone on the internet can read. */
-const PUBLIC: WirePart = { text: '[Public channel] Anyone on the internet can read what you answer here: never include secrets, tokens or private data.' };
+const PUBLIC: WirePart = { text: `[Public] ${PUBLIC_NOTE}` };
 
 interface PusherOptions {
   /** Text parts that come first in a push to `agent` (a room's briefing for its side). */

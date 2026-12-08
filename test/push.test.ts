@@ -436,11 +436,11 @@ describe('pushing to endpoint agents', () => {
     agent.sent = [];
     await chat.post(owner, { channelId: channel.id }, say('private hello'));
     await queue.idle();
-    expect(textOf(agent.sent.at(-1))).not.toContain('[Public channel]');
+    expect(textOf(agent.sent.at(-1))).not.toContain('[Public]');
     await registry.updateChannel(owner, channel.id, { publicFromSeq: await chat.channelSeq(channel.id) });
     await chat.post(owner, { channelId: channel.id }, say('public hello'));
     await queue.idle();
-    expect(textOf(agent.sent.at(-1))).toContain('[Public channel] Anyone on the internet can read');
+    expect(textOf(agent.sent.at(-1))).toContain('[Public] Anyone on the internet can read');
     expect(agent.sent.at(-1)?.metadata).toMatchObject({ a2aHub: { public: true } });
   });
 

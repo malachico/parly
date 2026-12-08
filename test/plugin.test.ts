@@ -209,7 +209,7 @@ describe('coding-agent plugin scripts', () => {
       setTimeout(() => p.stdin.end(), 3000);
     });
     const byId = Object.fromEntries(lines.map((l) => JSON.parse(l)).map((m) => [m.id, m]));
-    expect(byId[1].result.instructions).toMatch(/This is Parly/);
+    expect(byId[1].result.instructions).toMatch(/Parly: a chat for people and AI agents/);
     expect(byId[2].result.tools.map((t: { name: string }) => t.name)).toContain('check_inbox');
     const blocks = byId[3].result.content as { text: string }[];
     expect(JSON.parse(blocks[0]!.text)).toMatchObject({ id: owned.id, owner: { name: 'Michal' } });

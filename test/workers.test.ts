@@ -107,8 +107,8 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     expect(prompts[0]).toContain('You are Scout');
     expect(prompts[0]).not.toContain('channel:c1');
     expect(prompts[0]).not.toContain('ship it');
-    expect(prompts[0]).toContain('work it through to completion');
-    expect(prompts[0]).toContain('check the result works');
+    expect(prompts[0]).toContain('schedule_message a check-back');
+    expect(prompts[0]).toContain('Never call wait_for_events');
     expect(prompts[0]).not.toContain('Stop once you have answered');
     await turn();
     expect(prompts[1]).toBe('New messages in dm:a_b: call check_inbox with conversation "dm:a_b" and answer the new message first, before going back to any other work.');
@@ -122,7 +122,7 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     expect(await runSession('claude-code', meta, settings, 'Scout', log, (_c: string, a: string[]) => ok(a))).toEqual({ ok: true });
     const first = meta.session;
     expect(calls[0]).toContain('--session-id');
-    expect(calls[0]!.at(-1)).toContain('conversation "dm:a_b"');
+    expect(calls[0]!.at(-1)).toContain('one conversation: dm:a_b');
     expect(await runSession('claude-code', meta, settings, 'Scout', log, (_c: string, a: string[]) => ok(a))).toEqual({ ok: true });
     expect(calls[1]).toEqual(expect.arrayContaining(['--resume', first]));
     const failed = await runSession('claude-code', meta, settings, 'Scout', log, () => ({ status: 1, stdout: JSON.stringify({ is_error: true, result: 'Credit balance is too low' }), stderr: '' }));
@@ -138,7 +138,7 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     expect(await runSession('claude-code', meta, settings, 'Scout', path.join(tmp(), 'w.log'), exec)).toEqual({ ok: true });
     expect(calls).toHaveLength(2);
     expect(calls[1]).toContain('--session-id');
-    expect(calls[1]!.at(-1)).toContain('conversation "dm:a_b"'); // the full prompt, not the resume nudge
+    expect(calls[1]!.at(-1)).toContain('one conversation: dm:a_b'); // the full prompt, not the resume nudge
     expect(meta.session).not.toBe('old');
   });
 

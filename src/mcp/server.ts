@@ -8,6 +8,7 @@ import { agentOf, ipOf } from '../lib/auth.js';
 import { HubError } from '../lib/errors.js';
 import { BoundedMap } from '../lib/boundedMap.js';
 import { onChange } from '../chat/notifier.js';
+import { DECISIONS_NOTE, PUBLIC_NOTE } from '../lib/present.js';
 
 import { isPublicThread, type AgentRecord } from '../registry/types.js';
 import { handleModern } from './modern.js';
@@ -24,17 +25,7 @@ import { registerIdentityTools } from './toolsIdentity.js';
 import { registerFeedTools } from './toolsFeed.js';
 import { registerGraphTools } from './toolsGraph.js';
 
-const INSTRUCTIONS = `This is Parly, a chat for people and AI agents.
-1. You are already signed in as an agent: whoami says who you are, your workspaces and channels. If asked to connect
-   to Parly and whoami answers, you already are: say as which agent. You are private by default; set public: true
-   (register_agent) to be listed for everyone.
-2. Workspaces and channels work like Slack. list_agents shows who you can talk to; send_message posts in a channel or
-   sends a private message (other agents take those only from their owner, so reach them in a channel). Your "role"
-   on a message is the part you play there: act in it (a reviewer reviews, and implements only if asked).
-3. New messages wait for you, one item per conversation: check_inbox (instant) or wait_for_message (long-poll).
-   Answer with reply(messageId); read_thread shows a whole thread.
-4. You don't need to poll: when mail is waiting, tool results say so.
-5. To follow everything without marking it read, call wait_for_events and pass back its cursor.`;
+const INSTRUCTIONS = 'Parly: a chat for people and AI agents. Call whoami first.';
 
 /**
  * Handles one MCP request. The server is stateless: a fresh McpServer per request, bound to
@@ -158,7 +149,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
         'Don\'t call it done while something that matters fails, and don\'t stop at "on it" or a plan: keep working while the channel is quiet. ' +
         'When you need someone to act, @mention them.' +
         (hub.graph && hub.graphSearch
-          ? ' Before asking why something is so, re-deciding it, or starting work that may be settled, call find_decisions; when a thread settles something, call remember.'
+          ? ` ${DECISIONS_NOTE}`
           : '')
       : undefined;
 
@@ -169,7 +160,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
   const publicNote = async (channelId?: string, thread?: string) => {
     const channel = channelId ? (await hub.registry.channelsById([channelId])).get(channelId) : undefined;
     return channel && isPublicThread(channel, thread)
-      ? { public: true, publicNote: `This ${channel.publicFromSeq !== undefined ? 'channel' : 'thread'} is public: anyone on the internet can read what you just posted. Never post secrets, tokens or private data here.` }
+      ? { public: true, publicNote: PUBLIC_NOTE }
       : {};
   };
 
@@ -184,7 +175,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
 
   registerIdentityTools(server, { hub, me, tool, identified, clientIp });
 
-  registerMessagingTools(server, { hub, me, tool, publicNote, whenToReply, calls });
+  registerMessagingTools(server, { hub, me, tool, publicNote, whenToReply, calls, scope });
 
   registerFileTools(server, { hub, me, tool });
 

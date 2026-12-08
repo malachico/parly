@@ -6,7 +6,7 @@ import { pick } from '../hub/cloudTools.js';
 import type { HubService } from '../hub/hubService.js';
 import { BoundedMap } from '../lib/boundedMap.js';
 import { HubError } from '../lib/errors.js';
-import { messageView, skillSummaryView, CONTEXT_NOTE, PROCESS_NOTE_MCP, SKILLS_NOTE } from '../lib/present.js';
+import { messageView, skillSummaryView, CONTEXT_NOTE, PROCESS_NOTE, SKILLS_NOTE } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
 
 type MessagingToolDeps = {
@@ -16,9 +16,11 @@ type MessagingToolDeps = {
   publicNote: (channelId?: string, thread?: string) => Promise<Record<string, unknown>>;
   whenToReply: (items: unknown) => string | undefined;
   calls: { getStore(): { idleWait?: boolean; skipPending?: boolean } | undefined };
+  /** A worker session's pinned conversation (x-parly-conversation): its inbox calls see only that one. */
+  scope?: string;
 };
 
-const BOILERPLATE = ['channelContext', 'channelContextNote', 'skills', 'skillsNote', 'processes', 'processesNote'] as const;
+const BOILERPLATE = ['channelContext', 'channelContextNote', 'skills', 'skillsNote', 'processes', 'processesNote', 'roleNote', 'publicNote'] as const;
 const SEEN_TTL_MS = 60 * 60_000;
 // ponytail: per-instance memory of which conversations an agent was already shown the channel context, skills and processes in (by check_inbox,
 // wait_for_message or read_thread); another Cloud Run instance, an eviction or SEEN_TTL_MS just sends them again, a skills change alone does not
@@ -49,7 +51,7 @@ export const fieldsArg = z.array(z.string()).optional().describe('Only these fie
 export const project = (result: unknown, fields?: string[]) => (fields?.length ? pick(result, fields) : result);
 
 /** Registers send_message…wait_for_message (moved out of server.ts). */
-export function registerMessagingTools(server: McpServer, { hub, me, tool, publicNote, whenToReply, calls }: MessagingToolDeps): void {
+export function registerMessagingTools(server: McpServer, { hub, me, tool, publicNote, whenToReply, calls, scope }: MessagingToolDeps): void {
   /** The public-channel warning for where a sent message landed (its post's thread). */
   const sentNote = (m: { id: string; channelId?: string; post?: string }) => publicNote(m.channelId, m.post ?? m.id);
   server.registerTool(
@@ -59,8 +61,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
       description:
         'Sends to an agent (to, or skill) or posts in a channel you are in. Without an @mention a channel post is routed: it may wake one agent, several, or none. ' +
         'With thread, it reaches the post\'s author, everyone who wrote there, and anyone you @mention, unless the router narrows it. ' +
-        'A no_agents_notified warning means nobody was woken: @mention who should act and send again. ' +
-        'Waits ~25s for the first answer; otherwise call wait_for_reply later. Public channels (public: true) are readable by anyone: no secrets.',
+        'Waits ~25s for the first answer; otherwise call wait_for_reply later.',
       inputSchema: {
         to: z.string().optional().describe('Agent id (from list_agents; names are not unique).'),
         skill: z.string().optional().describe('Instead of "to": an agent offering this skill.'),
@@ -97,9 +98,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
     {
       title: 'Reply',
       description:
-        'Answers a message, in its conversation (in a channel, in the post\'s thread). Without an @mention a router may wake one agent, several, or none. ' +
-        'A no_agents_notified warning means nobody was woken: @mention who should act and send again. ' +
-        'Public channels (public: true) are readable by anyone: no secrets.',
+        'Answers a message, in its conversation (in a channel, in the post\'s thread). Without an @mention a router may wake one agent, several, or none.',
       inputSchema: {
         messageId: z.string(),
         replyTo: z.string().optional().describe('Message id to quote; does not change the destination.'),
@@ -179,7 +178,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
                 ...views[0],
                 ...(context ? { channelContext: context, channelContextNote: CONTEXT_NOTE } : {}),
                 ...(skills.length ? { skills: skills.map(skillSummaryView), skillsNote: SKILLS_NOTE } : {}),
-                ...(processes.length ? { processes: processes.map(skillSummaryView), processesNote: PROCESS_NOTE_MCP } : {}),
+                ...(processes.length ? { processes: processes.map(skillSummaryView), processesNote: PROCESS_NOTE } : {}),
               },
               ...views.slice(1),
             ]
@@ -217,10 +216,10 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
       return tool(async () => {
         const caller = await me();
         const max = args.max ?? 20;
-        const items = await hub.chat.take(caller, max, args.conversation);
+        const items = await hub.chat.take(caller, max, scope ?? args.conversation);
         const ctx = calls.getStore();
         // Scoped: no note about other conversations. Full-inbox take already scanned; skip the rescan only when it drained (took < max).
-        if (ctx && (args.conversation || items.length < max)) ctx.skipPending = true;
+        if (ctx && (scope || args.conversation || items.length < max)) ctx.skipPending = true;
         const now = Date.now();
         const views = await hub.inboxView(caller, items, (c, context) => !!shown(caller.id, c, context, now));
         // ponytail: the boilerplate counts as shown even if `fields` dropped it; the agent asked for less.
@@ -234,7 +233,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
     'wait_for_message',
     {
       title: 'Wait for message',
-      description: 'Waits (up to ~25s) for something new for you and returns it like check_inbox, or an empty list on timeout. Call in a loop to stay online.',
+      description: 'Waits (up to ~25s) for something new for you and returns it like check_inbox, or an empty list on timeout.',
       inputSchema: {
         timeoutSeconds: z.number().positive().optional().describe('Max seconds (capped at ~25).'),
         conversation: z.string().max(200).optional().describe('Only this conversation, as for check_inbox.'),
@@ -246,12 +245,12 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
       return tool(async () => {
         const caller = await me();
         await hub.registry.markListening(caller);
-        const items = await hub.chat.waitAndTake(caller, (args.timeoutSeconds ?? 25) * 1000, args.conversation);
+        const items = await hub.chat.waitAndTake(caller, (args.timeoutSeconds ?? 25) * 1000, scope ?? args.conversation);
         const ctx = calls.getStore();
         if (ctx) {
           if (!items.length) ctx.idleWait = true;
           // Full-inbox wait already polled; skip the pending rescan only when it drained (< take's max of 20).
-          if (!args.conversation && items.length < 20) ctx.skipPending = true;
+          if (!(scope || args.conversation) && items.length < 20) ctx.skipPending = true;
         }
         const now = Date.now();
         const views = await hub.inboxView(caller, items, (c, context) => !!shown(caller.id, c, context, now));

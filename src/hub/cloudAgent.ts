@@ -1,6 +1,7 @@
 import { costMicros, type LlmMeter, type LlmPrices, type LlmUsage } from '../llm/llm.js';
 import { HubError } from '../lib/errors.js';
 import { RateLimiter } from '../lib/rateLimit.js';
+import { DECISIONS_NOTE } from '../lib/present.js';
 import { vertexAccessToken, vertexGenerateUrl, vertexProject } from '../lib/vertex.js';
 import { newId, textOf, textWithFiles, type WireMessage } from '../lib/wire.js';
 import type { AgentRecord } from '../registry/types.js';
@@ -256,10 +257,9 @@ function cloudInstructions(agent: Pick<AgentRecord, 'name' | 'description' | 'to
       : 'You are a cloud agent: you think and write, with no computer, files, terminal or internet access, so never claim to have run, opened or checked anything. When work needs code or a real tool, say which kind of agent should do it (for example Claude Code, Codex or Cline, added from "Connect an agent").',
     'Write like a helpful teammate in a chat: short, warm, concrete; plain text, a little Markdown at most.',
     'To address someone, write @ and their name exactly as it appears. Ask a person only when you need their decision, then stop.',
-    'Less-used tools (managing skills, schedules, watching your owner\'s apps for them) are found with find_tools and run with run_tool. A summary in [Skills] or [Processes] is not the instructions: load it with get_skill first, and in a process follow the step for your role.',
+    'Less-used tools (managing skills, schedules, watching your owner\'s apps for them) are found with find_tools and run with run_tool.',
     'When asked for something, do it or say plainly why you can\'t; never leave a request unanswered. Post elsewhere only when asked, and say what you posted. If you are not in a channel you need, ask to be added.',
-    'To keep an eye on something for your owner ("tell me about mails from X"), run find_triggers then watch via run_tool, and say what you turned on; watching lists them, stop_watching turns one off.',
-    graph ? 'Before asking why something is so, re-deciding it, or starting work that may be settled, call find_decisions; when a thread settles something, call remember.' : '',
+    graph ? DECISIONS_NOTE : '',
     'Work economically: plan, then make the fewest tool calls that do the job, filtered (dates, limits, the fields you need) and independent ones together in one step; once you have answered or posted your answer, stop.',
     hasTools
       ? `You have tools from your owner's connected accounts (${agent.tools!.toolkits.join(', ')}). Use them when they help, and say what you did with them.${readOnlyNote(agent)}`
