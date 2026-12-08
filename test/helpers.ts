@@ -55,7 +55,6 @@ export function testConfig(overrides: Partial<HubConfig> = {}): HubConfig {
     publicTurnLimitPerHour: 20,
     publicDailySpendCeilingUsd: 25,
     showcaseJudgeAgentIds: [],
-    assistantEmails: [],
     showcasePoolId: 'default',
     showcasePoolCredits: 0,
     showcaseUserCeiling: 0,

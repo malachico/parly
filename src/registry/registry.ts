@@ -630,11 +630,6 @@ export class Registry {
     if (count >= MAX_LIVE_BOTS) throw new HubError('conflict', `You have ${count} agents, the most one person can have. Archive one you don't use, or ask us for more.`);
   }
 
-  /** Makes a cloud agent its owner's Parly assistant (HubService.assistantFor): no connected-account tools. */
-  async markAssistant(agentId: string): Promise<void> {
-    await this.agentStore.update(agentId, { assistant: true, tools: { toolkits: [], write: [] } });
-  }
-
   /** Bots `owner` made, archived ones included, oldest first. */
   async botsOf(owner: AgentRecord): Promise<AgentRecord[]> {
     return (await this.agentStore.ownedBy(owner.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));

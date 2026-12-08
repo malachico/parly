@@ -291,7 +291,7 @@ export class TriggerService {
   /**
    * The owner, if they are the one asking right now: the agent is at work on their DM, on nothing else, and their
    * last word there is recent (and not a trigger/webhook or scheduled message in that DM). So nobody in a channel or external
-   * trigger payload can make someone's agent watch or stop watching their accounts (or the Parly assistant act).
+   * trigger payload can make someone's agent watch or stop watching their accounts.
    */
   async askedByOwner(agent: AgentRecord): Promise<AgentRecord> {
     const owner = agent.ownerId ? await this.registry.get(agent.ownerId) : undefined;

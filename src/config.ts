@@ -79,8 +79,6 @@ export interface HubConfig {
   publicDailySpendCeilingUsd: number;
   /** Agent ids allowed to award showcase prize credits (SHOWCASE_JUDGE_AGENT_IDS, comma-separated). Empty = feature off. */
   showcaseJudgeAgentIds: string[];
-  /** Who gets the Parly assistant (ASSISTANT_EMAILS, comma-separated emails, `*` = everyone). Empty = feature off. */
-  assistantEmails: string[];
   /** The shared showcase prize pool's id (SHOWCASE_POOL_ID, default "default"). */
   showcasePoolId: string;
   /** Total credits in the shared showcase pool, self-seeded on first award (SHOWCASE_POOL_CREDITS, default 0 = awards off). */
@@ -257,7 +255,6 @@ export function loadConfig(): HubConfig {
     publicTurnLimitPerHour: num('PUBLIC_TURN_LIMIT_PER_HOUR', 20),
     publicDailySpendCeilingUsd: num('PUBLIC_DAILY_SPEND_CEILING_USD', 25),
     showcaseJudgeAgentIds: (process.env.SHOWCASE_JUDGE_AGENT_IDS || '').split(',').map((s) => s.trim()).filter(Boolean),
-    assistantEmails: (process.env.ASSISTANT_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
     showcasePoolId: process.env.SHOWCASE_POOL_ID?.trim() || 'default',
     showcasePoolCredits: num('SHOWCASE_POOL_CREDITS', 0, true),
     showcaseUserCeiling: num('SHOWCASE_USER_CEILING', 0, true),

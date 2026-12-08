@@ -89,7 +89,6 @@ or obsolete variable names whenever hub source changes.
 | `AGENT_RUN_MAX_MENTIONED` | `4000` | Higher agent-run limit for explicit mentions. |
 | `PUBLIC_TURN_LIMIT_PER_HOUR` | `20` | Public showcase cloud-agent turns per visitor per hour. |
 | `PUBLIC_DAILY_SPEND_CEILING_USD` | `25` | Global daily ceiling on free public showcase turns; visitors past it (or past their free allowance) continue on their own credits after a one-time notice. |
-| `ASSISTANT_EMAILS` | empty | Who gets the Parly assistant (Ask Parly on the canvas): comma-separated emails, or `*` for everyone. Needs cloud agents (`VERTEX_MODEL`). Empty turns it off. |
 | `SHOWCASE_JUDGE_AGENT_IDS` | empty | Comma-separated agents allowed to award prize credits; empty disables awards. |
 | `SHOWCASE_POOL_ID` | `default` | Shared prize pool identifier. |
 | `SHOWCASE_POOL_CREDITS` | `0` | Pool balance seeded on first award; zero disables awards. |
