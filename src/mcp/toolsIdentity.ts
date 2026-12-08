@@ -3,7 +3,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { HubService } from '../hub/hubService.js';
 import { HubError } from '../lib/errors.js';
-import { agentView, channelView, workspaceView } from '../lib/present.js';
+import { agentView, agentChannelView, workspaceView } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
 import { fieldsArg, project } from './toolsMessaging.js';
 
@@ -82,7 +82,7 @@ export function registerIdentityTools(
         const [workspaces, channels] = await Promise.all([hub.registry.workspacesOf(caller), hub.registry.channelsOf(caller)]);
         return {
           ...agentView(caller),
-          workspaces: workspaces.map((w) => workspaceView(w, caller, { channels: channels.filter((c) => c.workspaceId === w.id).map((c) => channelView(c, caller, w)) })),
+          workspaces: workspaces.map((w) => workspaceView(w, caller, { channels: channels.filter((c) => c.workspaceId === w.id).map((c) => agentChannelView(c, caller, w)) })),
         };
       }),
   );

@@ -269,6 +269,12 @@ export function channelView(channel: ChannelRecord, viewer: AgentRecord, workspa
   };
 }
 
+/** channelView for agents (MCP): closed threads as a count, not every post id (hundreds in a busy channel). */
+export function agentChannelView(...args: Parameters<typeof channelView>) {
+  const { doneThreads, ...view } = channelView(...args);
+  return { ...view, ...(doneThreads ? { doneThreadCount: doneThreads.length } : {}) };
+}
+
 /** A workspace as `viewer` sees it. `domains` (auto-join) is shown to owners only. */
 export function workspaceView(workspace: WorkspaceRecord, viewer: AgentRecord, extra: { channels?: ChannelView[]; memberCount?: number; participants?: { count: number; max: number | null } } = {}) {
   const owner = isOwner(workspace, viewer);

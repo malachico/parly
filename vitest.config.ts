@@ -62,6 +62,7 @@ const pureTests = [
   'test/cloudAgentShrink.test.ts',
   'test/channelLoaderFallback.test.ts',
   'test/threadGrouping.test.ts',
+  'test/agentChannelView.pure.test.ts',
 ];
 
 const shared = {

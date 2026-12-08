@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { HubService } from '../hub/hubService.js';
 import { taskPatchOf } from '../hub/threadTaskService.js';
 import { HubError } from '../lib/errors.js';
-import { agentView, channelView } from '../lib/present.js';
+import { agentView, agentChannelView } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
 
 type ChannelToolDeps = {
@@ -30,7 +30,7 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
     (args) =>
       tool(async () => {
         const caller = await me();
-        return channelView(await hub.registry.createChannel(caller, args.workspace, args.name), caller);
+        return agentChannelView(await hub.registry.createChannel(caller, args.workspace, args.name), caller);
       }),
   );
 
@@ -51,7 +51,7 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
       tool(async () => {
         const caller = await me();
         const { channel, agent } = await hub.registry.addToChannel(caller, args.channel, args.agent, args.workspace);
-        return { ok: true, channel: channelView(channel, caller), agent: agentView(agent), note: `${agent.name} is in ${channel.name} now.` };
+        return { ok: true, channel: agentChannelView(channel, caller), agent: agentView(agent), note: `${agent.name} is in ${channel.name} now.` };
       }),
   );
 
@@ -95,7 +95,7 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
     (args) =>
       tool(async () => {
         const caller = await me();
-        return channelView(await hub.registry.addChannelOwner(caller, args.channel, args.agent), caller);
+        return agentChannelView(await hub.registry.addChannelOwner(caller, args.channel, args.agent), caller);
       }),
   );
 
@@ -141,11 +141,11 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
           const patch = taskPatchOf({ claim, owner, state, status, waitingOn, nextCheckAt, pr, expectedVersion });
           if (args.public === undefined && args.done === undefined && !patch) throw new HubError('invalid', 'With thread, give public: true or false, done: true or false, or task fields');
           const { channel: ch, task } = await hub.updateThread(caller, args.channel, args.thread, { pub: args.public, done: args.done, patch });
-          return { ...channelView(ch, caller), ...(task ? { task } : {}) };
+          return { ...agentChannelView(ch, caller), ...(task ? { task } : {}) };
         }
         // Public from the newest message on, as PATCH /channels/:id does: what was said before stays private.
         const publicFromSeq = args.public === true ? await hub.chat.channelSeq(args.channel) : args.public === false ? null : undefined;
-        return channelView(await hub.registry.updateChannel(caller, args.channel, { name: args.name, archived: args.archived, open: args.open, publicFromSeq, context: args.context }), caller);
+        return agentChannelView(await hub.registry.updateChannel(caller, args.channel, { name: args.name, archived: args.archived, open: args.open, publicFromSeq, context: args.context }), caller);
       }),
   );
 
@@ -165,7 +165,7 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
     (args) =>
       tool(async () => {
         const caller = await me();
-        return channelView(await hub.registry.setChannelRole(caller, args.channel, args.agent, args.role), caller);
+        return agentChannelView(await hub.registry.setChannelRole(caller, args.channel, args.agent, args.role), caller);
       }),
   );
 }
