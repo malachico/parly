@@ -46,8 +46,6 @@ export interface PostInput {
   telegram?: MessageDoc['telegram'];
   /** An unlinked Slack participant in a linked channel: stored under their Slack name and id, marked external. */
   external?: { id: string; name: string };
-  /** Its own send-limiter bucket, apart from the sender's (task PR facts, so a CI burst can't spend sweeper reminders' budget). */
-  rateKey?: string;
 }
 
 export interface Posted {
@@ -219,7 +217,7 @@ export class ChatService {
     if (existing && posted) return { conversation: posted, message: existing, recipients: [] };
     const senderId = input.external?.id ?? from.id;
     // Every attempt counts, sent or refused, so probing for agents costs the same as messaging them. A webhook has its own budget.
-    this.opts.sendLimiter?.hit(input.rateKey ?? (input.meta?.webhook ? `webhook:${input.meta.webhook.id}` : senderId));
+    this.opts.sendLimiter?.hit(input.meta?.webhook ? `webhook:${input.meta.webhook.id}` : senderId);
     if ('dm' in target) return this.postDm(from, target.dm, input);
 
     // `target.channel` is only set by hubService.send, right after resolveMemberChannel checked membership.
@@ -261,7 +259,7 @@ export class ChatService {
       let existing: Awaited<ReturnType<ChatStore['conversation']>>;
       [quote, existing] = await Promise.all([this.quote(input.replyTo, key, post.id), this.store.conversation(key)]);
       if (isDoneThread(channel, post.id) || existing?.doneAt) {
-        // System posts (the task sweeper's reminders) never reopen a done thread.
+        // System posts never reopen a done thread.
         if ((from.kind !== 'human' && !input.external) || Boolean(input.meta?.webhook || input.meta?.system)) {
           await this.activity?.clear(from.id, key).catch(() => {});
           throw new HubError('invalid', 'Thread is marked as done');

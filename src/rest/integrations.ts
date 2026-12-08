@@ -374,17 +374,16 @@ export function integrationsRoutes(router: Router, hub: HubService): void {
       const secret = req.app.locals.tickSecret as string | undefined;
       const given = req.get('x-tick-secret') ?? '';
       if (!secret || given.length !== secret.length || !timingSafeEqual(Buffer.from(given), Buffer.from(secret))) throw new HubError('not_found', 'Not found');
-      const [ran, woken, slept, slack, telegram, appEvents, tasks] = await Promise.all([
+      const [ran, woken, slept, slack, telegram, appEvents] = await Promise.all([
         hub.scheduleService.runSchedules(),
         hub.wakeService.wakeSweep(),
         hub.computers.sweep(),
         hub.slack?.sweep() ?? 0,
         hub.telegram?.sweep() ?? 0,
         hub.appEvents.sweep(),
-        hub.threadTasks.sweep(),
         retryBilling(hub),
       ]);
-      return { ran, woken, slept, appEvents, tasks, ...(hub.slack ? { slack } : {}), ...(hub.telegram ? { telegram } : {}) };
+      return { ran, woken, slept, appEvents, ...(hub.slack ? { slack } : {}), ...(hub.telegram ? { telegram } : {}) };
     }),
   );
 
@@ -425,7 +424,7 @@ export function integrationsRoutes(router: Router, hub: HubService): void {
    * Thread settings:
    * - `{public: true | false}` (channel or workspace owner): lets anyone read this post's thread (/p/<channel>?thread=<post>), or stops it.
    * - `{done: true | false}` (thread starter, task owner, or channel/workspace owner): marks the thread as done (stops work, hides from open feed) or reopens it.
-   * - Task fields `{claim, owner, state, status, waitingOn, nextCheckAt, pr, expectedVersion}` (threadTasks flag; ignored with it off when public/done is given): see ThreadTaskService.
+   * - Task fields `{claim, owner, state, status}` (threadTasks flag; ignored with it off when public/done is given): see ThreadTaskService.
    */
   router.patch(
     '/channels/:id/threads/:post',

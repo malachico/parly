@@ -428,8 +428,6 @@ export class TriggerService {
       (s) => s.toolkit === 'github' && !s.archivedAt && matchesGitHubEvent(s.slug, event) && matchesGitHubRepo(s.config, data) && matchesGitHubIngress(event, s.config, data),
     );
     if (sources.length === 0) return 'ignored';
-    // Thread tasks linking this PR hear of it too, only through a source of the owner's that takes this event (a link grants no events).
-    await this.hub.threadTasks.onGitHubEvent(event, input.deliveryId, data, install.ownerId).catch((err) => console.error('thread task PR event', err));
     return this.deliverToSources(sources, input.deliveryId, data);
   }
 

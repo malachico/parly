@@ -206,7 +206,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/hub/threadTaskService.ts`
 
-- fixed batch, because every reminder spends the hub-wide 'parly' sender's 60/min budget (task PR facts have their own); a dedicated limiter bucket if more is due per tick.
+- a log line to see if claims ever collide; no conflicts in a couple of weeks and claim goes too.
 
 ## `src/hub/triggers.ts`
 

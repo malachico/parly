@@ -199,7 +199,7 @@ export class HubService {
   readonly canvasService = new CanvasService(this);
   /** Scheduled messages in channels and to agents. */
   readonly scheduleService = new ScheduleService(this);
-  /** Threads as tasks: claim, state, status, waiting on (behind the threadTasks flag). */
+  /** Threads as tasks: claim, owner, state, status (behind the threadTasks flag). */
   readonly threadTasks: ThreadTaskService;
   /** Waking mailbox agents via Claude Code Routines, outgoing webhooks, or Grok. */
   readonly wakeService: WakeService;
@@ -320,15 +320,6 @@ export class HubService {
     const skillsOf = (channel?: ChannelRecord) => this.registry.resolveAttachedSkills({ agent, channel: channel ?? null, workspaceId: channel?.workspaceId });
     const briefings = new Map<string, ReturnType<typeof briefing>>();
     const skillSets = new Map<string, ReturnType<typeof skillsOf>>();
-    // Thread tasks: tell agents how to claim a thread nobody owns yet. Only read the flag when a channel item is here.
-    const tasks = channels.size > 0 && (await this.store.threadTasksEnabled());
-    const taskNote = async (item: InboxItem, channel: ChannelRecord) => {
-      const post = item.message.post ?? item.message.id;
-      if (isDoneThread(channel, post)) return undefined;
-      const task = item.conversation.kind === 'thread' ? item.conversation.task : (await this.chat.store.conversation(threadKey(channel.id, post)))?.task;
-      if (task?.owner) return undefined;
-      return `Nobody has claimed this thread's task. If you take on its work, first call update_channel(channel: "${channel.id}", thread: "${post}", claim: true); if it says already claimed by someone, leave it to them. When finished, call update_channel(channel: "${channel.id}", thread: "${post}", done: true).`;
-    };
     return Promise.all(
       items.map(async (item) => {
         const channel = item.message.channelId ? channels.get(item.message.channelId) : undefined;
@@ -336,7 +327,7 @@ export class HubService {
         if (channel && !briefings.has(key)) briefings.set(key, briefing(channel));
         const skip = shown?.(item.message.conversationId, channel?.context);
         if (!skip && !skillSets.has(key)) skillSets.set(key, skillsOf(channel));
-        const [room, skills, task] = await Promise.all([briefings.get(key), skip ? [] : skillSets.get(key)!, tasks && channel ? taskNote(item, channel) : undefined]);
+        const [room, skills] = await Promise.all([briefings.get(key), skip ? [] : skillSets.get(key)!]);
         return inboxItemView(item, {
           ...(channel ? { channel: channel.name } : {}),
           role: channel?.roles?.[agent.id],
@@ -344,7 +335,6 @@ export class HubService {
           public: !!channel && isPublicThread(channel, item.message.post ?? item.message.id),
           context: channel?.context,
           skills,
-          taskNote: task,
         });
       }),
     );

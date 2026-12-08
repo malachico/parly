@@ -29,12 +29,6 @@ export interface ThreadTask {
   state: ThreadTaskState;
   /** One line: what is happening now. */
   status?: string;
-  waitingOn?: string;
-  /** ISO time to look at it again. */
-  nextCheckAt?: string;
-  pr?: string;
-  /** When the sweeper reminded the owner that nextCheckAt passed; any update clears it. */
-  remindedAt?: string;
   /** Bumped on every write. */
   version: number;
   updatedAt: string;

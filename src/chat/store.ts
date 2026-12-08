@@ -232,12 +232,6 @@ export class ChatStore {
     return snap.docs.map((d) => d.data() as ConversationDoc).filter((c) => c.kind === 'thread');
   }
 
-  /** Threads whose task links this PR (in its prKey form). ponytail: capped at 50 threads per PR, page it if one PR ever spans more. */
-  async tasksWithPr(pr: string): Promise<ConversationDoc[]> {
-    const snap = await this.db.collection(COLLECTIONS.conversations).where('task.pr', '==', pr).limit(50).get();
-    return snap.docs.map((d) => d.data() as ConversationDoc).filter((c) => c.kind === 'thread');
-  }
-
   async message(id: string): Promise<MessageDoc | undefined> {
     const snap = await this.msg(id).get();
     return snap.exists ? (snap.data() as MessageDoc) : undefined;
@@ -465,9 +459,8 @@ export class ChatStore {
 
   /**
    * Marks a post's thread done (or reopens it) by `by` in one transaction: `done` on the post message, the channel's
-   * `doneThreads`, `doneAt` / `doneBy` on the thread doc, and its task. With the threadTasks flag on, the open -> done
-   * flip drops the task's next check; done -> open puts it back to open, to look at within the hour. A call that flips
-   * nothing leaves the task (and its version) alone. `task` (flag checked by the caller) applies a task change in the
+   * `doneThreads`, `doneAt` / `doneBy` on the thread doc, and its task. With the threadTasks flag on, done -> open puts
+   * the task back to open. A call that flips nothing leaves the task (and its version) alone. `task` (flag checked by the caller) applies a task change in the
    * same write, with one version bump, and wins over the reopen defaults; returns the task as it stands after.
    */
   async setThreadDone(channelId: string, post: string, done: boolean, by: string, task?: { workspaceId: string; mutate: TaskMutate }): Promise<ThreadTask | undefined> {
@@ -479,17 +472,16 @@ export class ChatStore {
       const doc = snap?.exists ? (snap.data() as ConversationDoc) : undefined;
       const prev = doc?.task;
       const flip = done !== Boolean(doc?.doneAt || (postSnap?.exists && (postSnap.data() as MessageDoc).done));
-      const dropCheck = <T extends { nextCheckAt?: string; remindedAt?: string }>({ nextCheckAt: _, remindedAt: __, ...rest }: T) => rest;
       const now = nowIso();
       let next: ThreadTask | undefined = prev; // version is reset on write
       let changed = false;
       if (flip && prev && (task || (await this.db.collection(COLLECTIONS.settings).doc('flags').get()).data()?.threadTasks === true)) {
         const stamp = { updatedAt: now, updatedBy: by };
-        next = done ? { ...dropCheck(prev), ...stamp } : { ...dropCheck(prev), ...stamp, state: 'open', nextCheckAt: new Date(Date.now() + 3_600_000).toISOString() };
+        next = done ? { ...prev, ...stamp } : { ...prev, ...stamp, state: 'open' };
         changed = true;
       }
       const m = task?.mutate(next);
-      if (m) next = { ...(done ? dropCheck(m) : m), version: prev?.version ?? 0 };
+      if (m) next = { ...m, version: prev?.version ?? 0 };
       const out: ThreadTask | undefined = (changed || m) && next ? { ...next, version: (prev?.version ?? 0) + 1 } : undefined;
       if (postSnap?.exists) tx.update(postRef, { done });
       tx.update(this.db.collection(COLLECTIONS.channels).doc(channelId), { doneThreads: done ? FieldValue.arrayUnion(post) : FieldValue.arrayRemove(post) });
@@ -518,28 +510,6 @@ export class ChatStore {
       if (snap!.exists) tx.update(ref, { task });
       else tx.create(ref, { id, kind: 'thread', ...seed, task });
       return task;
-    });
-  }
-
-  /** Threads whose task's next check is due (done ones included: the sweeper clears those, see casThreadTask). */
-  async dueThreadTasks(now: string, limit: number): Promise<ConversationDoc[]> {
-    const snap = await this.db.collection(COLLECTIONS.conversations).where('task.nextCheckAt', '<=', now).limit(limit).get();
-    return snap.docs.map((d) => d.data() as ConversationDoc);
-  }
-
-  /**
-   * Writes `task` only if the thread's task is still at `version`: the sweeper's compare-and-set. On a done thread it
-   * only clears the check (a task with no nextCheckAt), so a due-but-done thread leaves the due query instead of
-   * filling every sweep batch.
-   */
-  async casThreadTask(id: string, version: number, task: ThreadTask): Promise<boolean> {
-    const ref = this.conv(id);
-    return this.db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      const doc = snap.exists ? (snap.data() as ConversationDoc) : undefined;
-      if (!doc || (doc.doneAt && task.nextCheckAt) || doc.task?.version !== version) return false;
-      tx.update(ref, { task });
-      return true;
     });
   }
 

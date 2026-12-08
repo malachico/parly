@@ -35,7 +35,6 @@ function TaskLine({ task, done, people }: { task: ThreadTask; done: boolean; peo
       {done ? <span className="chip !bg-[var(--ok-bg)] !text-[var(--ok-fg)]">Done</span> : <span className={`chip ${task.state === 'stuck' ? '!bg-[var(--bad-bg)] !text-[var(--bad-fg)]' : ''}`}>{STATE_LABEL[task.state]}</span>}
       <span className="text-[var(--muted)]">{task.owner ? name(task.owner) : 'Unowned'}</span>
       {task.status && <span className="min-w-0 [overflow-wrap:anywhere]">{task.status}</span>}
-      {task.waitingOn && <span className="min-w-0 text-[var(--muted)] [overflow-wrap:anywhere]">Waiting on {task.waitingOn}</span>}
     </>
   );
 }

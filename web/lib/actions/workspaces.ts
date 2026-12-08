@@ -144,7 +144,7 @@ export async function setThreadPublic(ws: string, channelId: string, post: strin
   }
 }
 
-export type ThreadTask = { owner?: string; state: 'open' | 'in_progress' | 'waiting' | 'stuck'; status?: string; waitingOn?: string; updatedAt: string };
+export type ThreadTask = { owner?: string; state: 'open' | 'in_progress' | 'waiting' | 'stuck'; status?: string; updatedAt: string };
 export type ThreadTaskRow = { post: string; task: ThreadTask; done: boolean; text?: string };
 
 /** A channel's thread tasks (one with `post`); `enabled` is false while the hub's threadTasks flag is off. */

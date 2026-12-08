@@ -126,10 +126,6 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
         owner: z.string().nullable().optional().describe('With thread: hand the task to this channel member (owner or channel owner only); null clears.'),
         state: z.enum(['open', 'in_progress', 'waiting', 'stuck']).optional().describe('With thread: where the task stands. Finished? Use done: true.'),
         status: z.string().nullable().optional().describe('With thread: one line, what is happening now (max 200 characters); null clears.'),
-        waitingOn: z.string().nullable().optional().describe('With thread: who or what the task waits on (max 200 characters); null clears.'),
-        nextCheckAt: z.string().nullable().optional().describe('With thread: ISO time to look at the task again; null clears.'),
-        pr: z.string().nullable().optional().describe("With thread: the task's pull request URL (max 500 characters); null clears."),
-        expectedVersion: z.number().int().optional().describe("With thread task fields: apply only if the task is still at this version; else fails with conflict naming the current one."),
         context: z.string().optional().describe('What the channel is for: purpose, links (repo, site), standing rules. Up to 1000 characters; "" clears it.'),
       },
     },
@@ -137,8 +133,8 @@ export function registerChannelTools(server: McpServer, { hub, me, tool }: Chann
       tool(async () => {
         const caller = await me();
         if (args.thread) {
-          const { claim, owner, state, status, waitingOn, nextCheckAt, pr, expectedVersion } = args;
-          const patch = taskPatchOf({ claim, owner, state, status, waitingOn, nextCheckAt, pr, expectedVersion });
+          const { claim, owner, state, status } = args;
+          const patch = taskPatchOf({ claim, owner, state, status });
           if (args.public === undefined && args.done === undefined && !patch) throw new HubError('invalid', 'With thread, give public: true or false, done: true or false, or task fields');
           const { channel: ch, task } = await hub.updateThread(caller, args.channel, args.thread, { pub: args.public, done: args.done, patch });
           return { ...agentChannelView(ch, caller), ...(task ? { task } : {}) };

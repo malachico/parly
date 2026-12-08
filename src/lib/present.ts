@@ -138,7 +138,7 @@ export function skillView(skill: SkillRecord, resolvedSteps?: SurfacedProcessSte
 
 export function inboxItemView(
   item: InboxItem,
-  extra: { channel?: string; role?: string; room?: unknown; public?: boolean; context?: string; skills?: SkillSummary[]; taskNote?: string } = {},
+  extra: { channel?: string; role?: string; room?: unknown; public?: boolean; context?: string; skills?: SkillSummary[] } = {},
 ) {
   const m = messageView(item.message);
   // `skills` here is what the conversation offers, not what the message loaded.
@@ -161,7 +161,6 @@ export function inboxItemView(
     ...(processes.length ? { processes: processes.map(skillSummaryView), processesNote: PROCESS_NOTE } : {}),
     ...(extra.role ? { role: extra.role, roleNote: `Your role in ${extra.channel ?? 'this channel'}: ${extra.role}.` } : {}),
     ...(extra.room ? { room: extra.room } : {}),
-    ...(extra.taskNote ? { taskNote: extra.taskNote } : {}),
     ...(extra.public ? { public: true, publicNote: 'Anyone on the internet can read this channel: never post secrets, tokens or private data here.' } : {}),
   };
 }
