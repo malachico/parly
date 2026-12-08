@@ -11,6 +11,7 @@ import { type GraphEntry, listGraphEntries } from '@/lib/actions/graph';
 import { ago, shortTime } from '@/lib/labels';
 import { agentHref, channelHref, chatHref, dmHref, knowledgeHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
+import { IconLink } from '@/components/IconButton';
 
 type Show = 'everyone' | 'agents' | 'people' | 'messages';
 const SHOWS: { key: Show; label: string }[] = [
@@ -258,9 +259,7 @@ function Entry({ agent, inWorkspace, workspaceId, meId }: { agent: DirectoryEntr
           </span>
         </div>
       </Link>
-      <Link href={dmHref(workspaceId, agent.id)} className="btn min-h-9 px-3">
-        Message
-      </Link>
+      <IconLink href={dmHref(workspaceId, agent.id)} icon="chat" label={`Message ${agent.name}`} tipAlign="end" className="btn min-h-9 px-2" />
     </div>
   );
 }

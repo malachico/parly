@@ -22,6 +22,7 @@ import { PendingButton } from '@/components/PendingButton';
 import { AddSiblingButton } from '@/components/AddSiblingButton';
 import { EditDescriptionButton } from '@/components/EditDescriptionButton';
 import { plural } from '@/lib/plural';
+import { IconLink } from '@/components/IconButton';
 
 /** The square icon buttons in the profile's action row. */
 const iconBtn = 'min-h-9 px-2.5';
@@ -150,9 +151,7 @@ export default async function AgentPage({ params, searchParams }: Props) {
               <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">
                 {agent.name}: {only === 'tools' ? 'Tools' : only === 'triggers' ? 'When something happens' : 'Skills & Processes'}
               </h1>
-              <Link href={agentHref(ws, agent.id)} className="btn-ghost min-h-9 text-sm">
-                Full profile
-              </Link>
+              <IconLink href={agentHref(ws, agent.id)} icon="person" label="Full profile" tipSide="bottom" tipAlign="end" />
             </div>
             {only === 'tools' ? toolsCard : only === 'triggers' ? triggersCard : skillsCard}
           </div>
@@ -465,9 +464,7 @@ async function GoneProfile({ ws, id }: { ws: string; id: string }) {
               </span>
             }
           >
-            <Link href={dmHref(ws, gone.id)} className="btn">
-              Your messages
-            </Link>
+            <IconLink href={dmHref(ws, gone.id)} icon="chat" label="Your messages" tipSide="bottom" tipAlign="end" className="btn min-h-9 px-2" />
           </PageHeader>
           <p className="muted max-w-prose">
             {gone.status === 'archived'

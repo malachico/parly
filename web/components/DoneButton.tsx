@@ -17,8 +17,8 @@ export function DoneButton({ done, action }: { done: boolean; action: (formData:
     >
       <PendingButton
         type="submit"
-        className="msg-act"
-        title={shown ? 'Reopen thread' : 'Mark thread as done'}
+        className="tip msg-act"
+        data-tip={shown ? 'Reopen thread' : 'Mark thread as done'}
         aria-label={shown ? 'Reopen thread' : 'Mark thread as done'}
       >
         <Icon name={shown ? 'reopen' : 'check'} size={16} />

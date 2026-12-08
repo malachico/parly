@@ -6,6 +6,7 @@ import type { People } from '@/components/Avatar';
 import { ErrorNote } from '@/components/ui';
 import { type ThreadTask, type ThreadTaskRow, threadTasks, updateThreadTask } from '@/lib/actions';
 import { channelHref } from '@/lib/routes';
+import { IconButton } from '@/components/IconButton';
 
 // Everything here renders nothing until the hub says the threadTasks flag is on, so flag off = no UI change.
 type Loaded = { enabled: boolean; tasks: ThreadTaskRow[] } | { error: string } | undefined;
@@ -76,8 +77,8 @@ export function ThreadTaskHeader({ ws, channelId, post, done, people, showDoneBu
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {task ? <TaskLine task={task} done={done} people={people} /> : <span className="text-[var(--muted)]">{done ? 'Done' : 'No task yet'}</span>}
         <span className="ml-auto flex gap-2">
-          {!done && !task?.owner && <button type="button" className="btn-ghost !min-h-8 !px-3 !text-xs" disabled={busy} onClick={() => act({ claim: true })}>Claim</button>}
-          {showDoneButton && <button type="button" className="btn-ghost !min-h-8 !px-3 !text-xs" disabled={busy} onClick={() => act({ done: !done })}>{done ? 'Reopen' : 'Done'}</button>}
+          {!done && !task?.owner && <IconButton icon="person" label="Claim" iconSize={16} tipAlign="end" className="btn-ghost !min-h-8 !px-2" disabled={busy} onClick={() => act({ claim: true })} />}
+          {showDoneButton && <IconButton icon={done ? 'reopen' : 'check'} label={done ? 'Reopen' : 'Done'} iconSize={16} tipAlign="end" className="btn-ghost !min-h-8 !px-2" disabled={busy} onClick={() => act({ done: !done })} />}
         </span>
       </div>
       <ErrorNote error={error} />
@@ -95,7 +96,7 @@ export function ThreadTaskList({ ws, channelId, people, fallback }: { ws: string
       {data && 'error' in data && (
         <div className="flex flex-col items-center gap-2 py-6">
           <ErrorNote error={data.error} />
-          <button type="button" className="btn-ghost" onClick={() => { setData(undefined); reload(); }}>Try again</button>
+          <IconButton icon="refresh" label="Try again" className="btn-ghost" onClick={() => { setData(undefined); reload(); }} />
         </div>
       )}
       {data && 'tasks' in data && data.tasks.length === 0 && <p className="py-10 text-center text-sm text-[var(--muted)]">No thread tasks in this channel.</p>}

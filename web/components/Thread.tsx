@@ -7,6 +7,7 @@ import { ImagePreview } from '@/components/ImagePreview';
 import { Markdown, type Mentioned } from '@/components/Markdown';
 import { DoneButton } from '@/components/DoneButton';
 import { Icon } from '@/components/Icon';
+import { IconLink } from '@/components/IconButton';
 import type { ActivityItem, MessageView } from '@/lib/hub';
 import { readBy, seenMarks } from '@/lib/receipts';
 import { MessageActions } from '@/components/MessageMenu';
@@ -174,7 +175,7 @@ const TimelineItem = memo(function TimelineItem({
         action={
           channel && (
             <>
-              <Link href={href} scroll={false} prefetch={false} className="msg-act" title="Reply in thread" aria-label="Reply in thread">
+              <Link href={href} scroll={false} prefetch={false} className="tip msg-act" data-tip="Reply in thread" aria-label="Reply in thread">
                 <Icon name="chat" size={16} />
               </Link>
               {onToggleDone && <DoneButton done={isDone} action={onToggleDone(m.id, !isDone)} />}
@@ -206,15 +207,17 @@ const TimelineItem = memo(function TimelineItem({
           </Link>
         ) : (
           channel && (
-            <Link
+            <IconLink
               href={href}
               scroll={false}
               prefetch={false}
-              className="mt-1 flex w-fit flex-wrap items-center gap-2 rounded-md py-0.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--accent)] hover:underline"
+              icon="chat"
+              label="Reply"
+              iconSize={14}
+              className="mt-1 flex w-fit flex-wrap items-center gap-2 rounded-md py-0.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--accent)]"
             >
               {isDone && <span className="chip text-[var(--ok-fg)]">✓ Done</span>}
-              <span>Reply</span>
-            </Link>
+            </IconLink>
           )
         )}
       </MessageRow>

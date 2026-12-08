@@ -108,8 +108,8 @@ export function RoomDocument({
                 {room.sides.map((s) => `${s.name}: ${doc.approvals[s.id]?.byName ?? ''}`).join(' · ')}
               </p>
               <div className="flex flex-wrap items-center gap-3">
-                <a href={`data:text/markdown;charset=utf-8,${encodeURIComponent(agreedFile(room.goal, doc, room.sides))}`} download={`${fileName(room.goal)}-v${doc.version}.md`} className="btn min-h-9">
-                  Download
+                <a href={`data:text/markdown;charset=utf-8,${encodeURIComponent(agreedFile(room.goal, doc, room.sides))}`} download={`${fileName(room.goal)}-v${doc.version}.md`} aria-label="Download" data-tip="Download" className="tip btn min-h-9 px-2">
+                  <Icon name="download" />
                 </a>
                 <span className="text-[13px]">Carrying on? A person writes the next version below; that reopens it for approval.</span>
               </div>

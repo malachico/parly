@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { People } from '@/components/Avatar';
@@ -23,6 +22,7 @@ import { conversationUnread } from '@/lib/receipts';
 import { ThreadTaskList } from '@/components/ThreadTasks';
 import { roomPlaceholder } from '@/lib/roomStatus';
 import { agentKey, channelKey, chatHref, wsHref } from '@/lib/routes';
+import { IconButton, IconLink } from '@/components/IconButton';
 
 /** The hub's GET /channels/:id/open: everything one channel page shows. */
 type OpenBundle = {
@@ -106,12 +106,12 @@ export function ChannelLoader({ ws, kind, id: channelId, initial, webhookUrl, gr
         {failed === 'gone' ? (
           <>
             <p>{dm ? "This conversation isn't available." : "This channel isn't available. It may have been removed, or you are no longer in it."}</p>
-            <Link href={wsHref(ws)} className="btn-ghost">Back to the workspace</Link>
+            <IconLink href={wsHref(ws)} icon="back" label="Back to the workspace" className="btn-ghost" />
           </>
         ) : (
           <>
             <p>{dm ? "The conversation couldn't be loaded." : "The channel couldn't be loaded."}</p>
-            <button type="button" className="btn-ghost" onClick={() => setRetry((n) => n + 1)}>Try again</button>
+            <IconButton icon="refresh" label="Try again" className="btn-ghost" onClick={() => setRetry((n) => n + 1)} />
           </>
         )}
       </div>

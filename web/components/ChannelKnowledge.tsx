@@ -9,6 +9,7 @@ import { ErrorNote } from '@/components/ui';
 import { type GraphEntries, listGraphEntries, threadGraphSummary } from '@/lib/actions/graph';
 import { appendPage } from '@/lib/knowledge';
 import { knowledgeHref } from '@/lib/routes';
+import { IconButton } from '@/components/IconButton';
 
 // ponytail: unbounded per-tab caches, first page / summary only; refreshed on every open.
 const pageCache = new Map<string, GraphEntries>();
@@ -67,7 +68,7 @@ export function ChannelKnowledge({ ws, channelId }: { ws: string; channelId: str
         </Link>
       </li>)}
     </ul>
-    {data?.nextCursor && <button type="button" className="btn-ghost w-full" disabled={loading} onClick={more}>{loading ? 'Loading…' : 'Load more'}</button>}
+    {data?.nextCursor && <IconButton icon="chevron-down" label={loading ? 'Loading…' : 'Load more'} className="btn-ghost w-full" disabled={loading} onClick={more} />}
   </div>;
 }
 

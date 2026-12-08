@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { IconButton } from '@/components/IconButton';
 
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
@@ -316,12 +317,12 @@ export function JumpToLatest({ target }: { target: string }) {
   }, [target]);
   if (!far) return null;
   return (
-    <button
-      type="button"
+    <IconButton
+      icon="arrow-down"
+      label="Jump to latest"
+      tipAlign="end"
       onClick={() => document.getElementById(target)?.scrollTo({ top: Number.MAX_SAFE_INTEGER, behavior: 'smooth' })}
-      className="sticky bottom-3 left-full z-10 mr-1 flex h-9 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm font-medium shadow-md hover:bg-[var(--subtle)]"
-    >
-      Latest ↓
-    </button>
+      className="sticky bottom-3 left-full z-10 mr-1 flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] shadow-md hover:bg-[var(--subtle)]"
+    />
   );
 }

@@ -39,6 +39,7 @@ import {
   type UndoAction,
 } from '@/components/crew-canvas/helpers';
 import { buildContextMenuItems, buildPaletteItems, type CanvasContextMenu } from '@/components/crew-canvas/palette';
+import { IconButton } from '@/components/IconButton';
 
 // Local state that resets whenever the server sends a new value. Adjusting during render
 // (instead of an effect) skips one stale render; a `key` would remount and lose zoom/selection.
@@ -1152,13 +1153,13 @@ export function CrewCanvas({
         >
           <span>{undoToast.text}</span>
           {(undoToast.addChannelId || undoToast.removeChannelId || undoToast.boxes) && (
-            <button
-              type="button"
+            <IconButton
+              icon="undo"
+              label="Undo"
+              iconSize={16}
               onClick={handleUndo}
-              className="h-8 cursor-pointer rounded-lg bg-[var(--bg)] px-3 text-[13px] font-semibold text-[var(--fg)]"
-            >
-              Undo
-            </button>
+              className="h-8 cursor-pointer rounded-lg bg-[var(--bg)] px-2 text-[var(--fg)]"
+            />
           )}
         </div>
       )}

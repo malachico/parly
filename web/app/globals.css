@@ -227,9 +227,19 @@ summary:focus-visible,
 .tip[data-tip]:focus-visible::after {
   opacity: 1;
 }
-/* Touch screens have no hover: a tapped tab shows its label while it's the current one. */
+/* Near the top of the screen the label goes below; at a right edge it hangs leftward. */
+.tip[data-tip-side='bottom']::after {
+  @apply top-full bottom-auto mt-1.5 mb-0;
+}
+.tip[data-tip-align='end']::after {
+  @apply right-0 left-auto;
+  transform: none;
+}
+/* Touch screens have no hover: a tapped tab shows its label while it's the current one,
+   and an icon button shows its label while pressed (long-press reads it without acting). */
 @media (hover: none) {
-  .tip[data-tip][aria-current='page']::after {
+  .tip[data-tip][aria-current='page']::after,
+  .tip[data-tip]:active::after {
     opacity: 1;
   }
 }

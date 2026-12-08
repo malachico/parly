@@ -12,7 +12,7 @@ export function AddSiblingButton({ action, suggested, className, disabledHint }:
   if (disabledHint) {
     return (
       <>
-        <button type="button" onClick={() => setOpen(true)} className={`${className} opacity-40`} aria-label={`Add agent on this client: ${disabledHint}`} title={disabledHint}>
+        <button type="button" onClick={() => setOpen(true)} className={`tip ${className} opacity-40`} aria-label={`Add agent on this client: ${disabledHint}`} data-tip={disabledHint}>
           <Icon name="bot-plus" size={18} />
         </button>
         <Dialog open={open} onClose={() => setOpen(false)} title="Add agent on this client">
@@ -23,7 +23,7 @@ export function AddSiblingButton({ action, suggested, className, disabledHint }:
   }
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={className} aria-label="Add agent on this client" title="Add agent on this client">
+      <button type="button" onClick={() => setOpen(true)} className={`tip ${className}`} aria-label="Add agent on this client" data-tip="Add agent on this client">
         <Icon name="bot-plus" size={18} />
       </button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Add agent on this client">

@@ -10,7 +10,7 @@ export function EditDescriptionButton({ action, description, className }: { acti
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={className} aria-label="Edit description" title="Edit description">
+      <button type="button" onClick={() => setOpen(true)} className={`tip ${className}`} aria-label="Edit description" data-tip="Edit description">
         <Icon name="settings" size={18} />
       </button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Edit description">

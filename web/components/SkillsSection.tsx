@@ -4,6 +4,7 @@ import { ErrorNote } from '@/components/ui';
 import { setScopeSkillOn } from '@/lib/actions';
 import type { ScopedSkillView, SkillAttachmentSource, SkillSummaryView, SkillType } from '@/lib/hub';
 import { skillsHref } from '@/lib/routes';
+import { IconLink } from '@/components/IconButton';
 
 type UnifiedSkillRow = {
   id: string;
@@ -195,18 +196,24 @@ export function SkillsSection({
         </div>
         {canManage && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <Link
+            <IconLink
               href={skillsHref(ws, 'new', { type: primaryType, scope, scopeId: targetId })}
-              className="btn min-h-8 shrink-0 px-2.5 text-xs"
+              icon="plus"
+              label={`New ${primaryType}`}
+              iconSize={16}
+              className="btn min-h-8 shrink-0 px-2.5 text-xs capitalize"
             >
-              + New {primaryType}
-            </Link>
-            <Link
+              {primaryType}
+            </IconLink>
+            <IconLink
               href={skillsHref(ws, 'new', { type: primaryType === 'process' ? 'skill' : 'process', scope, scopeId: targetId })}
-              className="btn-ghost min-h-8 shrink-0 px-2.5 text-xs"
+              icon="plus"
+              label={`New ${primaryType === 'process' ? 'skill' : 'process'}`}
+              iconSize={16}
+              className="btn-ghost min-h-8 shrink-0 px-2.5 text-xs capitalize"
             >
-              + New {primaryType === 'process' ? 'skill' : 'process'}
-            </Link>
+              {primaryType === 'process' ? 'skill' : 'process'}
+            </IconLink>
           </div>
         )}
       </div>

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
-import { Icon } from '@/components/Icon';
+import { IconButton } from '@/components/IconButton';
 import { QUOTE_REPLY_EVENT, QuotePreview, type Quote } from '@/components/MessageQuote';
 import { uploadFile } from '@/lib/upload';
 import { sendInConversation } from '@/lib/actions';
@@ -476,13 +476,9 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
         <p role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--bad-bg)] px-3 py-2 text-sm text-[var(--bad-fg)]">
           {failedPayload ? `Not sent: ${error}` : error}
           {failedPayload ? (
-            <button type="button" className="font-medium underline" onClick={() => send(failedPayload)}>
-              Retry
-            </button>
+            <IconButton icon="refresh" label="Retry" iconSize={16} className="min-h-7 px-1" onClick={() => send(failedPayload)} />
           ) : (
-            <button type="button" aria-label="Dismiss" className="ms-auto px-1" onClick={() => setError(null)}>
-              ×
-            </button>
+            <IconButton icon="close" label="Dismiss" iconSize={16} tipAlign="end" className="ms-auto min-h-7 px-1" onClick={() => setError(null)} />
           )}
         </p>
       )}
@@ -498,7 +494,7 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
       )}
       {quote && <div className="relative pe-8" aria-label="Replying to message">
         <QuotePreview quote={quote} quoteKey={draftKey} />
-        <button type="button" aria-label="Cancel reply" title="Cancel reply" className="absolute end-0 top-1 p-1" onClick={() => setQuote(undefined)}>×</button>
+        <IconButton icon="close" label="Cancel reply" iconSize={16} tipAlign="end" className="absolute end-0 top-1 p-1" onClick={() => setQuote(undefined)} />
       </div>}
       <form
         className={`relative flex flex-wrap items-end gap-x-1.5 gap-y-1.5 rounded-2xl border bg-[var(--surface)] px-1.5 py-1.5 shadow-[0_1px_2px_rgba(23,22,28,0.05)] sm:flex-col sm:flex-nowrap sm:items-stretch sm:gap-2 sm:px-3 sm:py-2.5 ${dragging ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/30' : 'border-[var(--border-strong)]'}`}
@@ -619,14 +615,7 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
                     </span>
                   )}
                   {a.status === 'failed' && <span className="sr-only">{a.error}</span>}
-                  <button
-                    type="button"
-                    aria-label={`Remove ${a.name}`}
-                    onClick={() => remove(a)}
-                    className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-black/60 text-xs leading-none text-white hover:bg-black/80"
-                  >
-                    ×
-                  </button>
+                  <IconButton icon="close" label={`Remove ${a.name}`} iconSize={12} tipAlign="end" onClick={() => remove(a)} className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-black/60 text-white hover:bg-black/80" />
                 </li>
               ) : (
                 <li
@@ -637,14 +626,7 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
                   {a.status === 'uploading' && <span role="status" aria-label="Uploading" className="size-3 shrink-0 animate-spin rounded-full border-2 border-[var(--muted)] border-t-transparent" />}
                   <span className="truncate">{a.name}</span>
                   <span className="shrink-0 text-[var(--muted)]">{a.status === 'failed' ? `· ${a.error}` : formatSize(a.size)}</span>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${a.name}`}
-                    onClick={() => remove(a)}
-                    className="ml-0.5 shrink-0 rounded px-1 text-[var(--muted)] hover:bg-[var(--subtle)]"
-                  >
-                    ×
-                  </button>
+                  <IconButton icon="close" label={`Remove ${a.name}`} iconSize={12} tipAlign="end" onClick={() => remove(a)} className="ml-0.5 shrink-0 rounded px-1 text-[var(--muted)] hover:bg-[var(--subtle)]" />
                 </li>
               ),
             )}
@@ -742,17 +724,14 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
                 </svg>
               </button>
             )}
-            <button
-              className="btn-primary size-9 px-0 sm:size-auto sm:px-5"
-              title={uploading ? 'Waiting for uploads to finish' : 'Enter'}
+            <IconButton
+              type="submit"
+              icon="send"
+              label={uploading ? 'Waiting for uploads to finish' : 'Send'}
+              tipAlign="end"
+              className="btn-primary size-9 px-0"
               disabled={uploading || (!text.trim() && !ready.length)}
-            >
-              <span className="hidden sm:inline">Send</span>
-              <span className="sm:hidden" aria-hidden>
-                <Icon name="send" size={18} />
-              </span>
-              <span className="sr-only sm:hidden">Send</span>
-            </button>
+            />
           </div>
         </div>
       </form>

@@ -23,6 +23,7 @@ import { presenceLabel } from '@/lib/presence';
 import { agentHref, channelHref, chatHref, dmHref } from '@/lib/routes';
 import { Tip } from '@/components/Tip';
 import { RowSkeleton } from '@/components/PanelSkeleton';
+import { IconButton } from '@/components/IconButton';
 
 // First page of each agent's log, so reopening a drawer shows it at once while it refreshes.
 const dayCache = new Map<string, AgentDayView>();
@@ -98,14 +99,15 @@ export function NeedsYouPopover({
         >
           open thread
         </Link>
-        <button
-          type="button"
-          aria-label="Close"
+        <IconButton
+          icon="close"
+          label="Close"
+          iconSize={12}
+          tipSide="bottom"
+          tipAlign="end"
           onClick={onClose}
-          className="ml-auto inline-flex size-7 items-center justify-center rounded-lg bg-[var(--subtle)] text-xs"
-        >
-          ✕
-        </button>
+          className="ml-auto inline-flex size-7 items-center justify-center rounded-lg bg-[var(--subtle)]"
+        />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--subtle)] px-3.5 py-3">
         <Markdown text={item.text} className="text-[15px] leading-relaxed" />
@@ -244,14 +246,15 @@ export function AgentDayDrawer({
             {p.text}
           </span>
         </div>
-        <button
-          type="button"
-          aria-label="Close"
+        <IconButton
+          icon="close"
+          label="Close"
+          iconSize={16}
+          tipSide="bottom"
+          tipAlign="end"
           onClick={onClose}
           className="ml-auto inline-flex size-9 items-center justify-center rounded-[9px] bg-[var(--subtle)] hover:bg-[var(--border)]"
-        >
-          ✕
-        </button>
+        />
       </div>
 
       <ol className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto px-5 py-4">
@@ -262,9 +265,7 @@ export function AgentDayDrawer({
         ) : failed ? (
           <li role="alert" className="flex flex-col items-center gap-3 py-6 text-center text-sm text-[var(--muted)]">
             Couldn&apos;t load {agent.name}&apos;s updates.
-            <button type="button" className="btn-ghost" onClick={() => setRetry((r) => r + 1)}>
-              Try again
-            </button>
+            <IconButton icon="refresh" label="Try again" className="btn-ghost" onClick={() => setRetry((r) => r + 1)} />
           </li>
         ) : updates.length === 0 ? (
           <li className="py-6 text-center text-sm text-[var(--muted)]">No updates posted in the last week.</li>

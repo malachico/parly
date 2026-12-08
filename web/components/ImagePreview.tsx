@@ -164,10 +164,10 @@ export function ImagePreview({ src, name }: { src: string; name: string }) {
                 {Math.round(zoom.scale * 100)}%
               </button>
             )}
-            <a href={src} target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" className="btn-ghost min-h-9 bg-black/50 px-2.5 text-white">
-              ↗
+            <a href={src} target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" data-tip="Open in a new tab" data-tip-side="bottom" className="tip btn-ghost min-h-9 bg-black/50 px-2.5 text-white">
+              <Icon name="external" size={16} />
             </a>
-            <button type="button" aria-label="Close" onClick={() => ref.current?.close()} className="btn-ghost min-h-9 bg-black/50 px-2.5 text-white">
+            <button type="button" aria-label="Close" data-tip="Close" data-tip-side="bottom" data-tip-align="end" onClick={() => ref.current?.close()} className="tip btn-ghost min-h-9 bg-black/50 px-2.5 text-white">
               <Icon name="close" size={16} />
             </button>
           </div>

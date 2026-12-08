@@ -5,6 +5,7 @@ import { Empty, KindBadge, PageHeader } from '@/components/ui';
 import { adminAgentHref, adminGet, type AdminRow } from '@/lib/admin';
 import { ago } from '@/lib/labels';
 import { plural } from '@/lib/plural';
+import { IconButton, IconLink } from '@/components/IconButton';
 
 export const metadata = { title: 'Admin · Agents' };
 
@@ -51,7 +52,7 @@ export default async function AdminAgents({ searchParams }: Props) {
         {sp.kind && <input type="hidden" name="kind" value={sp.kind} />}
         {sp.filter && <input type="hidden" name="filter" value={sp.filter} />}
         <input name="q" defaultValue={sp.q} placeholder="Name, id, email, owner or URL" className="input min-w-0 flex-1" aria-label="Search agents" />
-        <button className="btn">Search</button>
+        <IconButton type="submit" icon="search" label="Search" className="btn" />
       </form>
 
       <div className="space-y-2">
@@ -95,9 +96,7 @@ export default async function AdminAgents({ searchParams }: Props) {
       {total > PAGE && (
         <nav className="flex items-center justify-between text-sm" aria-label="Pages">
           {offset > 0 ? (
-            <Link href={href({ offset: String(Math.max(0, offset - PAGE)) })} className="btn">
-              ← Newer
-            </Link>
+            <IconLink href={href({ offset: String(Math.max(0, offset - PAGE)) })} icon="back" label="Newer" className="btn min-h-9 px-2" />
           ) : (
             <span />
           )}
@@ -105,9 +104,7 @@ export default async function AdminAgents({ searchParams }: Props) {
             {offset + 1}–{Math.min(offset + PAGE, total)} of {total}
           </span>
           {offset + PAGE < total ? (
-            <Link href={href({ offset: String(offset + PAGE) })} className="btn">
-              Older →
-            </Link>
+            <IconLink href={href({ offset: String(offset + PAGE) })} icon="forward" label="Older" tipAlign="end" className="btn min-h-9 px-2" />
           ) : (
             <span />
           )}

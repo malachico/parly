@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { DOC_CATEGORIES, DOCS, searchDocs, type DocCategory } from '@/lib/docs';
 import { plural } from '@/lib/plural';
+import { IconButton } from '@/components/IconButton';
 
 export function DocsHub() {
   const [query, setQuery] = useState('');
@@ -65,16 +66,15 @@ export function DocsHub() {
         <div className="card py-8 text-center">
           <p className="font-medium">No documentation articles matched &ldquo;{query}&rdquo;.</p>
           <p className="muted mt-1 text-sm">Try another keyword or clear the filter to browse all {DOCS.length} guides.</p>
-          <button
-            type="button"
+          <IconButton
+            icon="close"
+            label="Show all documentation"
             onClick={() => {
               setQuery('');
               setActiveCategory('All');
             }}
             className="btn mt-4"
-          >
-            Show all documentation
-          </button>
+          />
         </div>
       ) : (
         <div className="space-y-8">

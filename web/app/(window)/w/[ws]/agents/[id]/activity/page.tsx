@@ -6,6 +6,7 @@ import { Avatar } from '@/components/Avatar';
 import { Empty } from '@/components/ui';
 import { hub, HubError, me, type Agent, type Conversation } from '@/lib/hub';
 import { agentHref, dmHref } from '@/lib/routes';
+import { IconLink } from '@/components/IconButton';
 
 type Props = { params: Promise<{ ws: string; id: string }> };
 
@@ -36,10 +37,7 @@ export default async function BotActivityPage({ params }: Props) {
             </Link>
           </span>
         </div>
-        <Link href={dmHref(ws, agent.id)} className="btn ml-auto min-h-9 shrink-0 px-3" title={`Message ${agent.name}`}>
-          <span className="sm:hidden">Message</span>
-          <span className="hidden sm:inline">Message {agent.name}</span>
-        </Link>
+        <IconLink href={dmHref(ws, agent.id)} icon="chat" label={`Message ${agent.name}`} tipSide="bottom" tipAlign="end" className="btn ml-auto min-h-9 shrink-0 px-2" />
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-7">
         <div className="mx-auto flex max-w-3xl flex-col gap-4">

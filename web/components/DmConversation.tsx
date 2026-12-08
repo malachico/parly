@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { BackToConversations } from '@/components/BackToConversations';
 import { Avatar, type People } from '@/components/Avatar';
 import { Composer } from '@/components/Composer';
-import { Icon } from '@/components/Icon';
+import { IconLink } from '@/components/IconButton';
 import { LiveTimeline } from '@/components/LiveTimeline';
 import { MarkRead } from '@/components/MarkRead';
 import { JumpToLatest, LoadOlder } from '@/components/ScrollToBottom';
@@ -82,22 +82,16 @@ export function DmConversation({ ws, conversationKey: key, bundle, postCount, pa
         </Link>
         {!person && other.ownerId === me.id && other.hosted && <WarmComputer agentId={other.id} />}
         {!person && other.ownerId === me.id && (
-          <Link href={botActivityHref(ws, other.id)} className="btn-ghost ml-auto hidden min-h-9 sm:inline-flex">
-            All its conversations
-          </Link>
+          <IconLink href={botActivityHref(ws, other.id)} icon="chat" label="All its conversations" tipSide="bottom" tipAlign="end" className="btn-ghost ml-auto hidden min-h-9 shrink-0 px-2 sm:inline-flex" />
         )}
-        {/* On a phone: an icon (the name above can be long); from sm up, the word. */}
-        <Link
+        <IconLink
           href={agentHref(ws, other.id)}
-          aria-label={`${other.name}'s profile`}
-          title="Profile"
-          className={`btn-ghost min-h-9 shrink-0 px-2 sm:px-3 ${!person && other.ownerId === me.id ? 'sm:ml-0' : 'sm:ml-auto'}`}
-        >
-          <span className="sm:hidden">
-            <Icon name="person" size={18} />
-          </span>
-          <span className="hidden sm:inline">Profile</span>
-        </Link>
+          icon="person"
+          label={`${other.name}'s profile`}
+          tipSide="bottom"
+          tipAlign="end"
+          className={`btn-ghost min-h-9 shrink-0 px-2 ${!person && other.ownerId === me.id ? '' : 'ml-auto'}`}
+        />
       </>
     );
     if (!person && other.ownerId !== me.id && (!other.public || (workspace.room?.mySide && workspace.room.sides.some((s) => s.id === other.ownerId)))) readOnly = guest ? `${other.name} talks to visitors in the public channels here, not in direct messages. Post at one of the tables.` : `Only ${other.name}'s owner can message it in private. Talk to it in a channel you share.`;

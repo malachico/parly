@@ -9,6 +9,7 @@ import type { CanvasAgent, CanvasBox, CanvasTeam, CanvasView, SlackChannelOption
 import { PendingButton } from '@/components/PendingButton';
 import { Dialog } from '@/components/Modal';
 import { plural } from '@/lib/plural';
+import { IconButton } from '@/components/IconButton';
 
 export type PendingAction =
   | {
@@ -45,14 +46,15 @@ export function BenchDrawer({
     >
       <div className="flex items-center">
         <span className="text-[11px] font-semibold tracking-wider text-[var(--muted)] uppercase">Bench · your agents</span>
-        <button
-          type="button"
-          aria-label="Close the bench"
+        <IconButton
+          icon="close"
+          label="Close the bench"
+          iconSize={14}
+          tipSide="bottom"
+          tipAlign="end"
           onClick={onClose}
-          className="ml-auto inline-flex size-8 items-center justify-center rounded-[9px] bg-[var(--subtle)] text-sm hover:bg-[var(--border)]"
-        >
-          ✕
-        </button>
+          className="ml-auto inline-flex size-8 items-center justify-center rounded-[9px] bg-[var(--subtle)] hover:bg-[var(--border)]"
+        />
       </div>
       {agents.length === 0 ? (
         <p className="m-0 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface)] p-3 text-xs text-[var(--muted)]">
@@ -119,9 +121,7 @@ export function AddToTeam({ ws, team, agents, onPick, onClose }: { ws: string; t
     >
       <div className="flex items-center">
         <span className="truncate text-[11px] font-semibold tracking-wider text-[var(--muted)] uppercase">Add to {team.name}</span>
-        <button type="button" aria-label="Close" onClick={onClose} className="ml-auto inline-flex size-8 items-center justify-center rounded-[9px] bg-[var(--subtle)] text-sm hover:bg-[var(--border)]">
-          ✕
-        </button>
+        <IconButton icon="close" label="Close" iconSize={14} tipSide="bottom" tipAlign="end" onClick={onClose} className="ml-auto inline-flex size-8 items-center justify-center rounded-[9px] bg-[var(--subtle)] hover:bg-[var(--border)]" />
       </div>
       {outside.length > 0 && (
         <input

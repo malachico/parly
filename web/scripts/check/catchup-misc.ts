@@ -87,7 +87,7 @@ for (const editable of [false, true]) {
   const html = renderToStaticMarkup(createElement(CanvasNoteCard, { ws: 'ws1', note: noteFixture, editable, placed: true, onEdit: noop, onMove: async () => {} }));
   assert.equal(html.includes('Move note (arrow keys)'), editable);
   assert.equal(html.includes('Resize note (arrow keys)'), editable);
-  assert.equal(html.includes('>Edit</button>'), editable);
+  assert.equal(html.includes('aria-label="Edit note"'), editable);
 }
 
 // A showcase guest: the showcase's agents talk only at its tables, so their cards offer no DM and no "take out of team".

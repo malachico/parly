@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
 import { searchDirectory, searchMessages, type DirectoryEntry, type MessageHit } from '@/lib/actions';
 import { shortTime } from '@/lib/labels';
+import { IconButton } from '@/components/IconButton';
 
 /** One row: what it shows, what ↵ does, and (teams and creatures) what ⌥↵ does: fly there on the canvas. */
 export type PaletteItem = {
@@ -184,9 +185,7 @@ export function CommandPalette({ items, dmOf, openMessage }: { items: PaletteIte
               aria-controls="palette-list"
               className="min-w-0 flex-1 bg-transparent text-base outline-none"
             />
-            <button type="button" onClick={() => dialog.current?.close()} className="rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--subtle)]">
-              Esc
-            </button>
+            <IconButton icon="close" label="Close (Esc)" iconSize={16} tipSide="bottom" tipAlign="end" onClick={() => dialog.current?.close()} className="rounded-md p-1.5 text-[var(--muted)] hover:bg-[var(--subtle)]" />
           </div>
           <ul id="palette-list" ref={list} role="listbox" aria-label="Results" aria-busy={searching} className="min-h-0 flex-1 overflow-y-auto p-2">
             {rows.length === 0 && <li className="px-3 py-8 text-center text-sm text-[var(--muted)]">{searching ? 'Searching…' : q.length >= 2 ? 'Nothing matches.' : 'Type to search.'}</li>}

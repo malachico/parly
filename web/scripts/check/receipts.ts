@@ -28,9 +28,9 @@ assert.equal(html.match(/Seen by Bot/g)?.length, 2); // aria label and tooltip
 assert.ok(html.indexOf('Seen by Bot') > html.indexOf('m2') && html.indexOf('Seen by Bot') < html.indexOf('m3'));
 assert.ok(!/working on it|typing-dots/.test(html));
 
-// A channel post links to its thread, with the replies at a glance (or a visible Reply link before the first reply).
+// A channel post links to its thread, with the replies at a glance (or a Reply icon link before the first reply).
 const channelEmpty = renderToStaticMarkup(createElement(Timeline, { messages: [post], meId: 'me', hrefBase: '/c', people, channel: true, threads: {} }));
-assert.match(channelEmpty, />Reply</);
+assert.match(channelEmpty, /aria-label="Reply" data-tip="Reply"[^>]*href="\/c\?thread=m1"/);
 const channel = renderToStaticMarkup(createElement(Timeline, { messages: [post], meId: 'me', hrefBase: '/c', people, channel: true, threads: { m1: { count: 2, lastAt: post.at, people: ['bot'] } } }));
 assert.match(channel, /Reply in thread/);
 assert.match(channel, /2 replies/);

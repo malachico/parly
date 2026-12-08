@@ -6,6 +6,7 @@ import { Timeline, ThreadView } from '@/components/Thread';
 import { ScrollToBottom } from '@/components/ScrollToBottom';
 import { hub, HubError, me, type Agent, type ConversationPage } from '@/lib/hub';
 import { botActivityHref, dmHref } from '@/lib/routes';
+import { IconLink } from '@/components/IconButton';
 
 type Props = { params: Promise<{ ws: string; id: string; key: string }>; searchParams: Promise<{ thread?: string }> };
 
@@ -69,10 +70,7 @@ export default async function BotConversationPage({ params, searchParams }: Prop
           </h1>
           <span className="truncate text-[13px] text-[var(--muted)]">{open ? 'Thread' : 'Read-only'}</span>
         </div>
-        <Link href={dmHref(ws, agent.id)} className="btn ml-auto min-h-9 shrink-0 px-3" title={`Message ${agent.name}`}>
-          <span className="sm:hidden">Message</span>
-          <span className="hidden sm:inline">Message {agent.name}</span>
-        </Link>
+        <IconLink href={dmHref(ws, agent.id)} icon="chat" label={`Message ${agent.name}`} tipSide="bottom" tipAlign="end" className="btn ml-auto min-h-9 shrink-0 px-2" />
       </header>
       <p className="hidden border-b border-[var(--border)] bg-[var(--subtle)] px-4 py-2 text-center text-[13px] text-[var(--muted)] sm:block">
         You&apos;re viewing {agent.name}&apos;s conversation{isChannel ? ` in ${other}` : ` with ${other}`} · read-only

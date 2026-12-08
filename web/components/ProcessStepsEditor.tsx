@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { ProcessStepView } from '@/lib/hub';
+import { IconButton } from '@/components/IconButton';
 
 type EditableProcessStep = {
   key: string;
@@ -89,9 +90,7 @@ export function ProcessStepsEditor({
             Each row sets the role, what they do, the expected output, the transition gate, and an optional linked skill.
           </p>
         </div>
-        <button type="button" onClick={addStep} className="btn min-h-8 px-2.5 text-xs">
-          ＋ Add step
-        </button>
+        <IconButton icon="plus" label="Add step" tipAlign="end" onClick={addStep} className="btn min-h-8 px-2" />
       </div>
 
       <ol className="space-y-3">
@@ -105,33 +104,31 @@ export function ProcessStepsEditor({
                 Step {i + 1}
               </span>
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
+                <IconButton
+                  icon="arrow-up"
+                  label={`Move step ${i + 1} up`}
+                  iconSize={14}
                   onClick={() => moveStep(i, -1)}
                   disabled={i === 0}
-                  aria-label={`Move step ${i + 1} up`}
-                  className="rounded px-1.5 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--subtle)] disabled:opacity-30"
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
+                  className="rounded p-1 text-[var(--muted)] hover:bg-[var(--subtle)] disabled:opacity-30"
+                />
+                <IconButton
+                  icon="arrow-down"
+                  label={`Move step ${i + 1} down`}
+                  iconSize={14}
                   onClick={() => moveStep(i, 1)}
                   disabled={i === steps.length - 1}
-                  aria-label={`Move step ${i + 1} down`}
-                  className="rounded px-1.5 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--subtle)] disabled:opacity-30"
-                >
-                  ↓
-                </button>
+                  className="rounded p-1 text-[var(--muted)] hover:bg-[var(--subtle)] disabled:opacity-30"
+                />
                 {steps.length > 1 && (
-                  <button
-                    type="button"
+                  <IconButton
+                    icon="trash"
+                    label={`Remove step ${i + 1}`}
+                    iconSize={14}
+                    tipAlign="end"
                     onClick={() => removeStep(i)}
-                    aria-label={`Remove step ${i + 1}`}
-                    className="rounded px-1.5 py-0.5 text-xs text-[var(--bad-fg)] hover:bg-[var(--subtle)]"
-                  >
-                    Remove
-                  </button>
+                    className="rounded p-1 text-[var(--bad-fg)] hover:bg-[var(--subtle)]"
+                  />
                 )}
               </div>
             </div>

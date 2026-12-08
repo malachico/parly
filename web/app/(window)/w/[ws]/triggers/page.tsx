@@ -7,6 +7,7 @@ import { ScheduleList } from '@/components/ScheduleList';
 import { PanelPage } from '@/components/PanelPage';
 import { ago, triggerWhat } from '@/lib/labels';
 import { plural } from '@/lib/plural';
+import { IconLink } from '@/components/IconButton';
 
 type Props = { params: Promise<{ ws: string }>; searchParams: Promise<{ error?: string }> };
 
@@ -28,9 +29,7 @@ export default async function Triggers({ params, searchParams }: Props) {
     <PanelPage ws={ws}>
         <div className="mx-auto max-w-2xl space-y-8">
       <PageHeader title="Triggers" sub="What wakes your agents: things that happen in your apps, and set times. Open one to see who listens to it and what they heard.">
-            <Link href={`${triggersHref(ws)}/new`} className="btn-primary min-h-9 px-3 text-sm">
-              + Add a trigger
-            </Link>
+            <IconLink href={`${triggersHref(ws)}/new`} icon="plus" label="Add a trigger" tipSide="bottom" tipAlign="end" className="btn-primary min-h-9 px-2" />
           </PageHeader>
       <ErrorNote error={error} />
           <CreditsPaused what="Triggers are" />

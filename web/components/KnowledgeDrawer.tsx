@@ -8,6 +8,7 @@ import { NeighbourMap } from '@/components/graph/NeighbourMap';
 import { RowSkeleton } from '@/components/PanelSkeleton';
 import { type GraphNodeDetails, graphNode } from '@/lib/actions/graph';
 import { connectionGroups, entryUrl, KIND_NAME, sourceLinks, trailTo } from '@/lib/knowledge';
+import { IconButton } from '@/components/IconButton';
 
 // `for` is the requested id: the hub may answer with a merged entry's canonical id instead.
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'gone' } | { state: 'ok'; for: string; details: GraphNodeDetails };
@@ -136,9 +137,7 @@ export function KnowledgeDrawer({ ws, id }: { ws: string; id: string }) {
         {load.state === 'error' && (
           <div className="space-y-2 py-6 text-center text-sm">
             <p role="alert" className="text-[var(--bad-fg)]">Couldn’t load this entry.</p>
-            <button type="button" className="btn btn-ghost" onClick={() => setRetry((r) => r + 1)}>
-              Try again
-            </button>
+            <IconButton icon="refresh" label="Try again" className="btn btn-ghost" onClick={() => setRetry((r) => r + 1)} />
           </div>
         )}
         {load.state === 'ok' && <Details ws={ws} details={load.details} depth={depth} setDepth={setDepth} />}

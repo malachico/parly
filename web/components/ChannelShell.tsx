@@ -31,6 +31,7 @@ import {
   type ThreadPayload,
 } from '@/lib/thread-nav';
 import { runViewTransition } from '@/lib/viewTransition';
+import { IconButton } from '@/components/IconButton';
 
 type ChannelShellProps = {
   ws: string;
@@ -348,13 +349,7 @@ export function ChannelShell({
           <p role="alert" className="text-sm text-[var(--bad-fg)]">
             {viewState.error}
           </p>
-          <button
-            type="button"
-            className="btn min-h-9 px-3 text-sm"
-            onClick={() => void controller.retryThread(viewState.threadId)}
-          >
-            Retry
-          </button>
+          <IconButton icon="refresh" label="Retry" className="btn min-h-9 px-3 text-sm" onClick={() => void controller.retryThread(viewState.threadId)} />
         </div>
       </aside>
     );

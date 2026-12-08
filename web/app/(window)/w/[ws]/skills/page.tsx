@@ -7,6 +7,7 @@ import { deleteSkillAction, setScopeSkillOn } from '@/lib/actions';
 import { hub, meOrLogin, type ScopedSkillView, type SkillSummaryView } from '@/lib/hub';
 import { appsHref, skillsHref, triggersHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
+import { IconLink } from '@/components/IconButton';
 
 type Props = {
   params: Promise<{ ws: string }>;
@@ -81,8 +82,8 @@ export default async function SkillsLibraryPage({ params, searchParams }: Props)
         <div className="mx-auto max-w-2xl space-y-6">
           <PageHeader title="Skills & Processes" sub="Create reusable playbooks once and attach them plug-and-play to any agent, channel, or your whole workspace.">
             <div className="flex flex-wrap items-center gap-2">
-              <Link href={skillsHref(ws, 'new', { type: 'skill' })} className="btn-primary min-h-9 px-3 text-sm">+ New skill</Link>
-              <Link href={skillsHref(ws, 'new', { type: 'process' })} className="btn min-h-9 px-3 text-sm">+ New process</Link>
+              <IconLink href={skillsHref(ws, 'new', { type: 'skill' })} icon="plus" label="New skill" tipSide="bottom" className="btn-primary min-h-9 px-3 text-sm">Skill</IconLink>
+              <IconLink href={skillsHref(ws, 'new', { type: 'process' })} icon="plus" label="New process" tipSide="bottom" tipAlign="end" className="btn min-h-9 px-3 text-sm">Process</IconLink>
             </div>
           </PageHeader>
           <ErrorNote error={error} />
@@ -157,10 +158,10 @@ export default async function SkillsLibraryPage({ params, searchParams }: Props)
                       </Link>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {s.readOnly ? (
-                          <Link href={skillsHref(ws, s.id)} className="btn-ghost min-h-8 px-2.5 text-xs">View</Link>
+                          <IconLink href={skillsHref(ws, s.id)} icon="eye" label={`View ${s.name}`} iconSize={16} tipAlign="end" className="btn-ghost min-h-8 px-2" />
                         ) : (
                           <>
-                            <Link href={skillsHref(ws, s.id, { edit: '1' })} className="btn-ghost min-h-8 px-2.5 text-xs">Edit</Link>
+                            <IconLink href={skillsHref(ws, s.id, { edit: '1' })} icon="edit" label={`Edit ${s.name}`} iconSize={16} className="btn-ghost min-h-8 px-2" />
                             <form action={deleteSkillAction.bind(null, ws, s.id)}>
                               <PendingButton confirm="Yes, delete" className="btn-ghost min-h-8 px-2.5 text-xs text-[var(--bad-fg)]">Delete</PendingButton>
                             </form>

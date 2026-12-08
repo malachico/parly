@@ -6,6 +6,8 @@ import { hub, type Agent, type Conversation } from '@/lib/hub';
 import { ago, shortTime } from '@/lib/labels';
 import { agentHref, botActivityHref, dmHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
+import { IconLink } from '@/components/IconButton';
+import { Icon } from '@/components/Icon';
 
 /** How many of its conversations the profile lists; the rest are on its conversations page. */
 const RECENT = 8;
@@ -70,12 +72,11 @@ export async function AgentProfile({ agent, ws, children }: { agent: Agent; ws: 
       {agent.authProblem && <p className="rounded-lg bg-[var(--bad-bg)] px-4 py-3 text-sm text-[var(--bad-fg)]">The hub can&apos;t sign in to it: {agent.authProblem}</p>}
       <p className="max-w-prose">{agent.description || <span className="muted">No description</span>}</p>
       <div className="flex flex-wrap items-center gap-2">
-        <Link href={dmHref(ws, agent.id)} className="btn-primary">
+        <Link href={dmHref(ws, agent.id)} className="btn-primary inline-flex items-center gap-1.5">
+          <Icon name="chat" size={16} />
           Message
         </Link>
-        <Link href={agentHref(ws, agent.id)} className="btn">
-          Full profile
-        </Link>
+        <IconLink href={agentHref(ws, agent.id)} icon="person" label="Full profile" className="btn min-h-9 px-2" />
         {children}
       </div>
       <section className="flex flex-col gap-3">

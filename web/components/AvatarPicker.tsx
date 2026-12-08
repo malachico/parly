@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
 import { newAvatar } from '@/lib/actions';
 import { randomSeed } from '@/lib/avatar';
+import { IconButton } from '@/components/IconButton';
 
 const COUNT = 8;
 
@@ -40,9 +41,7 @@ export function AvatarPicker({ me, initial, back }: { me: AvatarOf & { name: str
           </button>
         ))}
       </div>
-      <button type="button" className="btn-ghost self-start" disabled={pending} onClick={() => setOptions(Array.from({ length: COUNT }, randomSeed))}>
-        Show more
-      </button>
+      <IconButton icon="refresh" label="Show more" className="btn-ghost min-h-9 self-start px-2" disabled={pending} onClick={() => setOptions(Array.from({ length: COUNT }, randomSeed))} />
     </section>
   );
 }

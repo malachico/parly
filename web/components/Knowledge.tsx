@@ -10,6 +10,7 @@ import { type GraphEntries, type GraphEntry, listGraphEntries } from '@/lib/acti
 import { appendPage, groupByKind, isFillingIn, KIND_LABEL, KNOWLEDGE_KINDS, type KnowledgeKind, searchQuery } from '@/lib/knowledge';
 import { plural } from '@/lib/plural';
 import { knowledgeHref } from '@/lib/routes';
+import { IconButton } from '@/components/IconButton';
 
 // Opens only on ?entry=, so its code loads on first open instead of with the page.
 const KnowledgeDrawer = dynamic(() => import('@/components/KnowledgeDrawer').then((m) => m.KnowledgeDrawer), { ssr: false });
@@ -111,17 +112,14 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
               autoComplete="off"
             />
             {q && (
-              <button type="button" aria-label="Clear search" className="absolute top-1/2 right-0 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-[8px] text-[var(--muted)] hover:bg-[var(--subtle)] hover:text-[var(--fg)]" onClick={() => setQ('')}>
+              <button type="button" aria-label="Clear search" data-tip="Clear search" data-tip-align="end" className="tip absolute top-1/2 right-0 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-[8px] text-[var(--muted)] hover:bg-[var(--subtle)] hover:text-[var(--fg)]" onClick={() => setQ('')}>
                 <Icon name="close" size={14} />
               </button>
             )}
           </label>
           <div role="group" aria-label="View" className="ml-auto inline-flex rounded-[11px] bg-[var(--subtle)] p-0.5">
             {(['graph', 'list'] as const).map((v) => (
-              <button key={v} type="button" aria-pressed={view === v} className={seg(view === v)} onClick={() => setView(v)}>
-                <Icon name={v === 'graph' ? 'graph' : 'menu'} size={14} />
-                <span className="max-sm:sr-only">{v === 'graph' ? 'Graph' : 'List'}</span>
-              </button>
+              <IconButton key={v} icon={v === 'graph' ? 'graph' : 'menu'} label={v === 'graph' ? 'Graph' : 'List'} iconSize={14} tipSide="bottom" aria-pressed={view === v} className={seg(view === v)} onClick={() => setView(v)} />
             ))}
           </div>
         </div>
@@ -145,9 +143,7 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
       {data.error && data.entries.length > 0 && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--subtle)] px-3 py-2 text-sm">
           <span>Showing previous results — couldn’t update</span>
-          <button type="button" className="btn btn-ghost min-h-10" disabled={loading} onClick={() => setRetry((n) => n + 1)}>
-            Retry
-          </button>
+          <IconButton icon="refresh" label="Retry" className="btn btn-ghost min-h-10" disabled={loading} onClick={() => setRetry((n) => n + 1)} />
         </div>
       )}
 
@@ -158,9 +154,7 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
               <p className="font-medium">Couldn’t load knowledge</p>
               <p className="text-[var(--muted)]">Check your connection and try again.</p>
             </div>
-            <button type="button" className="btn" disabled={loading} onClick={() => setRetry((n) => n + 1)}>
-              Retry
-            </button>
+            <IconButton icon="refresh" label="Retry" className="btn" disabled={loading} onClick={() => setRetry((n) => n + 1)} />
           </div>
         ) : groups.length === 0 ? (
           loading ? (
@@ -168,16 +162,15 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
           ) : (
             <div className="card space-y-3 text-sm">
               <p className="font-medium">{query ? `No matches for “${q.trim()}”${kind ? ` in ${KIND_LABEL[kind].toLowerCase()}` : ''}` : `No ${kind ? KIND_LABEL[kind].toLowerCase() : 'entries'} yet`}</p>
-              <button
-                type="button"
+              <IconButton
+                icon="close"
+                label="Clear search and filters"
                 className="btn min-h-10"
                 onClick={() => {
                   setQ('');
                   setKind(undefined);
                 }}
-              >
-                Clear search and filters
-              </button>
+              />
             </div>
           )
         ) : view === 'graph' ? (
@@ -213,9 +206,7 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
       </div>
 
       {data.nextCursor && groups.length > 0 && (
-        <button type="button" className="btn btn-ghost w-full" disabled={loading} onClick={more}>
-          {loading ? 'Loading…' : 'Load more'}
-        </button>
+        <IconButton icon="chevron-down" label={loading ? 'Loading…' : 'Load more'} className="btn btn-ghost w-full" disabled={loading} onClick={more} />
       )}
 
       {selected && <KnowledgeDrawer ws={ws} id={selected} />}

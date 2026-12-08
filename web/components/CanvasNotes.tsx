@@ -7,6 +7,7 @@ import { ImagePreview } from '@/components/ImagePreview';
 import { saveCanvasNote } from '@/lib/actions/canvas';
 import { uploadFile } from '@/lib/upload';
 import type { CanvasBox, CanvasNote } from '@/lib/hub';
+import { IconButton } from '@/components/IconButton';
 
 export function noteFileHref(ws: string, note: string, file: string) {
   return `/api/workspaces/${encodeURIComponent(ws)}/notes/${encodeURIComponent(note)}/files/${encodeURIComponent(file)}`;
@@ -66,7 +67,7 @@ export function CanvasNoteCard({ ws, note, editable, scale = 1, placed = false, 
     className="relative flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-[var(--border-strong)] bg-[var(--surface)] shadow-sm">
     <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3">
       {placed && editable ? <button type="button" disabled={busy} {...handle('move')} aria-label="Move note (arrow keys)" className="min-h-11 flex-1 cursor-grab touch-none text-left text-sm font-semibold">Note</button> : <span className="flex-1 text-sm font-semibold">Note</span>}
-      {editable && <button type="button" onClick={onEdit} disabled={busy} className="min-h-11 px-2 text-sm text-[var(--accent)]">Edit</button>}
+      {editable && <IconButton icon="edit" label="Edit note" tipAlign="end" onClick={onEdit} disabled={busy} className="min-h-11 px-2 text-[var(--accent)]" />}
     </header>
     <div className="min-h-0 overflow-auto p-4 select-text touch-pan-y"><NoteContent ws={ws} note={note} /></div>
     {error && <p role="alert" className="px-4 pb-2 text-sm text-[var(--bad-fg)]">{error}</p>}
@@ -114,9 +115,9 @@ export function NoteEditor({ ws, note, canvas, onSaved, onDelete, onClose }: {
     className="m-auto max-h-[calc(100dvh-24px)] w-[min(640px,calc(100vw-24px))] overflow-y-auto rounded-[24px] border border-[var(--border)] bg-[var(--bg)] p-5 text-[var(--fg)] shadow-xl backdrop:bg-black/30">
     <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex flex-col gap-4">
       <div className="flex items-center gap-3"><h2 id="note-editor-title" className="flex-1 text-lg font-bold">{note ? 'Edit note' : 'Add note'}</h2><button type="button" disabled={busy} onClick={onClose} className="btn">Cancel</button></div>
-      <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => setPreview(!preview)} aria-pressed={preview} className="btn">{preview ? 'Write Markdown' : 'Preview'}</button><label className={`btn ${busy ? 'opacity-50' : ''}`}>Add image / GIF<input type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" disabled={busy} className="sr-only" onChange={(event) => { void attach(event.target.files); event.target.value = ''; }} /></label></div>
+      <div className="flex flex-wrap gap-2"><IconButton icon={preview ? 'edit' : 'eye'} label={preview ? 'Write Markdown' : 'Preview'} disabled={busy} onClick={() => setPreview(!preview)} aria-pressed={preview} className="btn" /><label className={`btn ${busy ? 'opacity-50' : ''}`}>Add image / GIF<input type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" disabled={busy} className="sr-only" onChange={(event) => { void attach(event.target.files); event.target.value = ''; }} /></label></div>
       {preview ? <div className="min-h-40 rounded-xl border border-[var(--border)] p-3"><Markdown text={text || 'Nothing to preview yet.'} /></div> : <label className="flex flex-col gap-2 text-sm">Markdown<textarea disabled={busy} autoFocus aria-label="Note Markdown" value={text} onChange={(event) => setText(event.target.value)} maxLength={20_000} rows={7} className="input w-full resize-y font-mono" placeholder="Write a note…" /></label>}
-      {files.map((file) => <div key={file.id} className="flex min-w-0 flex-col gap-2 rounded-xl border border-[var(--border)] p-2"><div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-sm">{file.name}</span><button type="button" aria-label={`Remove ${file.name}`} disabled={busy} onClick={() => setFiles(files.filter((item) => item.id !== file.id))} className="btn">Remove</button></div><NoteImage src={note?.files.some((item) => item.id === file.id) ? noteFileHref(ws, note.id, file.id) : `/api/files/${encodeURIComponent(file.id)}`} name={file.name} /></div>)}
+      {files.map((file) => <div key={file.id} className="flex min-w-0 flex-col gap-2 rounded-xl border border-[var(--border)] p-2"><div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-sm">{file.name}</span><IconButton icon="trash" label={`Remove ${file.name}`} tipAlign="end" disabled={busy} onClick={() => setFiles(files.filter((item) => item.id !== file.id))} className="btn" /></div><NoteImage src={note?.files.some((item) => item.id === file.id) ? noteFileHref(ws, note.id, file.id) : `/api/files/${encodeURIComponent(file.id)}`} name={file.name} /></div>)}
       <p className="text-xs text-[var(--muted)]">Images use the same retention policy as chat uploads (90 days by default).</p>
       {error && <p role="alert" className="text-sm text-[var(--bad-fg)]">{error}</p>}
       {confirmDelete && <div role="group" aria-label="Confirm delete note" className="rounded-xl border border-[var(--bad-fg)] p-3 text-sm"><p>Delete this note for everyone?</p><div className="mt-2 flex gap-2"><button type="button" disabled={busy} className="btn" onClick={async () => { setBusy(true); try { await onDelete(); } catch (error) { setError(error instanceof Error ? error.message : 'Could not delete note'); } finally { setBusy(false); } }}>Delete note</button><button type="button" disabled={busy} className="btn" onClick={() => setConfirmDelete(false)}>Keep note</button></div></div>}
