@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { memo, type ReactNode } from 'react';
 import { AccountMenu, CanvasMenu, WorkspaceMenu, type MenuWorkspace } from '@/components/AccountMenu';
-import { AskParly } from '@/components/AskParly';
 import { Avatar } from '@/components/Avatar';
 import { NewTeamDialog } from '@/components/CanvasModals';
 import { PendingButton } from '@/components/PendingButton';
@@ -553,7 +552,7 @@ export const CanvasWorld = memo(function CanvasWorld({
 });
 
 /** The signed-in viewer, as the canvas pages pass it down. */
-export type CanvasMe = { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean; assistant?: boolean };
+export type CanvasMe = { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean };
 /** The viewer's plan and credits left. */
 export type CanvasBilling = { plan: 'free' | 'pro' | 'team'; leftUsd?: number; used: number; billedTo?: { name: string; owner?: boolean }; blockedBy?: 'budget' | 'credits' };
 
@@ -663,7 +662,6 @@ export function CanvasChrome({
           ? 'Scroll or pinch to zoom · drag to pan · click a team to fly in, double-click to open its chat'
           : 'Drag a creature onto another team to add it · click one to see all its teams'}
       </div>
-      {me.assistant && <AskParly ws={ws} cards={cards} />}
 
       <div
         onPointerDown={(e) => e.stopPropagation()}

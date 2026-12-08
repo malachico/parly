@@ -900,7 +900,7 @@ export function CrewCanvas({
     >
       <NeedsYouTitle count={needsYouCount} />
       <HiddenBehindPanel ws={ws}>
-      {cards && <CanvasCards ws={ws} guest={guest} teams={orderedCardTeams} joinable={guest ? [] : joinableChannels} agentsById={agentsById} meId={me.id} askParly={me.assistant} onLog={(id) => setOpenDayAgentId(id)} onAdd={setAddTo} notes={notes.length ? <section aria-label="Workspace notes" className="flex flex-col gap-3"><h2 className="text-base font-bold">Notes</h2>{noteCards(false)}</section> : undefined} onboarding={isFirstRun ? onboarding : undefined} onCreated={isFirstRun && hasAgents ? setAddTo : undefined} />}
+      {cards && <CanvasCards ws={ws} guest={guest} teams={orderedCardTeams} joinable={guest ? [] : joinableChannels} agentsById={agentsById} meId={me.id} onLog={(id) => setOpenDayAgentId(id)} onAdd={setAddTo} notes={notes.length ? <section aria-label="Workspace notes" className="flex flex-col gap-3"><h2 className="text-base font-bold">Notes</h2>{noteCards(false)}</section> : undefined} onboarding={isFirstRun ? onboarding : undefined} onCreated={isFirstRun && hasAgents ? setAddTo : undefined} />}
 
       {/* Empty-workspace onboarding follows the next useful step */}
       {!cards && isFirstRun && !showNewTeam && (
