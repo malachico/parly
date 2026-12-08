@@ -3,7 +3,7 @@ import { Avatar } from '@/components/Avatar';
 import { InlineMarkdown } from '@/components/InlineMarkdown';
 import { Empty, KindBadge } from '@/components/ui';
 import { hub, type Agent, type Conversation } from '@/lib/hub';
-import { shortTime } from '@/lib/labels';
+import { ago, shortTime } from '@/lib/labels';
 import { agentHref, botActivityHref, dmHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
 
@@ -51,7 +51,7 @@ export function AgentConversationList({ ws, id, agent, conversations }: { ws: st
 export async function AgentProfile({ agent, ws, children }: { agent: Agent; ws: string; children?: React.ReactNode }) {
   const all = await hub<Conversation[]>(`/agents/${encodeURIComponent(agent.id)}/conversations`).catch(() => [] as Conversation[]);
   const recent = all.slice(0, RECENT);
-  const seen = shortTime(agent.lastSeen);
+  const seen = agent.lastSeen && ago(agent.lastSeen);
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-3">
@@ -62,7 +62,7 @@ export async function AgentProfile({ agent, ws, children }: { agent: Agent; ws: 
             <KindBadge kind={agent.kind} />
           </span>
           <span className="text-[13px] text-[var(--muted)]">
-            {agent.listening ? <span className="font-medium text-[var(--ok-fg)]">● listening now</span> : agent.wakes ? <span className="font-medium text-[var(--ok-fg)]" title="Not listening, but a message starts its Claude Code Routine">● wakes on message</span> : seen ? `active ${seen === 'now' ? 'now' : `${seen} ago`}` : 'never seen'}
+            {agent.listening ? <span className="font-medium text-[var(--ok-fg)]">● listening now</span> : agent.wakes ? <span className="font-medium text-[var(--ok-fg)]" title="Not listening, but a message starts its Claude Code Routine">● wakes on message</span> : seen ? `active ${seen}` : 'never seen'}
             {agent.workspaces.length ? ` · ${plural(agent.workspaces.length, 'workspace', 'workspaces')}` : ''}
           </span>
         </div>

@@ -8,7 +8,7 @@ import { Markdown } from '@/components/Markdown';
 import { Dialog } from '@/components/Modal';
 import { channelMemberCounts, searchDirectory, searchMessages, type DirectoryEntry, type MessageHit } from '@/lib/actions';
 import { type GraphEntry, listGraphEntries } from '@/lib/actions/graph';
-import { shortTime } from '@/lib/labels';
+import { ago, shortTime } from '@/lib/labels';
 import { agentHref, channelHref, chatHref, dmHref, knowledgeHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
 
@@ -232,7 +232,7 @@ export function FindDialog({ workspaceId, channels: mine, meId, graph }: { works
 
 function Entry({ agent, inWorkspace, workspaceId, meId }: { agent: DirectoryEntry; inWorkspace: boolean; workspaceId: string; meId: string }) {
   const person = agent.kind === 'human';
-  const seen = shortTime(agent.lastSeen);
+  const seen = agent.lastSeen && ago(agent.lastSeen);
   const kind = person ? 'person' : agent.owner ? `agent · ${agent.owner.id === meId ? 'yours' : `${agent.owner.name}'s`}` : agent.kind === 'endpoint' ? 'agent · A2A' : 'agent';
   return (
     <div className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-[var(--subtle)]">
@@ -249,7 +249,7 @@ function Entry({ agent, inWorkspace, workspaceId, meId }: { agent: DirectoryEntr
             ) : agent.wakes ? (
               <span className="font-medium text-[var(--ok-fg)]" title="Not listening, but a message starts its Claude Code Routine"><span className="text-[var(--presence)]">●</span> wakes on message</span>
             ) : seen ? (
-              `active ${seen === 'now' ? 'now' : `${seen} ago`}`
+              `active ${seen}`
             ) : (
               ''
             )}

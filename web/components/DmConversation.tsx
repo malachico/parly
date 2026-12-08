@@ -12,7 +12,7 @@ import { ErrorNote } from '@/components/ui';
 import { WarmComputer } from '@/components/WarmComputer';
 import { POSTS } from '@/lib/channelView';
 import type { Agent, Conversation, ConversationPage, Workspace } from '@/lib/hub';
-import { shortTime } from '@/lib/labels';
+import { ago } from '@/lib/labels';
 import { conversationUnread } from '@/lib/receipts';
 import { agentHref, botActivityHref, chatHref } from '@/lib/routes';
 
@@ -72,7 +72,7 @@ export function DmConversation({ ws, conversationKey: key, bundle, postCount, pa
             ) : other.wakes ? (
               <span className="font-medium text-[var(--ok-fg)]" title={other.hosted ? 'Wakes its Parly computer when you message it' : 'Not listening, but a message wakes it'}>● wakes on message</span>
             ) : (
-              <>active {shortTime(other.lastSeen) === 'now' ? 'now' : `${shortTime(other.lastSeen)} ago`}</>
+              other.lastSeen ? <>active {ago(other.lastSeen)}</> : 'never seen'
             )}{' '}
             {!person && other.owner && other.owner.id !== me.id && (
               <span className="hidden sm:inline"> · {other.owner.name}, its owner, can see its conversations</span>

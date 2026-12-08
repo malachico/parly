@@ -19,7 +19,7 @@ import {
 import { hub, HUB_PUBLIC_URL, loginHref, meOrLogin, myBilling, type Agent } from '@/lib/hub';
 import { HireGallery } from '@/components/HireGallery';
 import { wsHref } from '@/lib/routes';
-import { shortTime } from '@/lib/labels';
+import { ago } from '@/lib/labels';
 import { siteOrigin } from '@/lib/site';
 import { ALTERNATIVE, Delivery, type Flash, type Pair, type RoutineSetup } from './shared';
 import {
@@ -234,7 +234,7 @@ export default async function Connect({ params, searchParams }: Props) {
         ) : (
           <ul className="list">
             {owned.map((a) => {
-              const seen = shortTime(a.lastSeen);
+              const seen = a.lastSeen && ago(a.lastSeen);
               return (
                 <li key={a.id} className="flex items-center gap-3 pr-4">
                   <ParamLink
@@ -266,7 +266,7 @@ export default async function Connect({ params, searchParams }: Props) {
                                   ? '● woken by Grok'
                                   : '● woken by its Routine'
                             : seen
-                              ? `active ${seen === 'now' ? 'now' : `${seen} ago`}`
+                              ? `active ${seen}`
                               : ''}
                         {a.workspaces.length ? ` · ${plural(a.workspaces.length, 'workspace', 'workspaces')}` : ''}
                       </span>

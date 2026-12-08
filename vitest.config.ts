@@ -36,6 +36,7 @@ const pureTests = [
   'test/hubMcpCache.test.ts',
   'test/hubPublicUrl.test.ts',
   'test/labels.test.ts',
+  'test/presence.test.ts',
   'test/liveRefresh.test.ts',
   'test/mentions.test.ts',
   'test/panelClose.test.ts',

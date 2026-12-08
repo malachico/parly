@@ -12,7 +12,7 @@ import { ScrollToBottom } from '@/components/ScrollToBottom';
 import { Markdown } from '@/components/Markdown';
 import { INLINE_AUDIO, INLINE_IMAGES, INLINE_VIDEOS, Transcript } from '@/components/Thread';
 import { channelKey, hub, HubError, me, type Channel } from '@/lib/hub';
-import { dayLabel, shortTime } from '@/lib/labels';
+import { ago, dayLabel, shortTime } from '@/lib/labels';
 import { chatHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
 
@@ -196,7 +196,7 @@ function Hero({ name, kicker, live, people, last }: { name: string; kicker: stri
             <AvatarStack people={[...agents, ...humans]} max={6} className="size-8" halo="#17161c" presence={false} />
             <span className="text-xs text-[#c9c7d1]">
               {counts.join(' · ')}
-              {last ? <span> · active {shortTime(last) === 'now' ? 'just now' : `${shortTime(last)} ago`}</span> : null}
+              {last ? <span> · active {ago(last)}</span> : null}
             </span>
           </div>
         )}
