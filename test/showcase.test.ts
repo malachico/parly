@@ -3,7 +3,7 @@ import { LlmMeter } from '../src/llm/llm.js';
 import { CREDIT_MICROS } from '../src/billing/billing.js';
 import { createHub } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { isShowcaseJudge, runShowcaseCloudTool, _fetchUrlForTest } from '../src/hub/showcase.js';
+import { isShowcaseJudge, runShowcaseCloudTool } from '../src/hub/showcase.js';
 import { crew, testConfig, testDb } from './helpers.js';
 
 const JUDGE = 'judge-agent-id';
@@ -117,6 +117,7 @@ describe('isShowcaseJudge', () => {
 });
 
 describe('fetch_url (SSRF-safe)', () => {
+  const _fetchUrlForTest = (url: string, f: typeof fetch) => runShowcaseCloudTool({} as never, {} as never, 'fetch_url', { url }, f);
   const ok = (body: string, type = 'text/html', status = 200) =>
     new Response(body, { status, headers: { 'content-type': type } });
 

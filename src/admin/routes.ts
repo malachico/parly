@@ -29,10 +29,9 @@ export function adminRouter(admin: Admin, billing: Billing): Router {
     return { ok: true };
   }));
 
-  /** Anyone signed in with Google: `{plan}` (pro-monthly or pro-yearly), joining the Pro waitlist. Emailed to super admins; listed at /admin/leads.
-   * ponytail: the old path stays until a web deploy that calls /leads is live; drop it after. */
+  /** Anyone signed in with Google: `{plan}` (pro-monthly or pro-yearly), joining the Pro waitlist. Emailed to super admins; listed at /admin/leads. */
   router.post(
-    ['/leads', '/enterprise-leads'],
+    '/leads',
     json(async (req) => {
       const me = agentOf(req);
       if (!me) throw new HubError('unauthorized', 'Sign in first');
@@ -115,7 +114,7 @@ export function adminRouter(admin: Admin, billing: Billing): Router {
     }),
   );
 
-  router.get(['/admin/leads', '/admin/enterprise-leads'], json(async (req) => admin.leads(num(req.query.limit))));
+  router.get('/admin/leads', json(async (req) => admin.leads(num(req.query.limit))));
 
   router.get('/admin/client-requests', json(async (req) => admin.clientRequests(num(req.query.limit))));
 

@@ -158,18 +158,6 @@ export class GraphStore {
     return id;
   }
 
-  /** Stores (or replaces) a node's embedding; one per node. `channelId` lets `$vectorSearch` pre-filter a channel scope. */
-  async upsertEmbedding(embedding: { workspaceId: string; conversationId: string; nodeId: string; kind: GraphNodeKind; model: string; vector: number[] }): Promise<void> {
-    if (!this.options.enabled) return;
-    const { workspaceId, conversationId, nodeId, kind, model, vector } = embedding;
-    const now = new Date().toISOString();
-    await this.db.execute(() => this.db.mongoDb.collection<{ _id: string }>(EMBEDDINGS).updateOne(
-      { _id: idOf(workspaceId, conversationId, kind, nodeId) },
-      { $set: { model, vector, channelId: channelOf(conversationId), updatedAt: now }, $setOnInsert: { workspaceId, conversationId, kind, key: nodeId, nodeId, createdAt: now } },
-      { upsert: true },
-    ));
-  }
-
   /** Deletes the scope's nodes and embeddings, and every edge with either end in it. */
   /**
    * Deletes a scope's graph. `keepIncomingSupersedes` (a thread rebuild only) keeps other conversations' supersedes

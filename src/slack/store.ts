@@ -119,10 +119,6 @@ export class SlackStore extends BridgeQueue<SlackOut> {
     await this.installs.doc(teamId).update({ problem });
   }
 
-  async removeInstall(teamId: string): Promise<void> {
-    await this.installs.doc(teamId).delete();
-  }
-
   async identity(teamId: string, slackUserId: string): Promise<SlackIdentity | undefined> {
     return (await this.db.collection(COLLECTIONS.slackIdentities).doc(`${teamId}:${slackUserId}`).get()).data() as SlackIdentity | undefined;
   }
@@ -132,10 +128,6 @@ export class SlackStore extends BridgeQueue<SlackOut> {
     const identity: SlackIdentity = { teamId, slackUserId, agentId, at: new Date().toISOString() };
     await this.db.collection(COLLECTIONS.slackIdentities).doc(`${teamId}:${slackUserId}`).set(identity);
     return identity;
-  }
-
-  async unlinkIdentity(teamId: string, slackUserId: string): Promise<void> {
-    await this.db.collection(COLLECTIONS.slackIdentities).doc(`${teamId}:${slackUserId}`).delete();
   }
 
   /**

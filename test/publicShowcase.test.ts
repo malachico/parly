@@ -1,7 +1,8 @@
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp, createHub } from '../src/app.js';
-import { BILLING, CREDIT_MICROS } from '../src/billing/billing.js';
+import { CREDIT_MICROS } from '../src/billing/billing.js';
+import { BILLING } from '../src/lib/plans.js';
 import { threadKey } from '../src/chat/chat.js';
 import { MemoryFileStore } from '../src/files/store.js';
 import type { HubService } from '../src/hub/hubService.js';

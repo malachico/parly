@@ -10,7 +10,8 @@ function setup(dailyCapMicros = 250_000) {
   const db = testDb();
   const graph = new GraphStore(db, new LlmMeter(db, 1_000_000), { enabled: true, dailyCapMicros });
   const count = (name: string, filter: object = {}) => db.execute(() => db.mongoDb.collection(name).countDocuments(filter));
-  return { db, graph, count };
+  const embed = (workspaceId: string, conversationId: string) => db.execute(() => db.mongoDb.collection('graph_embeddings').insertOne({ workspaceId, conversationId }));
+  return { db, graph, count, embed };
 }
 
 describe('GraphStore', () => {
@@ -31,15 +32,15 @@ describe('GraphStore', () => {
   });
 
   it('purges only the scope, plus edges with either end in it', async () => {
-    const { graph, count } = setup();
+    const { graph, count, embed } = setup();
     const node = (workspaceId: string, conversationId: string) => graph.upsertNode({ workspaceId, conversationId, kind: 'topic', title: conversationId });
     const x = (await node('w', 'x'))!;
     const y = (await node('w', 'y'))!;
     const z = (await node('w', 'z'))!;
     const other = (await node('w2', 'x'))!;
-    await graph.upsertEmbedding({ workspaceId: 'w', conversationId: 'x', nodeId: x, kind: 'topic', model: 'm', vector: [1, 2] });
-    await graph.upsertEmbedding({ workspaceId: 'w', conversationId: 'y', nodeId: y, kind: 'topic', model: 'm', vector: [3, 4] });
-    await graph.upsertEmbedding({ workspaceId: 'w2', conversationId: 'x', nodeId: other, kind: 'topic', model: 'm', vector: [5, 6] });
+    await embed('w', 'x');
+    await embed('w', 'y');
+    await embed('w2', 'x');
     await graph.upsertEdge({ workspaceId: 'w', kind: 'rel', from: { id: y, conversationId: 'y' }, to: { id: x, conversationId: 'x' } });
     await graph.upsertEdge({ workspaceId: 'w', kind: 'rel', from: { id: x, conversationId: 'x' }, to: { id: z, conversationId: 'z' } });
     await graph.upsertEdge({ workspaceId: 'w', kind: 'rel', from: { id: y, conversationId: 'y' }, to: { id: z, conversationId: 'z' } });
@@ -70,13 +71,13 @@ describe('GraphStore', () => {
   });
 
   it('purges a channel with its threads, edges on either end, and nothing else', async () => {
-    const { graph, count } = setup();
+    const { graph, count, embed } = setup();
     const node = (conversationId: string) => graph.upsertNode({ workspaceId: 'w', conversationId, kind: 'topic', title: conversationId });
     const chan = (await node('channel:c1'))!;
     const thread = (await node('thread:c1:p1'))!;
     const keep = (await node('channel:c10'))!; // id prefix of another channel must not match
     const keepThread = (await node('thread:c10:p1'))!;
-    await graph.upsertEmbedding({ workspaceId: 'w', conversationId: 'thread:c1:p1', nodeId: thread, kind: 'topic', model: 'm', vector: [1] });
+    await embed('w', 'thread:c1:p1');
     await graph.upsertEdge({ workspaceId: 'w', kind: 'rel', from: { id: thread, conversationId: 'thread:c1:p1' }, to: { id: keep, conversationId: 'channel:c10' } });
     await graph.upsertEdge({ workspaceId: 'w', kind: 'rel', from: { id: keep, conversationId: 'channel:c10' }, to: { id: chan, conversationId: 'channel:c1' } });
     await graph.upsertEdge({ workspaceId: 'w', kind: 'rel', from: { id: keep, conversationId: 'channel:c10' }, to: { id: keepThread, conversationId: 'thread:c10:p1' } });

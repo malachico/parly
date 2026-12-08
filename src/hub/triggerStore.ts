@@ -26,12 +26,6 @@ export class TriggerStore {
     return this.db.collection(COLLECTIONS.triggerListeners);
   }
 
-  async addSource(s: Omit<TriggerSource, 'id' | 'createdAt'> & { id?: string }): Promise<TriggerSource> {
-    const record: TriggerSource = { ...s, id: s.id ?? newId(), createdAt: new Date().toISOString() };
-    await this.sources.doc(record.id).set(record);
-    return record;
-  }
-
   /**
    * Returns an existing active source for `(ownerId, slug, config, connectedAccountId)` or creates one so concurrent
    * `ensureSource` calls never duplicate active sources or Composio watches. Upsert runs before the

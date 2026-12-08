@@ -138,4 +138,3 @@ export async function runShowcaseCloudTool(
   return { ok: false, error: `No showcase tool ${name}` };
 }
 
-export { fetchUrl as _fetchUrlForTest };

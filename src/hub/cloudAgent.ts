@@ -113,9 +113,6 @@ const PARLY_TOOLS = [
   },
 ];
 
-/** Built-in cloud-agent tool declarations (Parly channel reader + native GitHub App outbound tools). */
-export const CLOUD_TOOLS = [...PARLY_TOOLS, ...GITHUB_CLOUD_TOOLS];
-
 /** How many earlier messages of the conversation a cloud agent sees with each turn. */
 const HISTORY = 16;
 /** The same for an event (a trigger's email, a webhook): it stands on its own, and earlier events are just older ones. */

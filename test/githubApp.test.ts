@@ -2,11 +2,11 @@ import type { AddressInfo } from 'node:net';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createApp, createHub } from '../src/app.js';
-import { CLOUD_TOOLS } from '../src/hub/cloudAgent.js';
 import { appsOf } from '../src/hub/cloudTools.js';
 import { Composio, POPULAR } from '../src/hub/composio.js';
 import {
   APP_JWT_EXP_SECONDS,
+  GITHUB_CLOUD_TOOLS,
   GITHUB_PUT_FILE_MAX_BYTES,
   GITHUB_WRITE_TOOL_NAMES,
   GitHubApp,
@@ -241,8 +241,8 @@ describe('GitHub App outbound auth and cloud tools', () => {
     expect(apps).toEqual(['linear']);
   });
 
-  it('wires github_comment and github_open_pr into CLOUD_TOOLS and CloudAgents when credentials are configured', async () => {
-    expect(CLOUD_TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(['github_comment', 'github_open_pr']));
+  it('wires github_comment and github_open_pr into GITHUB_CLOUD_TOOLS and CloudAgents when credentials are configured', async () => {
+    expect(GITHUB_CLOUD_TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(['github_comment', 'github_open_pr']));
 
     const ghCalls: { url: string; auth: string; body?: unknown }[] = [];
     const githubFetch = (async (url: string, init?: RequestInit) => {
@@ -408,7 +408,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
   });
 
   it('allows cloud agents with Read on GitHub to run github_pr_diff, github_pr_files, and github_get_content', async () => {
-    expect(CLOUD_TOOLS.map((t) => t.name)).toEqual(
+    expect(GITHUB_CLOUD_TOOLS.map((t) => t.name)).toEqual(
       expect.arrayContaining(['github_pr_diff', 'github_pr_files', 'github_get_content', 'github_comment', 'github_open_pr']),
     );
 
@@ -714,7 +714,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
   });
 
   it('supports github_list_dir (directory and recursive tree), batch multi-path github_get_content, and sharp 404 errors', async () => {
-    expect(CLOUD_TOOLS.map((t) => t.name)).toEqual(
+    expect(GITHUB_CLOUD_TOOLS.map((t) => t.name)).toEqual(
       expect.arrayContaining(['github_pr_diff', 'github_pr_files', 'github_list_dir', 'github_get_content', 'github_comment', 'github_open_pr']),
     );
 

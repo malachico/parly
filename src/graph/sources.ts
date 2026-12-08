@@ -26,25 +26,6 @@ export interface GraphSourceReaders {
 const EXCERPT = 280;
 
 /**
- * Whether a reader may see a node with `source`: conversations and room docs by canRead, skills by canAccessSkill.
- * Fails closed on a missing or unknown source. The checks are injected so the graph read filter can call this.
- */
-export async function canReadGraphSource(
-  source: GraphSource | undefined,
-  checks: { canRead: (conversationId: string) => Promise<boolean>; canAccessSkill: (skillId: string) => Promise<boolean> },
-): Promise<boolean> {
-  switch (source?.kind) {
-    case 'conversation':
-    case 'room_doc':
-      return source.conversationId ? checks.canRead(source.conversationId) : false;
-    case 'skill':
-      return source.skillId ? checks.canAccessSkill(source.skillId) : false;
-    default:
-      return false;
-  }
-}
-
-/**
  * Mirrors a room document or skill as a graph node: metadata only (title, a short excerpt, ids), no LLM call.
  * A room doc is a 'doc' node on the room's shared channel; a skill is a 'skill' node in the workspace it is scoped to.
  * ponytail: unscoped and agent-scoped skills have no workspace to live in, so they get no node; add one when the graph reads skills across workspaces.

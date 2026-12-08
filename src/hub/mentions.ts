@@ -4,13 +4,8 @@
  * read as "@Dana". A mention needs a non-word character (or nothing) before the "@" and after the name,
  * so an email address is not a mention. An agent named "<Owner>'s <Name>" can also be "@<Name>" when no other
  * member goes by that: "@hermes" for "Malachi's Hermes" (typed by hand in Slack, which can't autocomplete agents).
- */
-export function mentionsIn(text: string, members: { id: string; name: string }[]): string[] {
-  return mentions(text, members).ids;
-}
-
-/**
- * mentionsIn, plus "@<word>" for everyone (but the sender) whose channel role has that word: "@reviewer" reaches
+ *
+ * Plus "@<word>" for everyone (but the sender) whose channel role has that word: "@reviewer" reaches
  * the role "Code reviewer". Names go first, the sender's included, so "@Dana" never reads as a role. noRole: the
  * words no one else holds, when the channel has roles at all.
  */

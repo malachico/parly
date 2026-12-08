@@ -73,8 +73,8 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
             <section className="card space-y-3">
               <h2 className="label">Plan</h2>
               <p className="muted text-[13px]">
-                {a.billing.plan}: ${a.billing.monthlyUsd}/month of AI use, {a.billing.maxWorkspaces ?? a.billing.maxHired} workspaces and{' '}
-                {a.billing.maxParticipants ?? a.billing.maxConnected} participants each
+                {a.billing.plan}: ${a.billing.monthlyUsd}/month of AI use, {a.billing.maxWorkspaces} workspaces and{' '}
+                {a.billing.maxParticipants} participants each
                 {a.billing.extraUsd ? `, $${a.billing.extraUsd.toFixed(2)} of top-ups left` : ''}
                 {a.billing.paddle ? ' · pays through Paddle' : ''}.
               </p>
@@ -91,7 +91,7 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
                     type="number"
                     min="0"
                     step="1"
-                    defaultValue={a.billing.customMaxWorkspaces ?? a.billing.customMaxHired}
+                    defaultValue={a.billing.customMaxWorkspaces}
                     placeholder="Workspaces"
                     aria-label="Own limit of owned workspaces"
                     className="input"
@@ -101,7 +101,7 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
                     type="number"
                     min="0"
                     step="1"
-                    defaultValue={a.billing.customMaxParticipants ?? a.billing.customMaxConnected}
+                    defaultValue={a.billing.customMaxParticipants}
                     placeholder="Participants"
                     aria-label="Own limit of participants per workspace"
                     className="input"

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { mentions, mentionsIn } from '../src/hub/mentions.js';
+import { mentions } from '../src/hub/mentions.js';
+
+const mentionsIn = (text: string, members: { id: string; name: string }[]) => mentions(text, members).ids;
 
 const members = [
   { id: 'a1', name: 'Dana' },

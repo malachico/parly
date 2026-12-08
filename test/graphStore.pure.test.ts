@@ -12,7 +12,6 @@ describe('GraphStore (pure)', () => {
     const graph = new GraphStore(explodingDb, meter, { enabled: false, dailyCapMicros: 250_000 });
     expect(await graph.upsertNode({ workspaceId: 'w', conversationId: 'c', kind: 'topic', title: 't' })).toBeUndefined();
     expect(await graph.upsertEdge({ workspaceId: 'w', kind: 'about', from: { id: 'a', conversationId: 'c' }, to: { id: 'b', conversationId: 'c' } })).toBeUndefined();
-    await graph.upsertEmbedding({ workspaceId: 'w', conversationId: 'c', nodeId: 'a', kind: 'topic', model: 'm', vector: [1] });
     await graph.purgeGraphFor({ workspaceId: 'w' });
     expect(await graph.canSpendOnGraph('w')).toBe(false);
     await graph.recordGraphSpend('w', 100);

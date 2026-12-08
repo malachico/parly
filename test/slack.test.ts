@@ -65,7 +65,5 @@ describe('Slack bridge records', () => {
     await store.linkIdentity('T1', user, 'person-1');
     expect((await store.identity('T1', user))?.agentId).toBe('person-1');
     expect(await store.identity('T2', user)).toBeUndefined(); // the same user id in another Slack workspace is someone else
-    await store.unlinkIdentity('T1', user);
-    expect(await store.identity('T1', user)).toBeUndefined();
   });
 });

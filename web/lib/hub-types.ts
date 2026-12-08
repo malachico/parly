@@ -514,14 +514,6 @@ export type BillingView = {
   leftUsd?: number;
   /** Workspaces you own vs plan cap; max null on self-host / unlimited. */
   workspaces?: { count: number; max: number | null };
-  /** @deprecated Prefer `workspaces`. Kept one release for older hubs. */
-  hired: number;
-  /** @deprecated Prefer `workspaces`. Kept one release for older hubs. */
-  maxHired: number;
-  /** @deprecated Prefer participants on the workspace. Kept one release for older hubs. */
-  connected: number;
-  /** @deprecated Prefer participants on the workspace. Kept one release for older hubs. */
-  maxConnected: number;
   /** People you invited whose referral earned you credits (of at most 10). */
   referrals?: number;
   periodEnd?: string;

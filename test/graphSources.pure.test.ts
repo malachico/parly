@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Database } from '../src/db/types.js';
-import { canReadGraphSource, syncGraphSource, type GraphSource, type GraphSourceReaders } from '../src/graph/sources.js';
+import { syncGraphSource, type GraphSourceReaders } from '../src/graph/sources.js';
 import { GraphStore } from '../src/graph/store.js';
 import type { ChannelRecord, SkillRecord, WorkspaceRecord } from '../src/registry/types.js';
 
@@ -8,25 +8,6 @@ const explodingDb = new Proxy({}, { get: () => { throw new Error('db touched'); 
 const meter = { graphSpent: async () => 0, addGraphSpend: async () => {} };
 
 describe('graph sources (pure)', () => {
-  it('reads conversations and room docs by canRead, skills by canAccessSkill, and fails closed', async () => {
-    const asked: string[] = [];
-    const checks = {
-      canRead: async (id: string) => { asked.push(`read ${id}`); return id === 'channel:ok'; },
-      canAccessSkill: async (id: string) => { asked.push(`skill ${id}`); return id === 's-ok'; },
-    };
-    const can = (s: unknown) => canReadGraphSource(s as GraphSource, checks);
-    expect(await can({ kind: 'conversation', conversationId: 'channel:ok' })).toBe(true);
-    expect(await can({ kind: 'room_doc', workspaceId: 'w', conversationId: 'channel:ok' })).toBe(true);
-    expect(await can({ kind: 'room_doc', workspaceId: 'w', conversationId: 'channel:no' })).toBe(false);
-    expect(await can({ kind: 'skill', skillId: 's-ok' })).toBe(true);
-    expect(await can({ kind: 'skill', skillId: 's-no' })).toBe(false);
-    expect(asked).toEqual(['read channel:ok', 'read channel:ok', 'read channel:no', 'skill s-ok', 'skill s-no']);
-    for (const bad of [undefined, {}, { kind: 'brief', conversationId: 'channel:ok' }, { kind: 'skill', skillId: '' }, { kind: 'conversation', conversationId: '' }]) {
-      expect(await can(bad)).toBe(false);
-    }
-    expect(asked).toHaveLength(5);
-  });
-
   it('is a no-op when the flag is off, and never reads a channel for a channel-scoped skill', async () => {
     const graph = new GraphStore(explodingDb, meter, { enabled: false, dailyCapMicros: 250_000 });
     const touched = async (): Promise<never> => { throw new Error('readers touched'); };

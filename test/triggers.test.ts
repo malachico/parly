@@ -344,7 +344,7 @@ describe('triggers', () => {
       const person = await testPerson(hub.registry, 'Gal');
       const agent = await hub.createCloudAgent(person, { name: 'CIWatcher' });
       await hub.githubInstalls!.save({ installationId: 77, ownerId: person.id, accountLogin: 'malachico', repos: [], installedBy: person.id });
-      const source = await hub.triggers.addSource({
+      const source = await hub.triggers.ensureActiveSource({
         ownerId: person.id,
         slug: 'GITHUB_CHECK_SUITE',
         toolkit: 'github',
@@ -415,7 +415,7 @@ describe('triggers', () => {
       expect(seen.some((s) => s.includes('check_suite.conclusion: failure'))).toBe(true);
 
       // A source without `repo` watches all installed repositories across the 4 supported events.
-      const allReposPr = await hub.triggers.addSource({
+      const allReposPr = await hub.triggers.ensureActiveSource({
         ownerId: person.id,
         slug: 'GITHUB_PULL_REQUEST',
         toolkit: 'github',
@@ -433,7 +433,7 @@ describe('triggers', () => {
       ).toMatchObject({ ok: true, outcome: 'delivered' });
 
       // Bare repo name ('a2a-hub') also stays within the installation owner and does not match another tenant's repo of the same name.
-      const bareNameSource = await hub.triggers.addSource({
+      const bareNameSource = await hub.triggers.ensureActiveSource({
         ownerId: person.id,
         slug: 'GITHUB_PULL_REQUEST',
         toolkit: 'github',
@@ -451,7 +451,7 @@ describe('triggers', () => {
       }
       // Even when Rival has their own listener on their own installation, each tenant only receives their own installation's events.
       const rivalAgent = await hub.createCloudAgent(other, { name: 'RivalWatcher' });
-      const rivalSource = await hub.triggers.addSource({
+      const rivalSource = await hub.triggers.ensureActiveSource({
         ownerId: other.id,
         slug: 'GITHUB_PULL_REQUEST',
         toolkit: 'github',

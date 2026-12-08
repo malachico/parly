@@ -371,10 +371,10 @@ describe('Slack bridge: DMs with agents', () => {
     expect((await s.read(owner, `dm:${[owner.id, pro.id].sort().join('_')}`)).map((m) => m.parts[0]!.text)).toContain('thanks');
 
     // Once the Slack account is unlinked (or the workspace disconnected), nothing more goes to that DM.
-    await s.store.unlinkIdentity(teamId, 'U1');
+    await s.db.collection('slack_identities').doc(`${teamId}:U1`).delete();
     await s.hub.send(pro, { to: owner.id }, [{ text: 'after unlink' }]);
     await s.store.linkIdentity(teamId, 'U1', owner.id);
-    await s.store.removeInstall(teamId);
+    await s.db.collection('slack_installs').doc(teamId).delete();
     await s.hub.send(pro, { to: owner.id }, [{ text: 'after removal' }]);
     await s.mirrored();
     expect(s.calls.map((c) => c.body.text)).not.toContain('after unlink');
@@ -385,7 +385,7 @@ describe('Slack bridge: DMs with agents', () => {
     const waiting = `D${uid()}`;
     const job = { messageId: answer.message.id, teamId, channelId: waiting, parlyChannelId: '', dm: { slackUserId: 'U1', personId: owner.id } };
     await s.store.queueOut(job);
-    await s.store.unlinkIdentity(teamId, 'U1');
+    await s.db.collection('slack_identities').doc(`${teamId}:U1`).delete();
     await s.bridge.send(`${job.messageId}:${teamId}:${waiting}`);
     expect(s.calls.filter((c) => c.body.channel === waiting)).toHaveLength(0);
   });

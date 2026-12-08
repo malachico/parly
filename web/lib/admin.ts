@@ -55,11 +55,6 @@ export interface AdminAgent extends AdminRow {
     customMaxWorkspaces?: number;
     customMaxParticipants?: number;
     paddle?: boolean;
-    /** @deprecated one release; hub still may send these */
-    maxHired?: number;
-    maxConnected?: number;
-    customMaxHired?: number;
-    customMaxConnected?: number;
   };
 }
 

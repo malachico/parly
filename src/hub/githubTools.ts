@@ -1,7 +1,7 @@
 import { splitOwnerRepo, type GitHubApp } from './github.js';
 import type { GitHubInstall } from './githubInstalls.js';
 
-/** Minimal native GitHub App tools exposed to cloud agents in `CLOUD_TOOLS`. */
+/** Minimal native GitHub App tools exposed to cloud agents. */
 export const GITHUB_NATIVE_NAME = 'GitHub';
 export const GITHUB_NATIVE_LOGO = '/github-mark.svg';
 /** Maximum decoded file size (1 MB) accepted by `github_put_file`. */
