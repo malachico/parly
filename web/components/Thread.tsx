@@ -482,19 +482,25 @@ function MessageRow({
         {children}
         {m.replyTo && action && <div className="mt-1 flex justify-end text-xs">{action}</div>}
       </div>
-      {/* Touch has no hover: keep ⋯ visible there (same pattern as the message time). */}
-      <div className="absolute top-1 right-2 hidden items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-sm group-focus-within:flex group-hover:flex has-[[open]]:flex [@media(hover:none)]:flex">
-        {!m.replyTo && action}
-        <MessageMenu
-          id={m.id}
-          thread={post ? m.id : m.thread}
-          text={m.text}
-          at={m.at}
-          sender={senderLabel(m, people, meId)}
-          files={m.files}
-          mentions={(m.mentions ?? []).map((id) => nameOf(people, id, meId))}
-          readBy={readers?.filter((id) => id !== meId).map((id) => nameOf(people, id, meId))}
-        />
+      {/* Desktop: hover/focus shows Reply/Done + ⋯. Touch: only ⋯ stays visible (no hover). */}
+      <div className="absolute top-1 right-2 flex items-center gap-2">
+        {!m.replyTo && action ? (
+          <div className="hidden items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-sm group-hover:flex group-focus-within:flex">
+            {action}
+          </div>
+        ) : null}
+        <div className="hidden items-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-sm group-hover:flex group-focus-within:flex has-[[open]]:flex [@media(hover:none)]:flex">
+          <MessageMenu
+            id={m.id}
+            thread={post ? m.id : m.thread}
+            text={m.text}
+            at={m.at}
+            sender={senderLabel(m, people, meId)}
+            files={m.files}
+            mentions={(m.mentions ?? []).map((id) => nameOf(people, id, meId))}
+            readBy={readers?.filter((id) => id !== meId).map((id) => nameOf(people, id, meId))}
+          />
+        </div>
       </div>
     </QuoteReplyTarget>
   );
