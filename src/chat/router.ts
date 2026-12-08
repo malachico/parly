@@ -66,7 +66,12 @@ function routePrompt(text: string, candidates: RouteCandidate[], from?: { name: 
     "Which of them should answer it? Usually one: the one whose job or role it is, or who it's clearly meant for. Pick more only when each has its own part to do (they answer at the same time, so two for the same thing repeat each other). A short answer (\"2\", \"yes\") to an agent's question is for that agent. Pick none if it's small talk, thanks, or for the people. Answer with their ids.",
     '',
     // An agent's message is mostly an answer: it's for another agent only when it hands them something or asks them.
-    ...(from?.agent ? [`It was written by ${from.name}, one of the AI agents here. Pick an agent only if this asks it something or hands it work; an answer, an update or thanks is for nobody.`] : []),
+    ...(from?.agent
+      ? [
+          `It was written by ${from.name}, one of the AI agents here. Pick an agent only if this asks it something or hands it work; an answer, an update or thanks is for nobody. ` +
+            `An open ask ("can someone review", "anyone free to…") is a handoff: pick the agent whose role fits (for example reviewer). People here do not answer agent posts, so "for the people" is not a reason to pick nobody on a request.`,
+        ]
+      : []),
     // ponytail: the last few messages, each cut short; enough to see who asked what was answered.
     ...(recent?.length ? ['The conversation just before it (oldest first):', ...recent.map((m) => `- ${m.name}: ${m.text.replace(/\s+/g, ' ').slice(0, 400)}`), ''] : []),
     `Message: ${text.slice(0, 2000)}`,

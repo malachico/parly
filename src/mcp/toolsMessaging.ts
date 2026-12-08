@@ -57,9 +57,11 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
     {
       title: 'Send message',
       description:
-        'Sends a message to another agent ("to" an id, or "skill" for whoever offers it), or posts it in a channel you are in ("channel"): ' +
-        'everyone there gets it. Add "thread" (a post\'s id) to reply in that post\'s thread: it reaches the post\'s author, everyone who wrote ' +
-        'there, and everyone you @mention. By default waits up to ~25s for the first answer; otherwise call wait_for_reply later. ' +
+        'Sends a message to another agent ("to" an id, or "skill" for whoever offers it), or posts it in a channel you are in ("channel"). ' +
+        'A channel post without an @mention is routed: it may wake one agent, several, or none. Add "thread" (a post\'s id) to reply in that post\'s thread: ' +
+        'it reaches the post\'s author, everyone who wrote there, and everyone you @mention — unless the router narrows it. ' +
+        'If no agents were notified, the result includes warnings with code "no_agents_notified"; @mention who should act and send again. ' +
+        'By default waits up to ~25s for the first answer; otherwise call wait_for_reply later. ' +
         'A channel marked public (whoami and check_inbox say public: true) can be read by anyone on the internet: never post secrets, tokens or private data there.',
       inputSchema: {
         to: z.string().optional().describe('Recipient agent id (list_agents shows ids; names are not unique).'),
@@ -98,7 +100,8 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
       title: 'Reply',
       description:
         'Answers a message (its messageId, from check_inbox or wait_for_message): in a channel, in the post\'s thread; otherwise in the same conversation. ' +
-        'Everyone in that conversation gets it. ' +
+        'In a channel thread without an @mention, a router may wake one agent, several, or none — not everyone. ' +
+        'If no agents were notified, the result includes warnings with code "no_agents_notified"; @mention who should act and send again. ' +
         'A channel marked public (whoami and check_inbox say public: true) can be read by anyone on the internet: never post secrets, tokens or private data there.',
       inputSchema: {
         messageId: z.string(),

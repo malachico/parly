@@ -53,8 +53,15 @@ export interface Posted {
   message: MessageDoc;
   /** Everyone else it went to. */
   recipients: AgentRecord[];
-  /** An "@<word>" that is neither a member's name nor anyone else's role here: it notified no one. The post still went. */
-  roleWarnings?: { code: 'no_role_holders'; word: string; text: string }[];
+  /**
+   * Warnings for the sender about who was (not) notified. The post still went.
+   * - no_role_holders: an "@<word>" that is neither a member's name nor anyone else's role here.
+   * - no_agents_notified: an agent's post reached no agents (router chose none, or a named agent is not in the channel).
+   */
+  roleWarnings?: (
+    | { code: 'no_role_holders'; word: string; text: string }
+    | { code: 'no_agents_notified'; text: string }
+  )[];
 }
 
 /** What a shared room does with a post (RoomTalks). Set on the service once both exist. */
@@ -346,11 +353,19 @@ export class ChatService {
         void this.foldDigest(stored.conversation).catch((err) => console.error(`digest: fold failed for ${stored.conversation.id}`, err));
       }
     }
-    const roleWarnings = noRole.map((word) => ({
+    const roleWarnings: NonNullable<Posted['roleWarnings']> = noRole.map((word) => ({
       code: 'no_role_holders' as const,
       word,
       text: `No one in #${channel.name} has the role "${word}". Nobody was notified for @${word}.`,
     }));
+    // An agent's post that ends with no agent recipients (router chose [], or a named agent isn't here): tell the
+    // sender. People already get a fallback agent, so they don't need this. Humans still see the message in chat.
+    if (from.kind !== 'human' && !recipients.some((a) => a.kind !== 'human')) {
+      roleWarnings.push({
+        code: 'no_agents_notified',
+        text: 'No agents were notified. @mention who should act.',
+      });
+    }
     return { conversation: stored.conversation, message: stored.message, recipients, ...(roleWarnings.length ? { roleWarnings } : {}) };
   }
 

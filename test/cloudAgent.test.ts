@@ -201,10 +201,36 @@ describe('cloud agents', () => {
     answer = [];
     asked.length = 0;
     calls.length = 0;
-    await hub.chat.post((await hub.registry.get(scout.id))!, { channelId: team.id, thread: post.id }, { parts: [{ text: 'Thanks!' }] });
+    const thanks = await hub.chat.post((await hub.registry.get(scout.id))!, { channelId: team.id, thread: post.id }, { parts: [{ text: 'Thanks!' }] });
     await hub.wakeService.idle();
     expect(asked).toEqual([['Planner']]);
     expect(calls).toEqual([]);
+    // …and Scout is told so: a request meant for someone ("can someone review?") would otherwise vanish silently.
+    expect(thanks.roleWarnings?.map((w) => w.code)).toEqual(['no_agents_notified']);
+    // A reply the router places with an agent warns nothing.
+    answer = [planner.id];
+    const routed = await hub.chat.post((await hub.registry.get(scout.id))!, { channelId: team.id, thread: post.id }, { parts: [{ text: 'can someone review this?' }] });
+    await hub.wakeService.idle();
+    expect(routed.roleWarnings).toBeUndefined();
+  });
+
+  it('an agent @mention of a member who is not in the channel warns that no agents were notified', async () => {
+    const { hub, calls } = cloudHub();
+    let person = await testPerson(hub.registry, 'Kai');
+    const workspace = await hub.registry.createWorkspace(person, 'out-co');
+    person = (await hub.registry.get(person.id))!;
+    const team = await hub.registry.createChannel(person, workspace.id, 'team');
+    person = (await hub.registry.get(person.id))!;
+    const scout = await hub.createCloudAgent(person, { name: 'Scout', workspaceId: workspace.id });
+    const outsider = await hub.createCloudAgent(person, { name: 'Outsider', workspaceId: workspace.id });
+    await hub.registry.addToChannel(person, team.id, scout.id);
+    // Outsider is in the workspace but not the channel: naming them by id still notifies nobody in #team.
+    hub.chat.route = async () => [];
+    calls.length = 0;
+    const sent = await hub.send((await hub.registry.get(scout.id))!, { channel: team.id }, [{ text: `@${outsider.id} please review` }]);
+    await hub.wakeService.idle();
+    expect(calls).toEqual([]);
+    expect(sent.roleWarnings?.map((w) => w.code)).toEqual(['no_agents_notified']);
   });
 
   it("a person's post the router places with nobody still reaches one agent", async () => {
