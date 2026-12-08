@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { ErrorNote, PageHeader } from '@/components/ui';
 import { approveTelegramLink } from '@/lib/actions';
-import { hub, HubError, hubOrLogin, loginHref, type Me, type TelegramLinkCodeView } from '@/lib/hub';
+import { hub, HubError, hubOrLogin, type Me, type TelegramLinkCodeView } from '@/lib/hub';
+import { LinkDenied, LinkSignIn } from '@/components/LinkNotices';
 import { PendingButton } from '@/components/PendingButton';
 
 type Props = { searchParams: Promise<{ code?: string; done?: string; denied?: string; error?: string }> };
@@ -15,29 +16,8 @@ export default async function LinkTelegramAccount({ searchParams }: Props) {
   const here = code ? `/telegram/link?code=${encodeURIComponent(code)}` : '/telegram/link';
   const user = await hubOrLogin<Me>('/me', { next: here });
 
-  if (!user.email) {
-    return (
-      <div className="mx-auto max-w-md space-y-6">
-        <PageHeader title="Connect your Telegram account" />
-        <p className="card">
-          Sign in with your Google account to link your Telegram identity.{' '}
-          <Link href={loginHref(here)} className="text-[var(--accent)] hover:underline">
-            Sign in with Google
-          </Link>{' '}
-          to continue.
-        </p>
-      </div>
-    );
-  }
-
-  if (denied) {
-    return (
-      <div className="mx-auto max-w-md space-y-6">
-        <PageHeader title="Not connected" />
-        <p className="card">You cancelled the link. Nothing was connected.</p>
-      </div>
-    );
-  }
+  if (!user.email) return <LinkSignIn provider="Telegram" here={here} />;
+  if (denied) return <LinkDenied />;
 
   if (done) {
     return (

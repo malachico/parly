@@ -1,6 +1,7 @@
 'use client';
 
 import { useOptimistic } from 'react';
+import { Icon } from '@/components/Icon';
 import { PendingButton } from '@/components/PendingButton';
 
 /** A thread's Done/Reopen toggle: its label flips on click, before the server answers (and flips back if it fails). */
@@ -16,10 +17,11 @@ export function DoneButton({ done, action }: { done: boolean; action: (formData:
     >
       <PendingButton
         type="submit"
-        className="cursor-pointer text-xs font-medium text-[var(--muted)] hover:text-[var(--accent)]"
+        className="msg-act"
         title={shown ? 'Reopen thread' : 'Mark thread as done'}
+        aria-label={shown ? 'Reopen thread' : 'Mark thread as done'}
       >
-        {shown ? 'Reopen' : '✓ Done'}
+        <Icon name={shown ? 'reopen' : 'check'} size={16} />
       </PendingButton>
     </form>
   );

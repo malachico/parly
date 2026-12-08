@@ -188,6 +188,15 @@ summary:focus-visible,
 .btn-ghost:hover {
   background: var(--subtle);
 }
+/* An icon button under a message (copy, link, info, reply, done). */
+.msg-act {
+  @apply inline-flex size-7 cursor-pointer items-center justify-center rounded-md transition-colors;
+  color: var(--muted);
+}
+.msg-act:hover {
+  background: var(--surface);
+  color: var(--fg);
+}
 .pill {
   @apply inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-[13px] transition-colors;
   border-color: var(--border);

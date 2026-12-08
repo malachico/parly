@@ -211,25 +211,11 @@ assert.doesNotMatch(renderToStaticMarkup(createElement(Avatar, { who: { id: 'e',
 assert.match(renderToStaticMarkup(createElement(Avatar, { who: { id: 'e', kind: 'endpoint', online: false }, presence: true })), /Offline/);
 assert.match(renderToStaticMarkup(createElement(Avatar, { who: { id: 'e', kind: 'endpoint', online: true }, presence: true })), /Online/);
 
-// Message info: everyone who read up to it, not its sender; the ⋯ menu is on every message.
+// Message info: everyone who read up to it, not its sender; its actions are on every message.
 assert.deepEqual(readBy(message(2, 'other'), { bot: 2, other: 1, me: 3 }), ['bot', 'me']);
 assert.deepEqual(readBy(message(2, 'bot'), { bot: 5 }), []);
 const menuHtml = renderToStaticMarkup(createElement(Timeline, { messages: three, meId: 'me', hrefBase: '/c', people, seen: { bot: 3 } }));
-assert.equal(menuHtml.match(/aria-label="More actions"/g)?.length, 3);
-// Phones have no hover: only the ⋯ pill stays visible — not Reply/Done (those stay hover/focus).
-assert.ok(menuHtml.includes('[@media(hover:none)]:flex'));
-const channelMenu = renderToStaticMarkup(
-  createElement(Timeline, { messages: three, meId: 'me', hrefBase: '/c', people, seen: { bot: 3 }, channel: true }),
-);
-assert.ok(channelMenu.includes('Reply in thread'));
-// Reply/Done stay in a hover-only sibling; the touch-visible pill opens with <details> (⋯), not Reply.
-assert.match(channelMenu, /group-hover:flex group-focus-within:flex"><div class="flex items-center gap-2"><a[^>]*>Reply in thread/);
-assert.match(channelMenu, /has-\[\[open\]\]:flex \[@media\(hover:none\)\]:flex"><details class="relative"><summary aria-label="More actions"/);
-assert.doesNotMatch(
-  channelMenu,
-  /\[@media\(hover:none\)\]:flex"><div class="flex items-center gap-2"><a[^>]*>Reply in thread/,
-  'touch-visible pill must be the ⋯ menu only, not Reply/Done',
-);
+assert.equal(menuHtml.match(/title="Info" aria-label="Message info"/g)?.length, 3);
 assert.ok(menuHtml.includes('Read by'));
 assert.ok(menuHtml.includes('Everyone in this conversation'));
 // The post in a thread has no Read by (its seq is the channel's, the thread's read marks don't cover it).

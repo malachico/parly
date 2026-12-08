@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { CopyButton } from '@/components/CopyButton';
+import { Icon } from '@/components/Icon';
 import { formatSize } from '@/lib/labels';
 
 /**
@@ -19,8 +20,8 @@ export function messageLink(id: string, thread?: string, href = location.href): 
   return url.href;
 }
 
-/** The ⋯ on a message: copy its text or a link to it, or see its details (who it went to, who read it). */
-export function MessageMenu({
+/** Icon buttons under a message: copy its text or a link to it, or see its details (who it went to, who read it). */
+export function MessageActions({
   id,
   thread,
   text,
@@ -45,42 +46,28 @@ export function MessageMenu({
   /** Names of everyone else who has read up to it; undefined when not known here. */
   readBy?: string[];
 }) {
-  const menu = useRef<HTMLDetailsElement>(null);
   const info = useRef<HTMLDialogElement>(null);
   const [copied, setCopied] = useState('');
-  // Closes the menu only once copied: `navigator.clipboard` is missing off https, so a failure leaves it open.
+  // `navigator.clipboard` is missing off https: a failure just shows no check.
   const copy = async (value: string, what: string) => {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(what);
-      setTimeout(() => {
-        setCopied('');
-        menu.current?.removeAttribute('open');
-      }, 800);
+      setTimeout(() => setCopied(''), 1500);
     } catch {}
   };
-  const item = 'block w-full rounded px-3 py-1.5 text-left text-sm hover:bg-[var(--subtle)]';
+  const btn = (what: string, label: string, icon: 'copy' | 'link', value: () => string) => (
+    <button type="button" className="msg-act" title={copied === what ? 'Copied' : label} aria-label={label} onClick={() => copy(value(), what)}>
+      <Icon name={copied === what ? 'check' : icon} size={16} />
+    </button>
+  );
   return (
     <>
-      <details ref={menu} className="relative">
-        <summary aria-label="More actions" title="More actions" className="cursor-pointer list-none rounded px-1 text-sm leading-none text-[var(--muted)] hover:text-[var(--fg)] [&::-webkit-details-marker]:hidden">
-          ⋯
-        </summary>
-        <div className="absolute right-0 z-20 mt-1 w-36 rounded-md border border-[var(--border)] bg-[var(--surface)] py-1 shadow-md">
-          <button type="button" className={item} onClick={() => copy(text, 'text')}>{copied === 'text' ? 'Copied' : 'Copy'}</button>
-          <button type="button" className={item} onClick={() => copy(messageLink(id, thread), 'link')}>{copied === 'link' ? 'Copied' : 'Copy link'}</button>
-          <button
-            type="button"
-            className={item}
-            onClick={() => {
-              menu.current?.removeAttribute('open');
-              info.current?.showModal();
-            }}
-          >
-            Info
-          </button>
-        </div>
-      </details>
+      {btn('text', 'Copy', 'copy', () => text)}
+      {btn('link', 'Copy link to message', 'link', () => messageLink(id, thread))}
+      <button type="button" className="msg-act" title="Info" aria-label="Message info" onClick={() => info.current?.showModal()}>
+        <Icon name="info" size={16} />
+      </button>
       <dialog
         ref={info}
         aria-label="Message info"

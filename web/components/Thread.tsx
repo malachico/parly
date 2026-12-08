@@ -6,9 +6,10 @@ import { Clamp } from '@/components/Clamp';
 import { ImagePreview } from '@/components/ImagePreview';
 import { Markdown, type Mentioned } from '@/components/Markdown';
 import { DoneButton } from '@/components/DoneButton';
+import { Icon } from '@/components/Icon';
 import type { ActivityItem, MessageView } from '@/lib/hub';
 import { readBy, seenMarks } from '@/lib/receipts';
-import { MessageMenu } from '@/components/MessageMenu';
+import { MessageActions } from '@/components/MessageMenu';
 import { DayLabel, LocalTime } from '@/components/LocalTime';
 import { continues, dayLabel, mentionedIn, shortTime, formatSize } from '@/lib/labels';
 import { agentHref, dmHref, skillsHref } from '@/lib/routes';
@@ -172,12 +173,12 @@ const TimelineItem = memo(function TimelineItem({
         grouped={grouped}
         action={
           channel && (
-            <div className="flex items-center gap-2">
-              {onToggleDone && <DoneButton done={isDone} action={onToggleDone(m.id, !isDone)} />}
-            <Link href={href} scroll={false} prefetch={false} className="text-xs font-medium text-[var(--muted)] hover:text-[var(--accent)]">
-                Reply in thread
+            <>
+              <Link href={href} scroll={false} prefetch={false} className="msg-act" title="Reply in thread" aria-label="Reply in thread">
+                <Icon name="chat" size={16} />
               </Link>
-            </div>
+              {onToggleDone && <DoneButton done={isDone} action={onToggleDone(m.id, !isDone)} />}
+            </>
           )
         }
       >
@@ -480,17 +481,9 @@ function MessageRow({
         <Body m={m} mentioned={mentionedIn(m, people, meId)} />
         <UsedSkills skills={m.skills} ws={ws} />
         {children}
-        {m.replyTo && action && <div className="mt-1 flex justify-end text-xs">{action}</div>}
-      </div>
-      {/* Desktop: hover/focus shows Reply/Done + ⋯. Touch: only ⋯ stays visible (no hover). */}
-      <div className="absolute top-1 right-2 flex items-center gap-2">
-        {!m.replyTo && action ? (
-          <div className="hidden items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-sm group-hover:flex group-focus-within:flex">
-            {action}
-          </div>
-        ) : null}
-        <div className="hidden items-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 shadow-sm group-hover:flex group-focus-within:flex has-[[open]]:flex [@media(hover:none)]:flex">
-          <MessageMenu
+        {/* Under the message, like Claude and ChatGPT: shown on hover or focus, always on touch. */}
+        <div className="mt-0.5 invisible flex items-center gap-0.5 group-hover:visible group-focus-within:visible [@media(hover:none)]:visible">
+          <MessageActions
             id={m.id}
             thread={post ? m.id : m.thread}
             text={m.text}
@@ -501,6 +494,7 @@ function MessageRow({
             to={m.forAgents?.map((id) => nameOf(people, id, meId))}
             readBy={readers?.filter((id) => id !== meId).map((id) => nameOf(people, id, meId))}
           />
+          {action}
         </div>
       </div>
     </QuoteReplyTarget>

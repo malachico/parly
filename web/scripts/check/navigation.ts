@@ -23,7 +23,7 @@ const doneTimelineHtml = renderToStaticMarkup(
   }),
 );
 assert.match(doneTimelineHtml, />✓ Done</);
-assert.match(doneTimelineHtml, />Reopen</);
+assert.match(doneTimelineHtml, /aria-label="Reopen thread"/);
 assert.match(doneTimelineHtml, /href="\/w\/ws1\/c\/channel%3Ac\?thread=m1&amp;filter=done"/);
 assert.match(doc('channels-and-messaging')?.body ?? '', /Marking a thread as Done & Reopening/);
 
