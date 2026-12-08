@@ -6,8 +6,18 @@ import { Dialog } from '@/components/Modal';
 import { PendingButton } from '@/components/PendingButton';
 
 /** "Add agent on this client": an icon button that opens a small dialog to name the new agent. */
-export function AddSiblingButton({ action, suggested, className }: { action: (form: FormData) => Promise<void>; suggested: string; className: string }) {
+export function AddSiblingButton({ action, suggested, className, disabledHint }: { action: (form: FormData) => Promise<void>; suggested: string; className: string; disabledHint?: string }) {
   const [open, setOpen] = useState(false);
+  // A disabled button shows no tooltip in every browser, so the hint sits on a wrapper.
+  if (disabledHint) {
+    return (
+      <span title={disabledHint} className="inline-flex">
+        <button type="button" disabled className={`${className} opacity-40`} aria-label={`Add agent on this client: ${disabledHint}`}>
+          <Icon name="bot-plus" size={18} />
+        </button>
+      </span>
+    );
+  }
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={className} aria-label="Add agent on this client" title="Add agent on this client">

@@ -185,8 +185,8 @@ export default async function AgentPage({ params, searchParams }: Props) {
                     <Icon name="log" size={18} />
                   </Link>
                 )}
-                {myMailbox && !agent.cloud && agent.hostsSiblings && (
-                  <AddSiblingButton action={addSiblingAgent.bind(null, agent.id, ws)} suggested={nextFreeName(agent.name, (await hub<Agent[]>('/agents/bots').catch(() => [] as Agent[])).filter((b) => !b.archived).map((b) => b.name))} className={`btn-ghost ${iconBtn}`} />
+                {myMailbox && !agent.cloud && !agent.hosted && (
+                  <AddSiblingButton disabledHint={agent.hostsSiblings ? undefined : 'Needs background sessions (workers) on this client: in Claude Code run /parly:connect workers; in Cursor or Codex, turn workers on when connecting it'} action={addSiblingAgent.bind(null, agent.id, ws)} suggested={nextFreeName(agent.name, (await hub<Agent[]>('/agents/bots').catch(() => [] as Agent[])).filter((b) => !b.archived).map((b) => b.name))} className={`btn-ghost ${iconBtn}`} />
                 )}
                 {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
                   <EditDescriptionButton action={updateProfile.bind(null, agent.id, ws)} description={agent.description ?? ''} className={`btn-ghost ${iconBtn}`} />
