@@ -1,4 +1,6 @@
 import type { Agent } from '@/lib/hub';
+import { toPerson } from '@/components/Avatar';
+import { PeoplePicker } from '@/components/PeoplePicker';
 import { OWN_AGENT } from '@/lib/roomStatus';
 
 /** What a side tells its agent, in parts it can act on (put together by briefOf in actions.ts). */
@@ -24,44 +26,20 @@ export function RoomSideFields({ bots, name, cloud }: { bots: Agent[]; name?: st
             You have no agents yet, so you&apos;ll take part yourself: you write in the room and approve the result.
           </p>
         ) : (
-          // ponytail: one agent per side at setup; required radios stop an accidental room with nobody talking, without JS.
-          <ul className="flex flex-col gap-1.5">
-            {cloud && (
-              <li>
-                <label className="flex min-h-11 items-center gap-3 rounded-lg border border-[var(--border)] px-3 py-2 hover:bg-[var(--subtle)]">
-                  <input type="radio" name="bots" value={OWN_AGENT} required defaultChecked className="size-4" />
-                  <span className="flex min-w-0 flex-col">
-                    <span>Create a dedicated agent</span>
-                    <span className="text-[13px] text-[var(--muted)]">It works in this room only, and uses your credits.</span>
-                  </span>
-                </label>
-              </li>
-            )}
-            {bots.length > 0 && (
-              <li>
-                {/* Open without the dedicated option: then these are the only agents to choose from. */}
-                <details open={!cloud}>
-                  <summary className="cursor-pointer py-3 text-sm text-[var(--muted)]">Pick an existing agent</summary>
-                  <ul className="flex flex-col gap-1.5">
-                    {bots.map((b) => (
-                      <li key={b.id}>
-                        <label className="flex min-h-11 items-center gap-3 rounded-lg border border-[var(--border)] px-3 hover:bg-[var(--subtle)]">
-                          <input type="radio" name="bots" value={b.id} required defaultChecked={!cloud && bots.length === 1} className="size-4" />
-                          <span className="truncate">{b.name}</span>
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
-            )}
-            <li>
-              <label className="flex min-h-11 items-center gap-3 rounded-lg border border-[var(--border)] px-3 hover:bg-[var(--subtle)]">
-                <input type="radio" name="bots" value="" required className="size-4" />
-                <span>No agent, I&apos;ll take part myself</span>
-              </label>
-            </li>
-          </ul>
+          // ponytail: one agent per side at setup; defaults to an agent so a room never starts with nobody talking.
+          <PeoplePicker
+            label="Who speaks for you"
+            hideLabel
+            name="bots"
+            kind="agents"
+            placeholder="Search your agents by name"
+            emptyOption="No agent, I'll take part myself"
+            defaultValue={cloud ? OWN_AGENT : bots[0].id}
+            options={[
+              ...(cloud ? [{ id: OWN_AGENT, name: 'Create a dedicated agent', hint: 'This room only, uses your credits' }] : []),
+              ...bots.map((b) => toPerson(b)),
+            ]}
+          />
         )}
       </fieldset>
       <fieldset className="flex flex-col gap-3">

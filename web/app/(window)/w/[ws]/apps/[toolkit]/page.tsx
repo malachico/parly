@@ -1,29 +1,28 @@
 import Link from 'next/link';
 import { Icon } from '@/components/Icon';
 import { appsHref } from '@/lib/routes';
-import { AppSearch } from '@/components/AppSearch';
+import { PeoplePicker } from '@/components/PeoplePicker';
 import { notFound } from 'next/navigation';
-import { Avatar } from '@/components/Avatar';
+import { Avatar, toPerson } from '@/components/Avatar';
 import { PendingButton } from '@/components/PendingButton';
 import { ErrorNote, PageHeader } from '@/components/ui';
 import { PanelPage } from '@/components/PanelPage';
-import { disconnectApp, reconnectApp, renameAppAccount, setAgentApp, setAgentAppWrite } from '@/lib/actions';
+import { disconnectApp, reconnectApp, renameAppAccount, giveAgentsApp, setAgentApp, setAgentAppWrite } from '@/lib/actions';
 import { hub, meOrLogin, type MyAppView } from '@/lib/hub';
 import { accountLabel, accountsOf } from '@/lib/appAccounts';
 import { ago } from '@/lib/labels';
 import { plural } from '@/lib/plural';
 
-type Props = { params: Promise<{ ws: string; toolkit: string }>; searchParams: Promise<{ error?: string; q?: string }> };
+type Props = { params: Promise<{ ws: string; toolkit: string }>; searchParams: Promise<{ error?: string }> };
 
 /**
  * One app: its connected accounts (rename / disconnect / reconnect / connect another), the agents that may use it
- * (or have) with their activity, and a search to give another agent access. Agents without access aren't listed
- * (you may have hundreds); search finds them.
+ * (or have) with their activity, and a picker to give more agents access.
  */
 export default async function AppPage({ params, searchParams }: Props) {
   const { ws, toolkit } = await params;
   await meOrLogin();
-  const [{ error, q }, apps] = await Promise.all([searchParams, hub<MyAppView[]>('/me/apps').catch(() => [] as MyAppView[])]);
+  const [{ error }, apps] = await Promise.all([searchParams, hub<MyAppView[]>('/me/apps').catch(() => [] as MyAppView[])]);
   const app = apps.find((a) => a.toolkit === toolkit);
   if (!app) notFound();
 
@@ -31,9 +30,6 @@ export default async function AppPage({ params, searchParams }: Props) {
   const anyActive = accounts.some((a) => a.status === 'ACTIVE');
   const isNative = Boolean(app.native || app.toolkit === 'github');
   const users = app.agents.filter((a) => a.enabled || a.use).sort((x, y) => Number(y.enabled) - Number(x.enabled) || (y.use?.uses ?? 0) - (x.use?.uses ?? 0));
-  const query = q?.trim().toLowerCase();
-  // ponytail: matches by name in the page; a hub-side search when people have thousands of agents.
-  const matches = query ? app.agents.filter((a) => !a.enabled && a.name.toLowerCase().includes(query)).slice(0, 8) : [];
   // Each agent's runs of this app (newest first): which tool, when, and whether it worked.
   const histories = new Map(
     await Promise.all(
@@ -175,23 +171,10 @@ export default async function AppPage({ params, searchParams }: Props) {
 
       <section className="card space-y-3">
         <h2 className="font-medium">Give another agent access</h2>
-        <AppSearch param="q" placeholder="Search your agents by name" label="Search your agents" />
-        {query &&
-          (matches.length === 0 ? (
-            <p className="text-sm text-[var(--muted)]">No agent without access matches &ldquo;{q}&rdquo;.</p>
-          ) : (
-            <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
-              {matches.map((a) => (
-                <li key={a.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
-                  <Avatar who={a} className="size-7" />
-                  <span className="min-w-0 flex-1 font-medium">{a.name}</span>
-                  <form action={setAgentApp.bind(null, ws, a.id, app.toolkit, true)}>
-                    <PendingButton className="btn min-h-8 px-2.5 text-xs">Give access</PendingButton>
-                  </form>
-                </li>
-              ))}
-            </ul>
-          ))}
+        <form action={giveAgentsApp.bind(null, ws, app.toolkit)} className="space-y-3">
+          <PeoplePicker label="Search your agents" hideLabel name="agent" kind="agents" multiple required options={app.agents.filter((a) => !a.enabled).map((a) => toPerson(a))} placeholder="Search your agents by name" emptyText="No agent without access matches." />
+          <PendingButton className="btn min-h-8 px-2.5 text-xs">Give access</PendingButton>
+        </form>
       </section>
         </div>
     </PanelPage>

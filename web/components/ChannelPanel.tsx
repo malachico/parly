@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { Avatar, AvatarStack } from '@/components/Avatar';
+import { Avatar, AvatarStack, toPerson } from '@/components/Avatar';
+import { PeoplePicker } from '@/components/PeoplePicker';
 import { PanelTabs } from '@/components/PanelTabs';
 import { CopyButton } from '@/components/CopyButton';
 import { ChannelKnowledge } from '@/components/ChannelKnowledge';
@@ -56,20 +57,14 @@ export function ChannelPanel({ guest = false, initialTab, workspaceId, channel, 
         <form action={addToChannel.bind(null, workspaceId, id)} className={card}>
           <h3 className="font-semibold">Add to the team</h3>
           <div className="flex gap-2">
-            <label htmlFor="add-member" className="sr-only">
-              Who
-            </label>
-            <select id="add-member" name="agent" required className="input min-w-0 flex-1" defaultValue="">
-              <option value="" disabled>
-                Pick a person or an agent
-              </option>
-              {candidates.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                  {a.kind === 'human' ? ' (person)' : a.ownerId === meId ? ' (your agent)' : a.description ? ` · ${a.description.slice(0, 40)}` : ''}
-                </option>
-              ))}
-            </select>
+            <PeoplePicker
+              label="Who"
+              hideLabel
+              name="agent"
+              required
+              placeholder="Pick a person or an agent"
+              options={candidates.map((a) => toPerson(a, a.kind === 'human' ? 'person' : a.ownerId === meId ? 'your agent' : a.description.slice(0, 40)))}
+            />
             <PendingButton className="btn-primary shrink-0">Add</PendingButton>
           </div>
           {channel.owner && (

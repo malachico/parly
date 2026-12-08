@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { wsHref } from '@/lib/routes';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
+import { PeoplePicker } from '@/components/PeoplePicker';
 import { addMyAgentHere, createCanvasTeam } from '@/lib/actions';
 import type { CanvasAgent, CanvasBox, CanvasTeam, CanvasView, SlackChannelOption } from '@/lib/hub';
 import { PendingButton } from '@/components/PendingButton';
@@ -110,9 +111,7 @@ export function BenchDrawer({
 
 /** A team's "Add member": pick one of the workspace's people or agents by name, or make a new agent for this team. */
 export function AddToTeam({ ws, team, agents, onPick, onClose }: { ws: string; team: CanvasTeam; agents: (AvatarOf & { name: string })[]; onPick: (agentId: string) => void; onClose: () => void }) {
-  const [q, setQ] = useState('');
   const outside = agents.filter((a) => !team.members.includes(a.id));
-  const shown = outside.filter((a) => a.name.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <aside
       aria-label={`Add member to ${team.name}`}
@@ -123,32 +122,11 @@ export function AddToTeam({ ws, team, agents, onPick, onClose }: { ws: string; t
         <span className="truncate text-[11px] font-semibold tracking-wider text-[var(--muted)] uppercase">Add to {team.name}</span>
         <IconButton icon="close" label="Close" iconSize={14} tipSide="bottom" tipAlign="end" onClick={onClose} className="ml-auto inline-flex size-8 items-center justify-center rounded-[9px] bg-[var(--subtle)] hover:bg-[var(--border)]" />
       </div>
-      {outside.length > 0 && (
-        <input
-          type="search"
-          name="q"
-          autoComplete="off"
-          autoFocus
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && shown[0]) onPick(shown[0].id);
-          }}
-          placeholder="Find a member…"
-          aria-label="Find a member"
-          className="input w-full"
-        />
+      {outside.length > 0 ? (
+        <PeoplePicker inline label="Find a member" hideLabel kind="both" options={outside} placeholder="Find a member…" autoFocus emptyText="No member by that name." onChange={(ids) => ids[0] && onPick(ids[0])} />
+      ) : (
+        <p className="m-0 px-1 text-xs text-[var(--muted)]">Everyone is in {team.name} already.</p>
       )}
-      <div className="flex min-h-0 flex-col gap-1.5 overflow-y-auto">
-        {shown.map((a) => (
-          <button key={a.id} type="button" onClick={() => onPick(a.id)} className="flex items-center gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 text-left hover:bg-[var(--subtle)]">
-            <Avatar who={a} className="size-9 shrink-0" />
-            <span className="min-w-0 truncate text-sm font-semibold">{a.name}</span>
-          </button>
-        ))}
-        {outside.length > 0 && shown.length === 0 && <p className="m-0 px-1 text-xs text-[var(--muted)]">No member called “{q.trim()}”.</p>}
-        {outside.length === 0 && <p className="m-0 px-1 text-xs text-[var(--muted)]">Everyone is in {team.name} already.</p>}
-      </div>
       <Link href={`${wsHref(ws)}/connect?${new URLSearchParams({ team: team.channelId })}`} scroll={false} className="btn-primary justify-center">
         Add an agent
       </Link>

@@ -26,6 +26,17 @@ export type AvatarOf = {
   presence?: { state: string };
 };
 
+/** Just what a picker row draws: keeps whole agent records out of client props. */
+export const toPerson = (a: AvatarOf & { name: string }, hint?: string) => ({
+  id: a.id,
+  name: a.name,
+  avatar: a.avatar,
+  kind: a.kind,
+  cloud: a.cloud,
+  hosted: a.hosted,
+  hint,
+});
+
 /** Avatars by agent id, for a page's messages and rows; anyone missing is drawn from their id. */
 export type People = Record<string, AvatarOf>;
 

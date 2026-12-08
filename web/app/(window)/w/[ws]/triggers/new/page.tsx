@@ -3,7 +3,8 @@ import { AccountPicker } from '@/components/AccountPicker';
 import { Icon } from '@/components/Icon';
 import { appsHref, triggersHref } from '@/lib/routes';
 import { AppSearch } from '@/components/AppSearch';
-import { Avatar } from '@/components/Avatar';
+import { toPerson } from '@/components/Avatar';
+import { PeoplePicker } from '@/components/PeoplePicker';
 import { cleanTriggerLabel, TriggerFields } from '@/components/ToolsSection';
 import { ErrorNote, PageHeader } from '@/components/ui';
 import { WherePicker } from '@/components/WherePicker';
@@ -14,7 +15,7 @@ import { hub, meOrLogin, type Agent, type TriggerTypeGroup } from '@/lib/hub';
 import { PendingButton } from '@/components/PendingButton';
 import { PanelPage } from '@/components/PanelPage';
 
-type Props = { params: Promise<{ ws: string }>; searchParams: Promise<{ error?: string; tq?: string; type?: string; q?: string }> };
+type Props = { params: Promise<{ ws: string }>; searchParams: Promise<{ error?: string; tq?: string; type?: string }> };
 
 /**
  * Add a trigger, in the Triggers panel: pick what to watch (events of your connected apps, searched as you type), its
@@ -22,7 +23,7 @@ type Props = { params: Promise<{ ws: string }>; searchParams: Promise<{ error?: 
  */
 export default async function NewTrigger({ params, searchParams }: Props) {
   const { ws } = await params;
-  const { error, tq, type: slug, q } = await searchParams;
+  const { error, tq, type: slug } = await searchParams;
   const [user, groups, bots] = await Promise.all([
     meOrLogin(),
     hub<TriggerTypeGroup[]>('/me/trigger-types').catch(() => [] as TriggerTypeGroup[]),
@@ -37,8 +38,6 @@ export default async function NewTrigger({ params, searchParams }: Props) {
   // ponytail: matches in the page; every connected app's events are already here
   const matches = events ? all.filter((t) => `${t.app} ${t.name} ${t.description}`.toLowerCase().includes(events)).slice(0, 12) : [];
   const agents = bots.filter((b) => !b.archived && !b.webhookChannel);
-  const who = q?.trim().toLowerCase();
-  const agentMatches = who ? agents.filter((a) => a.name.toLowerCase().includes(who)).slice(0, 8) : [];
   const channels = user.workspaces.flatMap((w) => (w.channels ?? []).filter((c) => !c.archived).map((c) => ({ id: c.id, name: c.name, ws: w.name })));
   const pick = (s: string) => `${triggersHref(ws)}/new?type=${encodeURIComponent(s)}`;
   const chip = 'rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-medium hover:border-[var(--accent)]';
@@ -64,19 +63,10 @@ export default async function NewTrigger({ params, searchParams }: Props) {
                   Change
                 </Link>
               </div>
-              <div className="space-y-1.5">
-                <p className="text-sm font-medium">2. Which agent?</p>
-                <AppSearch param="q" placeholder="Search your agents by name" label="Search your agents" />
-                {who && agentMatches.length === 0 && <p className="text-sm text-[var(--muted)]">No agent matches &ldquo;{q}&rdquo;.</p>}
-              </div>
-              {agentMatches.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">Find the agent above first.</p>
-              ) : (
-                <ScheduleForm action={addScheduleTrigger.bind(null, ws)} textLabel="4. What should it do each time?" placeholder="e.g. sum up what happened today" submit="Turn on">
-                  <AgentChoices agents={agentMatches} />
-                  <WherePicker label="3. Where?" dmLabel="The agent's DM with you" channels={channels} />
-                </ScheduleForm>
-              )}
+              <ScheduleForm action={addScheduleTrigger.bind(null, ws)} textLabel="4. What should it do each time?" placeholder="e.g. sum up what happened today" submit="Turn on">
+                <AgentChoice label="2. Which agent?" agents={agents} />
+                <WherePicker label="3. Where?" dmLabel="The agent's DM with you" channels={channels} />
+              </ScheduleForm>
             </section>
           ) : groups.length === 0 ? (
             <section className="card space-y-3">
@@ -133,15 +123,8 @@ export default async function NewTrigger({ params, searchParams }: Props) {
                   Change
                 </Link>
               </div>
-              <div className="space-y-1.5">
-                <p className="text-sm font-medium">2. Which agent hears about it?</p>
-                <AppSearch param="q" placeholder="Search your agents by name" label="Search your agents" />
-                {who && agentMatches.length === 0 && <p className="text-sm text-[var(--muted)]">No agent matches &ldquo;{q}&rdquo;.</p>}
-              </div>
               <form action={addTrigger.bind(null, ws, picked.slug)} className="space-y-4">
-                {agentMatches.length > 0 && (
-                  <AgentChoices agents={agentMatches} />
-                )}
+                <AgentChoice label="2. Which agent hears about it?" agents={agents} />
                 <AccountPicker accounts={pickedAccounts} appName={picked.app} />
                 <TriggerFields type={picked} />
                 <WherePicker label="3. Where?" dmLabel="The agent's DM with you" channels={channels} />
@@ -157,9 +140,7 @@ export default async function NewTrigger({ params, searchParams }: Props) {
                   </span>
                   <input name="task" autoComplete="off" placeholder="e.g. summarize the PR and review it" className="input w-full" />
                 </label>
-                <PendingButton className="btn-primary w-full" disabled={agentMatches.length === 0}>
-                  {agentMatches.length ? 'Turn on' : 'Find the agent above first'}
-                </PendingButton>
+                <PendingButton className="btn-primary w-full">Turn on</PendingButton>
               </form>
             </section>
           )}
@@ -168,18 +149,7 @@ export default async function NewTrigger({ params, searchParams }: Props) {
   );
 }
 
-/** The matching agents as radio buttons, the first one picked. */
-function AgentChoices({ agents }: { agents: Agent[] }) {
-  return (
-    <fieldset className="space-y-1 text-sm">
-      <legend className="sr-only">Agent</legend>
-      {agents.map((a, i) => (
-        <label key={a.id} className="flex items-center gap-2">
-          <input type="radio" name="agentId" value={a.id} defaultChecked={i === 0} />
-          <Avatar who={a} className="size-6" />
-          {a.name}
-        </label>
-      ))}
-    </fieldset>
-  );
+/** Which agent: the shared picker over your agents, typed to search. */
+function AgentChoice({ label, agents }: { label: string; agents: Agent[] }) {
+  return <PeoplePicker label={label} name="agentId" kind="agents" required placeholder="Search your agents by name" options={agents.map((a) => toPerson(a))} />;
 }

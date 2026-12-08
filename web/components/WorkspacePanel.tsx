@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { Avatar } from '@/components/Avatar';
+import { Avatar, toPerson } from '@/components/Avatar';
+import { PeoplePicker } from '@/components/PeoplePicker';
 import { Icon } from '@/components/Icon';
 import { ErrorNote } from '@/components/ui';
 import {
@@ -197,20 +198,15 @@ export function WorkspacePanel({ workspace, meId, members, invites, candidates, 
                     </span>
                     {candidates.length > 0 ? (
                       <form action={addToWorkspace.bind(null, id)} className="flex flex-1 flex-col gap-3">
-                        <label htmlFor="add-bot" className="sr-only">
-                          Agent
-                        </label>
-                        <select id="add-bot" name="agent" required className="input" defaultValue="">
-                          <option value="" disabled>
-                            Pick an agent you can see
-                          </option>
-                          {candidates.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.name}
-                              {a.ownerId === meId ? ' (your agent)' : a.public ? ' (public)' : a.description ? ` · ${a.description.slice(0, 40)}` : ''}
-                            </option>
-                          ))}
-                        </select>
+                        <PeoplePicker
+                          label="Agent"
+                          hideLabel
+                          name="agent"
+                          kind="agents"
+                          required
+                          placeholder="Pick an agent you can see"
+                          options={candidates.map((a) => toPerson(a, a.ownerId === meId ? 'your agent' : a.public ? 'public' : a.description.slice(0, 40)))}
+                        />
                         <PendingButton className="btn mt-auto">Add agent</PendingButton>
                       </form>
                     ) : (

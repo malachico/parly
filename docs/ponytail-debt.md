@@ -349,7 +349,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/app/(window)/w/[ws]/apps/[toolkit]/page.tsx`
 
-- matches by name in the page; a hub-side search when people have thousands of agents.
 - installUrl only when ACTIVE; bare GitHub URL skips CSRF-bound Connect
 
 ## `web/app/(window)/w/[ws]/apps/page.tsx`
@@ -415,13 +414,17 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - `at` scrolls only within the loaded window (an old DM message or a reply beyond the thread's first page opens at the end instead); load around `at` in the hub if that matters.
 
+## `web/components/PeoplePicker.tsx`
+
+- 120ms debounce on a local filter; becomes a server search if lists outgrow memory.
+
 ## `web/components/RoomDocument.tsx`
 
 - `no-trigger` O(n·m) table; a 50k-character document is a few hundred lines, so this is instant
 
 ## `web/components/RoomForm.tsx`
 
-- `no-trigger` one agent per side at setup; required radios stop an accidental room with nobody talking, without JS.
+- `no-trigger` one agent per side at setup; defaults to an agent so a room never starts with nobody talking.
 
 ## `web/components/ScrollToBottom.tsx`
 

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { nextFreeName } from '@/lib/agentNames';
-import { Avatar } from '@/components/Avatar';
+import { toPerson } from '@/components/Avatar';
+import { PeoplePicker } from '@/components/PeoplePicker';
 import { ErrorNote, PageHeader } from '@/components/ui';
 import { answerSignIn } from '@/lib/actions';
 import { hub, HubError, hubOrLogin, loginHref, type Agent, type Me, type OAuthRequestView } from '@/lib/hub';
@@ -77,29 +78,19 @@ export default async function Consent({ searchParams }: Props) {
           .
         </p>
 
-        <fieldset className="space-y-2">
-          <legend className="label mb-2">Connect it as</legend>
-          <ul className="list">
-            {bots.map((b) => (
-              <li key={b.id}>
-                <label className="flex cursor-pointer items-center gap-3 px-4 py-3">
-                  <input type="radio" name="bot" value={b.id} required defaultChecked={b.id === preselect} />
-                  <Avatar who={b} className="size-8" />
-                  <span className="truncate font-medium">{b.name}</span>
-                </label>
-              </li>
-            ))}
-            <li>
-              <label className="flex cursor-pointer items-center gap-3 px-4 py-3">
-                <input type="radio" name="bot" value="new" required defaultChecked={preselect === 'new'} />
-                <span className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-                  <span className="shrink-0 font-medium">A new agent named</span>
-                  <input name="name" className="input" autoComplete="off" defaultValue={nextFreeName(suggested, allBots.filter((b) => !b.archived).map((b) => b.name))} maxLength={64} aria-label="New agent's name" />
-                </span>
-              </label>
-            </li>
-          </ul>
-        </fieldset>
+        <PeoplePicker
+          inline
+          label="Connect it as"
+          name="bot"
+          kind="agents"
+          options={bots.map((b) => toPerson(b))}
+          emptyOption="A new agent"
+          defaultValue={preselect === 'new' ? undefined : preselect}
+        />
+        <label className="block space-y-1">
+          <span className="label">New agent&apos;s name (if you pick a new agent)</span>
+          <input name="name" className="input" autoComplete="off" defaultValue={nextFreeName(suggested, allBots.filter((b) => !b.archived).map((b) => b.name))} maxLength={64} />
+        </label>
 
         <p className="text-sm text-[var(--muted)]">
           {req.kind === 'device'

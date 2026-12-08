@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Avatar } from '@/components/Avatar';
+import { toPerson } from '@/components/Avatar';
+import { PeoplePicker } from '@/components/PeoplePicker';
 import type { Agent } from '@/lib/hub';
 
 type WhereChannel = { id: string; name: string; ws: string };
@@ -166,20 +167,17 @@ export function ListenerFormFields({ matches, channels }: { matches: Pick<Agent,
 
   return (
     <>
-      <fieldset className="space-y-1 text-sm">
-        <legend className="sr-only">Agent</legend>
-        {matches.map((a) => (
-          <label key={a.id} className="flex items-center gap-2">
-            <input type="radio" name="agentId" value={a.id} checked={agentId === a.id} onChange={() => setAgentId(a.id)} />
-            <Avatar who={a} className="size-6" />
-            {a.name}
-          </label>
-        ))}
-        <label className="flex items-center gap-2 text-[var(--muted)]">
-          <input type="radio" name="agentId" value="" checked={agentId === ''} onChange={() => setAgentId('')} />
-          {matches.length ? 'No agent: just post the event in a channel' : 'No agent yet: type a name above, or just post the event in a channel'}
-        </label>
-      </fieldset>
+      <PeoplePicker
+        key={matchKey}
+        label="Agent"
+        hideLabel
+        name="agentId"
+        kind="agents"
+        options={matches.map((a) => toPerson(a))}
+        defaultValue={matches[0]?.id ?? ''}
+        emptyOption={matches.length ? 'No agent: just post the event in a channel' : 'No agent yet: type a name above, or just post the event in a channel'}
+        onChange={([id = '']) => setAgentId(id)}
+      />
       <WherePicker label="2. Where?" dmLabel={hasAgent ? 'Its DM with you' : undefined} channels={channels} />
       <label className="block space-y-1.5">
         <span className="text-sm font-medium">

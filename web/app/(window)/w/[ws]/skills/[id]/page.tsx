@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { toPerson } from '@/components/Avatar';
+import { PeoplePicker } from '@/components/PeoplePicker';
 import { Icon } from '@/components/Icon';
 import { PendingButton } from '@/components/PendingButton';
 import { ProcessStepsEditor } from '@/components/ProcessStepsEditor';
@@ -199,12 +201,7 @@ export default async function SkillDetailPage({ params, searchParams }: Props) {
               )}
               {myAttachableAgents.length > 0 && (
                 <form action={attachSkillFromLibrary.bind(null, ws, skill.id, 'agent')} className="flex gap-2">
-                  <select name="targetId" required defaultValue="" aria-label="Agent to attach to" className="input min-w-0 flex-1 py-1.5 text-sm">
-                    <option value="" disabled>+ Attach to one of your agents…</option>
-                    {myAttachableAgents.map((a) => (
-                      <option key={a.id} value={a.id}>{a.name}</option>
-                    ))}
-                  </select>
+                  <PeoplePicker label="Agent to attach to" hideLabel name="targetId" kind="agents" required placeholder="+ Attach to one of your agents…" options={myAttachableAgents.map((a) => toPerson(a))} />
                   <PendingButton className="btn shrink-0 text-xs">Attach</PendingButton>
                 </form>
               )}

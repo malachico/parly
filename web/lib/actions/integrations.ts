@@ -344,6 +344,11 @@ export async function setAgentApp(ws: string, agentId: string, toolkit: string, 
   revalidatePath(appsHref(ws), 'layout');
 }
 
+/** The give-access picker: every agent picked gets the app. */
+export async function giveAgentsApp(ws: string, toolkit: string, form: FormData) {
+  for (const id of form.getAll('agent')) if (typeof id === 'string' && id) await setAgentApp(ws, id, toolkit, true);
+}
+
 /** Read or Write for one of your agents in one app. Its other apps keep theirs. */
 export async function setAgentAppWrite(ws: string, agentId: string, toolkit: string, write: boolean) {
   await attempt(appsHref(ws, toolkit), async () => {

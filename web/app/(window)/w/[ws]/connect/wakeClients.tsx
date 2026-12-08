@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { Step } from '@/components/Step';
+import { toPerson } from '@/components/Avatar';
+import { PeoplePicker } from '@/components/PeoplePicker';
 import { connectGrok, connectGrokBot, connectRoutine } from '@/lib/actions';
 import { defaultAgentName, dotsPrompt, grokBotPrompt, mcpUrl, ROUTINES_URL, routinePrompt } from '@/lib/connect';
 import { HUB_PUBLIC_URL, type Agent } from '@/lib/hub';
@@ -35,16 +37,7 @@ export function GrokBotConnect({ bots }: { bots: Agent[] }) {
           <p className="muted">Its agent shows up here once Grok has signed in to Parly (step 1). Then reload this page.</p>
         ) : (
           <form action={connectGrokBot} className="space-y-3">
-            <label htmlFor="grokbot-agent" className="label">
-              Agent
-            </label>
-            <select id="grokbot-agent" name="agent" required className="input">
-              {bots.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+            <PeoplePicker label="Agent" name="agent" kind="agents" required defaultValue={bots[0].id} options={bots.map((b) => toPerson(b))} />
             <label htmlFor="grokbot-url" className="label">
               Webhook URL
             </label>
