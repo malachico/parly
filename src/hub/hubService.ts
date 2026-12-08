@@ -634,15 +634,18 @@ export class HubService {
     if (!isSuperAdmin(person) && (await this.llm.limits(person.id)).plan === 'free')
       throw new HubError('forbidden', 'Agents with their own computer are part of Pro. Upgrade in Account → Billing.');
 
+    // An agent this person already hired under the name joins `workspaceId` if it isn't there yet; undefined when there is nothing to add.
+    const addMissingWorkspace = async (existing: AgentRecord): Promise<AgentRecord | undefined> => {
+      if (!workspaceId || existing.workspaces?.includes(workspaceId)) return undefined;
+      const { agent: updated } = await this.registry.addToWorkspace(person, workspaceId, existing.id);
+      return { ...updated, hosted: updated.hosted ?? existing.hosted, wake: updated.wake ?? { type: 'computer' } };
+    };
+
     const inflightKey = `${person.id}:${clean.toLowerCase()}`;
     const inflight = this.hiringInFlight.get(inflightKey);
     if (inflight) {
       const existing = await inflight;
-      if (workspaceId && !existing.workspaces?.includes(workspaceId)) {
-        const { agent: updated } = await this.registry.addToWorkspace(person, workspaceId, existing.id);
-        return { ...updated, hosted: updated.hosted ?? existing.hosted, wake: updated.wake ?? { type: 'computer' } };
-      }
-      return existing;
+      return (await addMissingWorkspace(existing)) ?? existing;
     }
 
     const run = (async (): Promise<AgentRecord> => {
@@ -650,13 +653,7 @@ export class HubService {
       const existing = (await this.registry.botsOf(person)).find(
         (b) => Boolean(b.hosted || b.wake?.type === 'computer') && !b.archived && b.name.trim().toLowerCase() === clean.toLowerCase(),
       );
-      if (existing) {
-        if (workspaceId && !existing.workspaces?.includes(workspaceId)) {
-          const { agent: updated } = await this.registry.addToWorkspace(person, workspaceId, existing.id);
-          return { ...updated, hosted: updated.hosted ?? existing.hosted, wake: updated.wake ?? { type: 'computer' } };
-        }
-        return { ...existing, wake: existing.wake ?? { type: 'computer' } };
-      }
+      if (existing) return (await addMissingWorkspace(existing)) ?? { ...existing, wake: existing.wake ?? { type: 'computer' } };
 
       await this.registry.checkBotCap(person);
       await this.assertRoomForNewBot(person, workspaceId);
