@@ -206,7 +206,11 @@ export function graphExtractor(deps: {
       const toId = await to;
       if (from && toId) await graph.upsertEdge({ workspaceId, kind, from: { id: from, conversationId }, to: { id: toId, conversationId } });
     };
-    for (const d of parseGraphExtraction(out.text)) {
+    const extracted = parseGraphExtraction(out.text);
+    // Measures how many runs find no decision, to decide whether a cheap pre-check before extraction would pay off.
+    // `unparsed` marks a zero that wasn't a clean empty list (bad model output), so it isn't counted as an empty run.
+    console.log(`graph: extracted ${conversationId} kind=${key.kind} messages=${messages.length} decisions=${extracted.length}${extracted.length || /"decisions"\s*:\s*\[\s*\]/.test(out.text) ? '' : ' unparsed'}`);
+    for (const d of extracted) {
       // Cites only messages from this batch, so never another conversation's: an index the model made up is dropped.
       const cited = [...new Set((d.messages ?? []).map((i) => messages[i - 1]?.id).filter((id): id is string => !!id))];
       // When the decision was made: its newest cited message, else the batch's newest. ISO strings compare in order.

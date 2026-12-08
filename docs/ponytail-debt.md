@@ -491,7 +491,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**175 markers, 35 with no trigger.**
+**177 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 
