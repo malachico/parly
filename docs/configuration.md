@@ -3,7 +3,7 @@
 Set these in the hub process environment. `pnpm run dev` also reads `.env`;
 copy [`.env.example`](../.env.example) for local development. Deployment scripts
 set their own environment and secrets; changing a local file does not update Cloud Run.
-This reference covers `src/`, not the web app, connector plugins or deployment-script inputs.
+This reference covers `src/`, not the web app (its variables are in [`web/.env.example`](../web/.env.example)), connector plugins or deployment-script inputs.
 (One plugin note: the Claude Code router keeps each extra agent added on that client in
 `<config dir>/agents/<agentId>/claude-code.json`, beside the main `claude-code.json`.)
 

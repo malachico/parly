@@ -112,12 +112,17 @@ export class GitHubApp {
     return mintGitHubAppJwt(this.appId, this.privateKey, Math.floor(this.now() / 1000));
   }
 
+  /** Every GitHub API call goes through here: one 15s timeout. */
+  private ghFetch(url: string, init: RequestInit): Promise<Response> {
+    return this.fetchImpl(url, { ...init, signal: AbortSignal.timeout(15_000) });
+  }
+
   /** Every installation of the App: `GET /app/installations?per_page=100`, following `Link: rel="next"` pages. */
   private async listInstallations(headers: Record<string, string>): Promise<GitHubInstallation[]> {
     const all: GitHubInstallation[] = [];
     let url: string | undefined = `${this.apiUrl}/app/installations?per_page=100`;
     while (url) {
-      const res = await this.fetchImpl(url, { method: 'GET', headers, signal: AbortSignal.timeout(15_000) });
+      const res = await this.ghFetch(url, { method: 'GET', headers });
       if (!res.ok) throw new Error(`GitHub GET /app/installations failed (HTTP ${res.status}): ${(await res.text()).slice(0, 200)}`);
       const page = (await res.json()) as GitHubInstallation[];
       if (!Array.isArray(page)) break;
@@ -155,10 +160,9 @@ export class GitHubApp {
       matched = installations[0]!;
     }
 
-    const tokRes = await this.fetchImpl(`${this.apiUrl}/app/installations/${encodeURIComponent(String(matched.id))}/access_tokens`, {
+    const tokRes = await this.ghFetch(`${this.apiUrl}/app/installations/${encodeURIComponent(String(matched.id))}/access_tokens`, {
       method: 'POST',
       headers,
-      signal: AbortSignal.timeout(15_000),
     });
     if (!tokRes.ok) {
       throw new Error(`GitHub POST /app/installations/${matched.id}/access_tokens failed (HTTP ${tokRes.status}): ${(await tokRes.text()).slice(0, 200)}`);
@@ -181,9 +185,8 @@ export class GitHubApp {
 
   /** Current scope after an installation webhook; fetch the full list so replays and all→selected changes converge. */
   async installationRepositories(installationId: number): Promise<{ repositorySelection: 'all' | 'selected'; repos: string[] }> {
-    const detail = await this.fetchImpl(`${this.apiUrl}/app/installations/${installationId}`, {
+    const detail = await this.ghFetch(`${this.apiUrl}/app/installations/${installationId}`, {
       headers: { ...GITHUB_HEADERS, authorization: `Bearer ${this.jwt()}` },
-      signal: AbortSignal.timeout(15_000),
     });
     if (!detail.ok) throw new Error(`GitHub installation lookup failed (HTTP ${detail.status})`);
     const { repository_selection: selection } = await detail.json() as { repository_selection?: string };
@@ -193,9 +196,8 @@ export class GitHubApp {
     const repos: string[] = [];
     let url: string | undefined = `${this.apiUrl}/installation/repositories?per_page=100`;
     while (url) {
-      const res = await this.fetchImpl(url, {
+      const res = await this.ghFetch(url, {
         headers: { ...GITHUB_HEADERS, authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) throw new Error(`GitHub repository listing failed (HTTP ${res.status})`);
       const page = await res.json() as { repositories?: { name?: string }[] };
@@ -237,11 +239,10 @@ export class GitHubApp {
       matched = target ? installations.find((i) => i.account?.login?.toLowerCase() === target) : installations[0];
       if (!matched) throw new Error(`GitHub App is not installed on ${owner!.trim()}`);
     }
-    const tokRes = await this.fetchImpl(`${this.apiUrl}/app/installations/${encodeURIComponent(String(matched.id))}/access_tokens`, {
+    const tokRes = await this.ghFetch(`${this.apiUrl}/app/installations/${encodeURIComponent(String(matched.id))}/access_tokens`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ ...(scope.repositories?.length ? { repositories: scope.repositories } : {}), permissions: scope.permissions }),
-      signal: AbortSignal.timeout(15_000),
     });
     if (!tokRes.ok) throw new Error(`GitHub POST /app/installations/${matched.id}/access_tokens failed (HTTP ${tokRes.status}): ${(await tokRes.text()).slice(0, 200)}`);
     const data = (await tokRes.json()) as { token?: string; expires_at?: string; permissions?: Record<string, string>; repositories?: Array<{ name: string }> };
@@ -265,11 +266,10 @@ export class GitHubApp {
     opts: { method: string; auth: Record<string, string>; headers?: Record<string, string>; body?: unknown; notFound?: string; fail?: string },
   ): Promise<Response> {
     const json = opts.body !== undefined;
-    const res = await this.fetchImpl(`${this.apiUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${path}`, {
+    const res = await this.ghFetch(`${this.apiUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${path}`, {
       method: opts.method,
       headers: { ...opts.auth, ...GITHUB_HEADERS, ...(json ? { 'content-type': 'application/json' } : {}), ...opts.headers },
       ...(json ? { body: JSON.stringify(opts.body) } : {}),
-      signal: AbortSignal.timeout(15_000),
     });
     if (opts.notFound && res.status === 404) throw new Error(opts.notFound);
     if (opts.fail && !res.ok) throw new Error(`GitHub ${opts.fail} failed (HTTP ${res.status}): ${(await res.text()).slice(0, 200)}`);
