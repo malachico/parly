@@ -466,19 +466,22 @@ export class BillingStore {
     return fromExtra;
   }
 
+  /** Reads the period's usage and the owner's limits inside `tx`, then writes the spend. */
+  private async readAndWriteSpend(tx: Transaction, usageRef: DocumentReference, ownerId: string, period: string, micros: number, allowanceMicros: number, updatedAt: string): Promise<void> {
+    const billingRef = this.col().doc(ownerId);
+    const [usage, billing] = await Promise.all([tx.get(usageRef), tx.get(billingRef)]);
+    const limits = limitsOf(billing.data() as BillingRecord | undefined, allowanceMicros);
+    const before = (usage.data()?.micros as number | undefined) ?? 0;
+    this.writeSpend(tx, usageRef, billingRef, ownerId, period, micros, before, limits, updatedAt);
+  }
+
   async spend(ownerId: string, micros: number, period: string, updatedAt: string, allowanceMicros: number, freeOnly = false): Promise<void> {
     const usageRef = this.db.collection(USAGE).doc(`${ownerId}_${period}`);
     if (freeOnly) {
       await usageRef.set({ ownerId, period, publicShowcaseMicros: FieldValue.increment(micros), updatedAt }, { merge: true });
       return;
     }
-    await this.db.runTransaction(async (tx) => {
-      const billingRef = this.col().doc(ownerId);
-      const [usage, billing] = await Promise.all([tx.get(usageRef), tx.get(billingRef)]);
-      const limits = limitsOf(billing.data() as BillingRecord | undefined, allowanceMicros);
-      const before = (usage.data()?.micros as number | undefined) ?? 0;
-      this.writeSpend(tx, usageRef, billingRef, ownerId, period, micros, before, limits, updatedAt);
-    });
+    await this.db.runTransaction((tx) => this.readAndWriteSpend(tx, usageRef, ownerId, period, micros, allowanceMicros, updatedAt));
   }
 
   async chargeOnce(ownerId: string, credits: number, key: string, period: string, allowanceMicros: number): Promise<void> {
@@ -489,11 +492,7 @@ export class BillingStore {
       const at = new Date().toISOString();
       if (micros > 0) {
         const usageRef = this.db.collection(USAGE).doc(`${ownerId}_${period}`);
-        const billingRef = this.col().doc(ownerId);
-        const [usage, billing] = await Promise.all([tx.get(usageRef), tx.get(billingRef)]);
-        const limits = limitsOf(billing.data() as BillingRecord | undefined, allowanceMicros);
-        const before = (usage.data()?.micros as number | undefined) ?? 0;
-        this.writeSpend(tx, usageRef, billingRef, ownerId, period, micros, before, limits, at);
+        await this.readAndWriteSpend(tx, usageRef, ownerId, period, micros, allowanceMicros, at);
       }
       tx.create(markRef, { ownerId, credits, at });
     });
