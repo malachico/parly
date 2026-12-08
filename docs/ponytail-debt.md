@@ -492,3 +492,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ---
 
 **175 markers, 35 with no trigger.**
+
+## `web/components/ThreadTasks.tsx`
+
+- holds the bar's height while loading (cold page load, deep link) so the thread doesn't shift; collapses once if the flag is off.

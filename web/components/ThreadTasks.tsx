@@ -61,7 +61,9 @@ export function ThreadTaskHeader({ ws, channelId, post, done, people, showDoneBu
   const [data, reload] = useTasks(channelId, post, refresh);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  if (!data || 'error' in data || !data.enabled) return null;
+  // ponytail: holds the bar's height while loading (cold page load, deep link) so the thread doesn't shift; collapses once if the flag is off.
+  if (!data || 'error' in data) return <div aria-hidden className="border-b border-[var(--border)] px-4 py-2"><div className="min-h-8" /></div>;
+  if (!data.enabled) return null;
   const task = data.tasks[0]?.task;
   const act = async (body: { claim?: true; done?: boolean }) => {
     setBusy(true);
@@ -74,7 +76,7 @@ export function ThreadTaskHeader({ ws, channelId, post, done, people, showDoneBu
   };
   return (
     <div aria-label="Task" className="flex flex-col gap-2 border-b border-[var(--border)] px-4 py-2 text-xs">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {task ? <TaskLine task={task} done={done} people={people} /> : <span className="text-[var(--muted)]">{done ? 'Done' : 'No task yet'}</span>}
         <span className="ml-auto flex gap-2">
           {!done && !task?.owner && <IconButton icon="person" label="Claim" iconSize={16} tipAlign="end" className="btn-ghost !min-h-8 !px-2" disabled={busy} onClick={() => act({ claim: true })} />}
