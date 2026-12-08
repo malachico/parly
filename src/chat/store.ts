@@ -125,6 +125,10 @@ export class ChatStore {
       // A webhook's post is an outside service, not its maker writing: it doesn't end the agents' run.
       const agentRun = (m.human || m.external) && !m.meta?.webhook ? 0 : (prev?.agentRun ?? 0) + 1;
       const participants = conversation.kind === 'channel' ? [] : [...new Set([...(prev?.participants ?? conversation.participants), ...addParticipants, m.fromId])];
+      // A thread's task keeps up with it: a person writing wakes a waiting task; its owner writing marks it fresh.
+      const t = prev?.task;
+      const wake = !!m.human && !m.meta?.webhook && t?.state === 'waiting';
+      const task = t && (wake || t.owner === m.fromId) ? { ...t, ...(wake ? { state: 'in_progress' as const } : {}), updatedAt: at, updatedBy: m.fromId, version: t.version + 1 } : undefined;
       // Write payload uses server timestamps; the returned docs get a client Timestamp.now() stand-in.
       const next: Omit<ConversationDoc, 'changedAt'> = {
         id: conversation.id,
@@ -149,6 +153,7 @@ export class ChatStore {
         ...(prev?.threadDigest ? { threadDigest: prev.threadDigest } : {}),
         ...(prev?.digestUpToSeq ? { digestUpToSeq: prev.digestUpToSeq } : {}),
         ...(prev?.digestFoldUntilMs ? { digestFoldUntilMs: prev.digestFoldUntilMs } : {}),
+        ...(task ? { task } : {}),
       };
       const files = [...new Set(m.parts.map((p) => p.metadata?.fileId).filter((id): id is string => typeof id === 'string'))];
       const message: Omit<MessageDoc, 'createdAt'> = {

@@ -101,6 +101,19 @@ describe('thread tasks', () => {
     expect(reopened).toMatchObject({ state: 'open', owner: a.id, version: 3 });
   });
 
+  it('keeps the task current: the owner posting refreshes it, a person posting wakes a waiting task', async () => {
+    const { owner, a, b, channel, post } = await setup('tt-auto', true);
+    const task = async () => (await hub.chat.store.conversation(threadKey(channel.id, post)))!.task!;
+    await hub.threadTasks.update(a, channel.id, post, { claim: true, state: 'waiting' });
+    await hub.send(b, { replyTo: post }, say('not the owner'));
+    await hub.chat.post(owner, { channelId: channel.id, thread: post }, { parts: [{ text: '🪝 ci: green' }], meta: { webhook: { id: 'w', name: 'ci' } } });
+    expect(await task()).toMatchObject({ state: 'waiting', version: 1 });
+    await hub.send(a, { replyTo: post }, say('still waiting on review'));
+    expect(await task()).toMatchObject({ state: 'waiting', version: 2, updatedBy: a.id });
+    await hub.send(owner, { replyTo: post }, say('reviewed'));
+    expect(await task()).toMatchObject({ state: 'in_progress', owner: a.id, version: 3, updatedBy: owner.id });
+  });
+
   it('lets one of two concurrent claims on an existing task win', async () => {
     const { a, b, channel, post } = await setup('tt-race2');
     await hub.threadTasks.update(a, channel.id, post, { status: 'unowned' });

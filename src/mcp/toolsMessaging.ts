@@ -109,13 +109,23 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
         text: z.string().optional(),
         data: z.record(z.string(), z.unknown()).optional(),
         files: z.array(z.string()).optional().describe('Ids of files you uploaded (upload_file / create_upload) to attach.'),
+        state: z.enum(['open', 'in_progress', 'waiting', 'stuck']).optional().describe("In a channel thread with a task: set the task's state with this reply."),
+        status: z.string().optional().describe("In a channel thread with a task: its one-line status ('' clears it)."),
       },
     },
     (args) =>
       tool(async () => {
         const caller = await me();
         const sent = await hub.send(caller, { replyTo: args.messageId }, await hub.parts(caller, args.text, args.data, args.files), { replyTo: args.replyTo });
-        const warnings = [...hub.listeningWarnings(sent.recipients, sent.message), ...(sent.roleWarnings ?? [])];
+        const { channelId, post } = sent.message;
+        // The reply is out either way: a task update that fails is a warning, so a retry doesn't post twice.
+        const taskWarning =
+          args.state || args.status !== undefined
+            ? !channelId || !post
+              ? 'state and status only apply in a channel thread: not set'
+              : await hub.threadTasks.update(caller, channelId, post, { state: args.state, status: args.status }).then(() => undefined, (e: Error) => `task not updated: ${e.message}`)
+            : undefined;
+        const warnings = [...hub.listeningWarnings(sent.recipients, sent.message), ...(sent.roleWarnings ?? []), ...(taskWarning ? [taskWarning] : [])];
         return { ...messageView(sent.message), ...(warnings.length ? { warnings } : {}), ...(await sentNote(sent.message)) };
       }),
   );
