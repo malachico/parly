@@ -143,6 +143,42 @@ describe('agents added on this client', () => {
     }
   }, 20_000);
 
+  it('a listener that was running when workers were turned on checks in with the hub then, until it works', async () => {
+    const root = tmp();
+    let checkedIn = 0;
+    const hub = http.createServer((req, res) => {
+      const send = (body: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      if (req.url === '/agents/me/sibling-pairings') { // what sets hostsSiblings; the first call fails, so it must be tried again
+        if (checkedIn++ === 0) return res.writeHead(503).end();
+        return send({ pairings: [] });
+      }
+      if (req.url?.startsWith('/events')) return setTimeout(() => send({ events: [], cursor: 'c1' }), 200);
+      send({});
+    });
+    await new Promise<void>((r) => hub.listen(0, '127.0.0.1', r));
+    const hubUrl = `http://127.0.0.1:${(hub.address() as AddressInfo).port}`;
+    const config = path.join(root, 'claude-code.json');
+    fs.writeFileSync(config, JSON.stringify({ hubUrl, token: 't1', agentId: 'cc1' })); // no workers yet
+    const session = spawn('sleep', ['60']);
+    const env: NodeJS.ProcessEnv = { ...process.env, A2A_HUB_CONFIG_DIR: root };
+    delete env.PARLY_WORKER;
+    const router = spawn('node', [path.join(BIN, 'hub-events.mjs'), '--client', 'claude-code', '--event', 'listen', '--watch', String(session.pid)], { env });
+    try {
+      await until(() => fs.existsSync(path.join(root, 'claude-code.listen.json')));
+      await new Promise((r) => setTimeout(r, 500));
+      expect(checkedIn).toBe(0);
+      fs.writeFileSync(config, JSON.stringify({ hubUrl, token: 't1', agentId: 'cc1', workers })); // /parly:connect workers
+      await until(() => checkedIn === 2);
+      await new Promise((r) => setTimeout(r, 500));
+      expect(checkedIn).toBe(2); // and not again once it worked
+    } finally {
+      session.kill();
+      router.kill();
+      hub.closeAllConnections();
+      hub.close();
+    }
+  }, 20_000);
+
   it("are equal: a sibling's router starts the first agent's listener too", async () => {
     const root = tmp();
     const cc2 = path.join(root, 'agents', 'cc2');
