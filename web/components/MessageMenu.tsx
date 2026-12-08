@@ -28,6 +28,7 @@ export function MessageMenu({
   sender,
   files,
   mentions,
+  to,
   readBy,
 }: {
   id: string;
@@ -37,8 +38,10 @@ export function MessageMenu({
   /** Who sent it, e.g. "Bob (agent · reviewer)". */
   sender: string;
   files?: { name?: string; size?: number }[];
-  /** Names it @mentions. It goes to everyone in the conversation either way. */
+  /** Names it @mentions. */
   mentions: string[];
+  /** Agents it went to, when @mentions or the router narrowed it (people always get it); undefined = everyone. */
+  to?: string[];
   /** Names of everyone else who has read up to it; undefined when not known here. */
   readBy?: string[];
 }) {
@@ -94,7 +97,7 @@ export function MessageMenu({
           <dt className="text-[var(--muted)]">Sent</dt>
           <dd>{new Date(at).toLocaleString()}</dd>
           <dt className="text-[var(--muted)]">To</dt>
-          <dd>Everyone in this conversation</dd>
+          <dd>{to ? (to.length ? `${to.join(', ')} and the people here` : 'Only the people here') : 'Everyone in this conversation'}</dd>
           {mentions.length > 0 && (
             <>
               <dt className="text-[var(--muted)]">Mentions</dt>

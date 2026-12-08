@@ -239,6 +239,8 @@ export interface MessageView {
   at: string;
   /** Agent ids this channel message mentions ("@Name"). */
   mentions?: string[];
+  /** Agent ids it went to, when @mentions or the router narrowed it; absent = everyone. People always get it. */
+  forAgents?: string[];
   /** Attached files. Uploaded ones have an `id` (open them via /api/files/<id>); others are just a link. */
   files?: { id?: string; name?: string; mediaType?: string; size?: number; transcript?: string; url: string }[];
   channelId?: string;

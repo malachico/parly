@@ -498,6 +498,7 @@ function MessageRow({
             sender={senderLabel(m, people, meId)}
             files={m.files}
             mentions={(m.mentions ?? []).map((id) => nameOf(people, id, meId))}
+            to={m.forAgents?.map((id) => nameOf(people, id, meId))}
             readBy={readers?.filter((id) => id !== meId).map((id) => nameOf(people, id, meId))}
           />
         </div>

@@ -22,6 +22,8 @@ interface MessageView {
   at: string;
   /** Agent ids it mentions ("@Name"). */
   mentions?: string[];
+  /** Agent ids it went to, when @mentions or the router narrowed it; absent = everyone. */
+  forAgents?: string[];
   /**
    * Attached files. `id` is set for files uploaded to the hub: GET /files/:id (or get_file) gives
    * a download link. Files from elsewhere (an endpoint agent's own link) have only `url`. A voice note
@@ -66,6 +68,7 @@ export function messageView(m: MessageDoc): MessageView {
     ...(data.length ? { data } : {}),
     at: m.at,
     ...(m.mentions?.length ? { mentions: m.mentions } : {}),
+    ...(m.forAgents ? { forAgents: m.forAgents } : {}),
     ...(files.length ? { files } : {}),
     ...(m.channelId ? { channelId: m.channelId } : {}),
     ...(m.post ? { thread: m.post } : {}),
