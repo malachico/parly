@@ -10,13 +10,29 @@ import { channelHref } from '@/lib/routes';
 // Everything here renders nothing until the hub says the threadTasks flag is on, so flag off = no UI change.
 type Loaded = { enabled: boolean; tasks: ThreadTaskRow[] } | { error: string } | undefined;
 
+// Last answer per channel and per thread, so a thread opens with its task bar already there (no pop-in that
+// shifts the thread); the fetch on mount only confirms it. The channel list (fetched by the panel's Tasks link)
+// seeds a thread not opened yet.
+type Tasks = { enabled: boolean; tasks: ThreadTaskRow[] };
+const cache = new Map<string, Tasks>();
+function cached(channelId: string, post?: string): Tasks | undefined {
+  const hit = cache.get(`${channelId}:${post ?? ''}`);
+  if (hit || !post) return hit;
+  const all = cache.get(`${channelId}:`);
+  return all && { enabled: all.enabled, tasks: all.tasks.filter((r) => r.post === post) };
+}
+
 function useTasks(channelId: string, post?: string, refresh?: unknown) {
-  const [data, setData] = useState<Loaded>(undefined);
+  const [data, setData] = useState<Loaded>(() => cached(channelId, post));
   const load = useCallback(() => {
     let live = true;
     threadTasks(channelId, post)
-      .then((v) => live && setData(v))
-      .catch(() => live && setData({ error: 'Could not load tasks.' }));
+      .then((v) => {
+        if ('enabled' in v) cache.set(`${channelId}:${post ?? ''}`, v);
+        // A failed refetch keeps what's shown instead of hiding the bar (each new message refetches).
+        if (live) setData((prev) => ('error' in v && prev && !('error' in prev) ? prev : v));
+      })
+      .catch(() => live && setData((prev) => (prev && !('error' in prev) ? prev : { error: 'Could not load tasks.' })));
     return () => {
       live = false;
     };
