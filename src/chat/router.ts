@@ -102,10 +102,10 @@ function decisionsInput(text: string, candidates: RouteCandidate[], from?: { nam
   ].join('\n');
 }
 
-type DecisionsOpts = { apiKey: string; model: string; fetchImpl?: typeof fetch; timeoutMs?: number };
+export type DecisionsOpts = { apiKey: string; model: string; fetchImpl?: typeof fetch; timeoutMs?: number };
 
 /** One Decisions request: P(yes) for each question (by key), or undefined when it fails (logged as `what`). */
-async function decide(opts: DecisionsOpts, input: string, questions: Record<string, string>, what: string): Promise<Record<string, number | undefined> | undefined> {
+export async function decide(opts: DecisionsOpts, input: string, questions: Record<string, string>, what: string): Promise<Record<string, number | undefined> | undefined> {
   const started = Date.now();
   try {
     const res = await (opts.fetchImpl ?? fetch)('https://generativelanguage.googleapis.com/v1beta/decisions', {

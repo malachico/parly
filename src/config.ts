@@ -48,9 +48,9 @@ export interface HubConfig {
   /** A person's channel post that names no agent wakes only the ones it's for, picked by the Decisions API when a Gemini key is set, else a small Vertex model (CHANNEL_ROUTER_MODEL; CHANNEL_ROUTER=off: everyone wakes). */
   channelRouter: boolean;
   channelRouterModel: string;
-  /** AI Studio key for the Decisions API router (GEMINI_API_KEY, else GEMINI_FALLBACK_API_KEY). With one, the router defaults to gemini-decision-1. */
+  /** AI Studio key for the Decisions API (GEMINI_API_KEY, else GEMINI_FALLBACK_API_KEY). With one, the router defaults to gemini-decision-1 and agent search scores candidates with it. */
   geminiApiKey?: string;
-  /** The Vertex model that ranks candidates for agent/profile search (SEARCH_MODEL, default gemini-3.5-flash-lite — cheap; the ranker only emits a small {i,score,why} list). Falls back here rather than the hosted-agent VERTEX_MODEL so cheapening search doesn't downgrade hosted agents. */
+  /** The Vertex model that ranks candidates for agent/profile search — with a Gemini key it only writes the `why` for the shown few (SEARCH_MODEL, default gemini-3.5-flash-lite — cheap; the ranker only emits a small {i,score,why} list). Falls back here rather than the hosted-agent VERTEX_MODEL so cheapening search doesn't downgrade hosted agents. */
   searchModel: string;
   /** Tell agents taking their inbox to post only the delta — what's new or what they disagree with once someone has answered — and otherwise stay silent (THREAD_DELTA_RULE=on; default off). */
   threadDeltaRule: boolean;

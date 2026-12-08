@@ -111,7 +111,7 @@ export function v1RoomRoutes(router: Router, hub: HubService) {
     const app = (await hub.apps.get(appOf(req).id))!;
     if ((await hub.llm.used(app.createdBy)) >= 1) throw new HubError('rate_limited', "This app's AI allowance is used up this month");
     const pool = (await hub.appAgents.listed(app.id)).filter((a) => !exclude.has(a.key));
-    const { ranked, usage } = await hub.agentRanker(query, pool.map((a) => ({ key: a.key, card: a.card! })));
+    const { ranked, usage } = await hub.agentRanker(query, pool.map((a) => ({ key: a.key, card: a.card! })), limit);
     if (usage && hub.vertexPrices) await hub.llm.add(app.createdBy, costMicros(hub.vertexPrices, usage));
     const byKey = new Map(pool.map((a) => [a.key, a]));
     return { results: ranked.slice(0, limit).map((r) => ({ key: r.key, name: byKey.get(r.key)!.name, card: byKey.get(r.key)!.card, score: r.score, why: r.why })) };

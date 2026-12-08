@@ -1,4 +1,4 @@
-import { vertexAgentRanker } from './apps/appAgents.js';
+import { decisionsAgentRanker, vertexAgentRanker } from './apps/appAgents.js';
 import { Computers, noDriver, type ComputerDriver } from './computers/computers.js';
 import { GkeDriver } from './computers/gkeDriver.js';
 import { SlackBridge } from './slack/bridge.js';
@@ -268,7 +268,9 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
       chirpTranscriber({ project: config.vertex.project, location: 'us', accessToken: cloudToken, fetchImpl: cloudFetch }),
       vertexTranscriber({ ...flashLite, model: 'gemini-3.5-flash' }), // flash-lite misheard short Hebrew clips as Spanish
     );
-    hub.agentRanker = vertexAgentRanker({ ...config.vertex, model: config.searchModel, accessToken: cloudToken, fetchImpl: cloudFetch });
+    const vertexRanker = vertexAgentRanker({ ...config.vertex, model: config.searchModel, accessToken: cloudToken, fetchImpl: cloudFetch });
+    // With an AI Studio key, gemini-decision-1 scores the pool and flash-lite only explains the shown few.
+    hub.agentRanker = config.geminiApiKey ? decisionsAgentRanker({ apiKey: config.geminiApiKey, model: 'gemini-decision-1' }, vertexRanker) : vertexRanker;
     hub.vertexPrices = config.vertex.prices;
     if (config.contextGraphEnabled) {
       hub.extractGraph = graphExtractor({ graph, store: hub.chat.store, registry, requeue: (j, d) => pushes.enqueue(j, d), llm: flashLite });

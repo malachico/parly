@@ -71,6 +71,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/apps/appAgents.ts`
 
+- chunk size is a guess (the API's per-request question cap is unprobed); raise it once measured.
 - newest SEARCH_POOL ranked by the model; embeddings + a vector index once an app has thousands.
 
 ## `src/billing/billing.ts`

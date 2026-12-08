@@ -8,6 +8,7 @@ const pureTests = [
   'test/authCookie.test.ts',
   'test/bearer.test.ts',
   'test/boundedMap.test.ts',
+  'test/decisionsRanker.test.ts',
   'test/router.test.ts',
   'test/skillScope.test.ts',
   'test/canvasLayout.test.ts',
