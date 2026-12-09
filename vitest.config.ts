@@ -60,6 +60,7 @@ const pureTests = [
   'test/panelTabsNoReload.test.ts',
   'test/payer.test.ts',
   'test/pricingCta.test.ts',
+  'test/creditsOut.test.ts',
   'test/webSearch.test.ts',
   'test/workers.test.ts',
   'test/siblingAgents.test.ts',

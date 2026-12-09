@@ -369,7 +369,10 @@ describe('cloud agents', () => {
     await hub.send(person, { to: agent.id }, [{ text: 'still there?' }]);
     await hub.wakeService.idle();
     const dm = await hub.chat.page(person, `agent:${agent.id}`, 10);
-    expect(dm.messages.filter((m) => m.fromId === agent.id).map((m) => m.parts[0]!.text)).toEqual([expect.stringMatching(/Your Parly credits for this month are used up/)]);
+    const said = dm.messages.filter((m) => m.fromId === agent.id);
+    expect(said.map((m) => m.parts[0]!.text)).toEqual([expect.stringMatching(/^Eli's Parly credits for this month are used up/)]);
+    // The card names whose credits ran out and gives only Eli (on Free) the Upgrade button.
+    expect(said[0]!.parts[1]!.data).toEqual({ cta: 'credits_out', who: 'Eli', reason: 'credits', action: 'upgrade', actors: [person.id] });
     expect(calls).toEqual([]);
   });
 

@@ -9,6 +9,7 @@ import { DoneButton } from '@/components/DoneButton';
 import { Icon } from '@/components/Icon';
 import { IconLink } from '@/components/IconButton';
 import type { ActivityItem, MessageView } from '@/lib/hub';
+import { creditsOutOf, creditsOutView, type CreditsOutData } from '@/lib/creditsOut';
 import { readBy, seenMarks } from '@/lib/receipts';
 import { MessageActions } from '@/components/MessageMenu';
 import { DayLabel, LocalTime } from '@/components/LocalTime';
@@ -481,7 +482,7 @@ function MessageRow({
           </p>
         )}
         {m.replyTo && <QuotePreview quote={m.replyTo} />}
-        <Body m={m} mentioned={mentionedIn(m, people, meId)} />
+        <Body m={m} meId={meId} mentioned={mentionedIn(m, people, meId)} />
         <UsedSkills skills={m.skills} ws={ws} />
         {children}
         {/* Under the message, like Claude and ChatGPT: shown on hover or focus, always on touch. */}
@@ -540,24 +541,48 @@ function SeenBy({ ids, people, ws }: { ids?: string[]; people: People; ws?: stri
   );
 }
 
-function Body({ m, mentioned = [] }: { m: MessageView; mentioned?: Mentioned[] }) {
+function Body({ m, meId, mentioned = [] }: { m: MessageView; meId?: string; mentioned?: Mentioned[] }) {
+  const out = creditsOutOf(m.data);
+  const data = out ? m.data?.filter((d) => d !== out) : m.data;
   return (
     <>
-      {m.text && (
-        <Clamp long={m.text.length > 700 || m.text.split('\n').length > 12}>
-          <Markdown text={m.text} mentioned={mentioned} />
-        </Clamp>
+      {out && meId ? (
+        <CreditsOutCard card={out} meId={meId} />
+      ) : (
+        m.text && (
+          <Clamp long={m.text.length > 700 || m.text.split('\n').length > 12}>
+            <Markdown text={m.text} mentioned={mentioned} />
+          </Clamp>
+        )
       )}
       {m.files?.length ? <Files files={m.files} /> : null}
-      {m.data?.length ? (
+      {data?.length ? (
         <details className="mt-1">
           <summary className="cursor-pointer text-xs text-[var(--muted)]">Data</summary>
-          {m.data.map((d, i) => (
+          {data.map((d, i) => (
             <Json key={i} value={d} />
           ))}
         </details>
       ) : null}
     </>
+  );
+}
+
+/** An agent stopped for credits: names whose ran out; only the payer (or a pool's owners) gets the button. */
+function CreditsOutCard({ card, meId }: { card: CreditsOutData; meId: string }) {
+  const view = creditsOutView(card, meId);
+  return (
+    <div className="mt-1 flex max-w-md flex-col gap-2 rounded-xl border border-[var(--warn-fg)]/30 bg-[var(--warn-bg)] p-3 text-sm text-[var(--warn-fg)] sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">⏸ {view.title}</p>
+        <p className="text-xs opacity-80">{view.detail}</p>
+      </div>
+      {view.button && (
+        <Link href={view.button.href} className="btn-primary w-full shrink-0 sm:w-auto">
+          {view.button.label}
+        </Link>
+      )}
+    </div>
   );
 }
 

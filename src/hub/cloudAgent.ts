@@ -1,4 +1,4 @@
-import { costMicros, type LlmMeter, type LlmPrices, type LlmUsage } from '../llm/llm.js';
+import { costMicros, type CreditsOutCard, type LlmMeter, type LlmPrices, type LlmUsage } from '../llm/llm.js';
 import { HubError } from '../lib/errors.js';
 import { RateLimiter } from '../lib/rateLimit.js';
 import { DECISIONS_NOTE } from '../lib/present.js';
@@ -303,6 +303,10 @@ export class CloudAgents {
   /** One turn: what the hub pushed it (its new messages and their context), answered as the agent. */
   async answer(agent: AgentRecord, message: WireMessage, signal?: AbortSignal): Promise<ForwardResult> {
     const reply = (text: string): ForwardResult => ({ kind: 'message', message: { messageId: newId(), role: 'ROLE_AGENT', parts: [{ text }] } });
+    const replyWith = (text: string, card: CreditsOutCard): ForwardResult => ({
+      kind: 'message',
+      message: { messageId: newId(), role: 'ROLE_AGENT', parts: [{ text }, { data: { ...card } }] },
+    });
     // Tools / connected accounts use the agent's owner; metering uses payerOf (the owner, or a room agent's payerId).
     const owner = agent.ownerId ?? agent.id;
     const payer = await this.opts.meter.payerOf(agent);
@@ -349,7 +353,9 @@ export class CloudAgents {
         }
         if (mayPass || this.toldOut.has(`pub:${visitorId}:${period}`)) return reply('PASS');
         this.toldOut.add(`pub:${visitorId}:${period}`);
-        return reply("Your free public turns and your own Parly credits for this month are used up. To keep going now, upgrade or top up in Account → Billing.");
+        const who = (await this.parly?.name?.(visitorId!).catch(() => undefined)) ?? 'This visitor';
+        const text = `${who}'s free public turns and Parly credits for this month are used up. To keep going now, upgrade or top up in Account → Billing.`;
+        return replyWith(text, await this.opts.meter.creditsOutCard(visitorId!, who));
       }
       // ponytail: in memory, per instance; after a restart the notice may come once more (errs toward telling, never toward charging unannounced)
       const noticeKey = `${visitorId}:${freeLeft ? day : period}`;
@@ -365,9 +371,10 @@ export class CloudAgents {
     } else if (!visitorTurn && (await this.opts.meter.used(payer)) >= 1) {
       if (mayPass || this.toldOut.has(`${payer}:${period}`)) return reply('PASS');
       this.toldOut.add(`${payer}:${period}`);
-      if (fromId === payer) return reply("Your Parly credits for this month are used up, so I'll be quiet until they renew next month. To keep going now, upgrade or top up in Account → Billing.");
       const name = (await this.parly?.name?.(payer).catch(() => undefined)) ?? "this agent's payer";
-      return reply(await this.opts.meter.stopText(payer, fromId, `This agent's Parly credits are paid by ${name}, and they're used up for this month, so I'll be quiet until they renew. ${name} can upgrade or top up in Account → Billing.`));
+      // Named even when the payer asked: others in the thread read it too, and must see whose credits ran out.
+      const text = await this.opts.meter.stopText(payer, fromId, `${name}'s Parly credits for this month are used up, so I'll be quiet until they renew. ${name} can upgrade or top up in Account → Billing.`);
+      return replyWith(text, await this.opts.meter.creditsOutCard(payer, name));
     }
     const project = await vertexProject(this.opts.project);
     const url = vertexGenerateUrl({ project, location: this.opts.location, model: this.opts.model });

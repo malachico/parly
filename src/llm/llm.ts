@@ -15,6 +15,20 @@ import type { AgentRecord } from '../registry/types.js';
  */
 
 /** An agent's model use in a month: tokens in (prompt, cached included) and out (answer and thoughts), calls, cost. */
+/** A message data part: an agent stopped because `who` ran out (rendered in web/components/Thread.tsx). */
+export interface CreditsOutCard {
+  cta: 'credits_out';
+  /** The person or workspace whose credits (or budget) ran out, by name. */
+  who: string;
+  reason: 'credits' | 'budget';
+  /** The button `actors` see: Upgrade to Pro, Add credits, or Raise budget. */
+  action: 'upgrade' | 'topup' | 'budget';
+  /** Who gets the button: the payer, or a pool's owners. */
+  actors: string[];
+  /** Set when `who` is a workspace pool, so its owners don't read "Your credits". */
+  workspace?: true;
+}
+
 export interface AgentUsage {
   agentId: string;
   period: string;
@@ -123,6 +137,21 @@ export class LlmMeter {
     // ponytail: owner by id only (a super admin reads the member wording); use isOwner if admins need the owner wording
     const owner = !!personId && (ws?.ownerId === personId || !!ws?.ownerIds?.includes(personId));
     return owner ? `${name} reached its monthly budget. Raise it in Account → Billing.` : `${name} reached its monthly budget. Ask an owner to raise it.`;
+  }
+
+  /**
+   * The card an agent attaches when it stops for credits (rendered by web's CreditsOutCard): whose credits or budget ran
+   * out, who may act on it, and what their button does. Everyone in the thread sees whose; only `actors` get a button.
+   */
+  async creditsOutCard(payerId: string, payerName: string): Promise<CreditsOutCard> {
+    const reason = (await this.blockedBy(payerId)) === 'budget' ? 'budget' : 'credits';
+    const ws = await this.store.workspace(payerId);
+    if (ws) {
+      const actors = [...new Set([ws.ownerId, ...(ws.ownerIds ?? [])].filter((id): id is string => !!id))];
+      return { cta: 'credits_out', who: ws.name ?? payerName, reason, action: reason === 'budget' ? 'budget' : 'topup', actors, workspace: true };
+    }
+    const { plan } = await this.limits(payerId);
+    return { cta: 'credits_out', who: payerName, reason, action: plan === 'free' ? 'upgrade' : 'topup', actors: [payerId] };
   }
 
   /** Global daily public-showcase spend (micro-dollars, AI_MARKUP included) for `day` (`YYYY-MM-DD`). */

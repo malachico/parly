@@ -15,6 +15,7 @@ function setup(rootHuman?: string, maxRounds = 15) {
     payerOf: async (a: AgentRecord) => a.payerId ?? a.ownerId ?? a.id,
     add: vi.fn(async (_payer: string, _cost: number, _agent: unknown, _period?: string, _opts?: unknown) => {}),
     stopText: async (_payer: string, _person: string | undefined, credits: string) => credits,
+    creditsOutCard: async (payer: string, who: string) => ({ cta: 'credits_out', who, reason: 'credits', action: 'upgrade', actors: [payer] }),
   };
   const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Answer' }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20 } })));
   const cloud = new CloudAgents({ model: 'test', project: 'test', location: 'global', prices: { input: 1, output: 1 }, meter: meter as unknown as LlmMeter, fetchImpl: fetchImpl as typeof fetch, accessToken: async () => 'test', showcaseJudgeAgentIds: [agent.id], maxRounds, taskMaxRounds: maxRounds });
@@ -113,7 +114,7 @@ describe('cloud turn billing boundary', () => {
     const { cloud, exhaust } = setup('visitor');
     exhaust();
     cloud.parly!.name = async (id) => (id === 'owner' ? 'Dana' : undefined);
-    expect(JSON.stringify(await cloud.answer(agent, message(false)))).toContain('paid by Dana');
+    expect(JSON.stringify(await cloud.answer(agent, message(false)))).toContain("Dana's Parly credits");
   });
 
   it('bills the pool but rewards the referral to the person, and names the pool when it runs out', async () => {
@@ -123,7 +124,7 @@ describe('cloud turn billing boundary', () => {
     expect(meter.add).toHaveBeenCalledWith('ws', expect.any(Number), expect.any(Object), undefined, { personId: 'owner' });
     exhaust();
     cloud.parly!.name = (id) => payerName(id, { agent: async () => undefined, workspace: async (w) => (w === 'ws' ? { name: 'Acme' } : undefined) });
-    expect(JSON.stringify(await cloud.answer(agent, message(false)))).toContain('paid by Acme');
+    expect(JSON.stringify(await cloud.answer(agent, message(false)))).toContain("Acme's Parly credits");
   });
 });
 
