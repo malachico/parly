@@ -178,7 +178,7 @@ privateOnly('scripts/setup-staging-deploy.sh', 'cloudbuild/deploy-hub.yaml', 'sc
   expect(stagingCalls).not.toContain('--set-secrets');
 
   const deployYaml = readFileSync('cloudbuild/deploy-hub.yaml', 'utf8');
-  const deployStep = deployYaml.split('      - |\n')[1]!.split('\nimages:')[0]!.replaceAll('$$', '$');
+  const deployStep = deployYaml.split('      - |\n').at(-1)!.split('\nimages:')[0]!.replaceAll('$$', '$');
   for (const service of ['a2a-hub-staging', 'a2a-hub']) {
     writeFileSync(log, '');
     const res = spawnSync('bash', ['-ec', deployStep], {
