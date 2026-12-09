@@ -37,6 +37,7 @@ describe('parly-agent-runner.mjs', () => {
     expect(toml).toContain('native_tools = true');
     expect(toml).not.toContain('[browser]');
     expect(toml).toContain('max_tool_iterations = 1000');
+    expect(toml).toContain('max_tool_result_chars = 12000');
 
     let inbox = [{ messageId: 'm1', text: 'hi' }];
     const fakeFetch = async (url: string) => {

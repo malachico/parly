@@ -147,6 +147,8 @@ compact_context = true
 max_tool_iterations = 1000
 max_actions_per_hour = 1000000
 max_cost_per_day_cents = 1000000000
+# Every tool step resends the whole turn, and Gemini's 1M window means ZeroClaw never trims, so one 50k-char log (the default) rides along on every later call. 12k keeps head+tail.
+max_tool_result_chars = 12000
 # Installs and test runs take minutes.
 shell_timeout_secs = 600
 
