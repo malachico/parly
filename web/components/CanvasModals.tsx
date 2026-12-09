@@ -173,13 +173,16 @@ export function NewTeamDialog({
   onResizeBox,
   onCreated,
   onCancel,
+  inline,
 }: {
   ws: string;
   box: CanvasBox;
   scale?: number;
+  /** A plain block in a card (the phone's cards), not a draggable, resizable frame on the canvas. */
+  inline?: boolean;
   /** The workspace's agents (not people): who can fill a template role. */
   agents: (AvatarOf & { name: string })[];
-  onResizeBox: (box: CanvasBox) => void;
+  onResizeBox?: (box: CanvasBox) => void;
   onCreated: (channelId: string, box: CanvasBox) => void;
   onCancel: () => void;
 }) {
@@ -320,7 +323,7 @@ export function NewTeamDialog({
             placeholder="e.g. Launch, Growth, QA"
             required
             maxLength={60}
-            autoFocus
+            autoFocus={!inline}
             className="rounded-[10px] border border-[var(--accent)] px-3 py-2 text-lg font-semibold text-[var(--fg)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           />
         </label>
@@ -526,13 +529,13 @@ export function NewTeamDialog({
     <section
       aria-label="New team"
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (inline || e.button !== 0) return;
         e.stopPropagation();
         const startX = e.clientX;
         const startY = e.clientY;
         const startBox = box;
         const onMove = (ev: PointerEvent) => {
-          onResizeBox({
+          onResizeBox?.({
             ...startBox,
             x: Math.round(startBox.x + (ev.clientX - startX) / scale),
             y: Math.round(startBox.y + (ev.clientY - startY) / scale),
@@ -545,8 +548,8 @@ export function NewTeamDialog({
         window.addEventListener('pointermove', onMove);
         window.addEventListener('pointerup', onUp);
       }}
-      className="cursor-grab active:cursor-grabbing"
-      style={{
+      className={inline ? undefined : 'cursor-grab active:cursor-grabbing'}
+      style={inline ? undefined : {
         position: 'absolute',
         left: box.x,
         top: box.y,
@@ -563,9 +566,13 @@ export function NewTeamDialog({
         role="dialog"
         aria-labelledby="new-team-title"
         onPointerDown={(e) => e.stopPropagation()}
-        className={`canvas-pop absolute top-7 left-7 flex cursor-default flex-col gap-3 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_18px_40px_rgba(23,22,28,0.14)] ${
-          step === 'name' ? 'w-[min(400px,calc(100%-56px))]' : 'w-[min(560px,calc(100%-56px))]'
-        }`}
+        className={
+          inline
+            ? 'flex flex-col gap-3'
+            : `canvas-pop absolute top-7 left-7 flex cursor-default flex-col gap-3 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_18px_40px_rgba(23,22,28,0.14)] ${
+                step === 'name' ? 'w-[min(400px,calc(100%-56px))]' : 'w-[min(560px,calc(100%-56px))]'
+              }`
+        }
       >
         <form onSubmit={submit} className="flex flex-col gap-3">
           {!partial && templatesOn && (
@@ -605,6 +612,8 @@ export function NewTeamDialog({
           </div>
         </form>
       </div>
+      {!inline && (
+        <>
       <div className="absolute bottom-6 left-8 text-[13px] text-[var(--accent-ink)]">
         Next: drag agents in from the bench →
       </div>
@@ -618,7 +627,7 @@ export function NewTeamDialog({
           const startW = box.w;
           const startH = box.h;
           const onMove = (ev: PointerEvent) => {
-            onResizeBox({
+            onResizeBox?.({
               ...box,
               w: Math.max(380, Math.round(startW + (ev.clientX - startX) / scale)),
               h: Math.max(320, Math.round(startH + (ev.clientY - startY) / scale)),
@@ -643,6 +652,8 @@ export function NewTeamDialog({
           cursor: 'nwse-resize',
         }}
       />
+        </>
+      )}
     </section>
   );
 }

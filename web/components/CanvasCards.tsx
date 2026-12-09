@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition, type ReactNode } from 'react';
-import { createCanvasTeam, joinChannel } from '@/lib/actions';
+import { useState, type ReactNode } from 'react';
+import { joinChannel } from '@/lib/actions';
+import { NewTeamDialog } from '@/components/CanvasModals';
 import { PendingButton } from '@/components/PendingButton';
 import { Avatar } from '@/components/Avatar';
 import { presenceLabel } from '@/lib/presence';
@@ -20,21 +21,15 @@ import { plural } from '@/lib/plural';
  */
 export function CanvasCards({ ws, guest, teams, agentsById, meId, onLog, onAdd, onboarding, onCreated, notes, joinable = [] }: { ws: string; joinable?: { id: string; name: string }[]; guest?: boolean; teams: CanvasTeam[]; agentsById: Map<string, CanvasAgent>; meId: string; onLog: (agentId: string) => void; onAdd: (channelId: string) => void; onboarding?: ReactNode; notes?: ReactNode; onCreated?: (channelId: string) => void }) {
   const router = useRouter();
-  const [name, setName] = useState('');
-  const [error, setError] = useState('');
-  const [pending, startTransition] = useTransition();
-  // A new team from a phone: just a name; its frame goes below the others on the canvas, and its conversation opens.
-  const newTeam = (e: React.FormEvent) => {
-    e.preventDefault();
-    const below = teams.reduce((y, t) => Math.max(y, t.canvas.y + t.canvas.h), 0);
-    startTransition(async () => {
-      const r = await createCanvasTeam(ws, { name, mode: 'new', canvas: { x: 40, y: below ? below + 60 : 40, w: 580, h: 420 } });
-      if (!r.ok) return setError(r.error);
-      setName('');
-      setError('');
-      if (onCreated) onCreated(r.channelId);
-      else router.push(channelHref(ws, r.channelId, { panel: 'channel' }));
-    });
+  // Bumped to start the new-team form over (after a create or a cancel).
+  const [newTeamKey, setNewTeamKey] = useState(0);
+  // A new team from a phone (the canvas's new-team flow, as a card): its frame goes below the others, and its conversation opens.
+  const below = teams.reduce((y, t) => Math.max(y, t.canvas.y + t.canvas.h), 0);
+  const newTeamBox = { x: 40, y: below ? below + 60 : 40, w: 580, h: 420 };
+  const newTeamCreated = (channelId: string) => {
+    setNewTeamKey((k) => k + 1);
+    if (onCreated) onCreated(channelId);
+    else router.push(channelHref(ws, channelId, { panel: 'channel' }));
   };
   // "Malachi's Claude Code" → "Claude Code": on a small face, the person's name in front is all most of these share.
   const people = [...agentsById.values()].filter((a) => a.kind === 'human').flatMap((a) => [a.name, a.name.split(' ')[0]!]);
@@ -121,17 +116,16 @@ export function CanvasCards({ ws, guest, teams, agentsById, meId, onLog, onAdd, 
           </li>
         )}
         <li id="new-team" className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface)] p-4">
-          <form onSubmit={newTeam} className="flex flex-col gap-2">
-            <h2 className="text-base font-bold">New team</h2>
-            <div className="flex gap-2">
-              <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} name="name" autoComplete="off" placeholder="Name, e.g. launch" aria-label="Team name" className="input min-w-0 flex-1" />
-              <button type="submit" disabled={pending} className="btn-primary shrink-0">
-                {pending ? 'Creating…' : 'Create'}
-              </button>
-            </div>
-            {error && <p role="alert" className="text-xs text-[var(--bad-fg)]">{error}</p>}
-            <p className="text-xs text-[var(--muted)]">Then add agents and people to it from its members.</p>
-          </form>
+          <h2 className="mb-2 text-base font-bold">New team</h2>
+          <NewTeamDialog
+            key={newTeamKey}
+            inline
+            ws={ws}
+            box={newTeamBox}
+            agents={[...agentsById.values()].filter((a) => a.kind !== 'human')}
+            onCreated={newTeamCreated}
+            onCancel={() => setNewTeamKey((k) => k + 1)}
+          />
         </li>
         {/* Notes after the teams: on a phone the teams are what you came for. */}
         {notes && <li>{notes}</li>}

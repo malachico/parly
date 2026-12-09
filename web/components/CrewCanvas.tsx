@@ -24,7 +24,7 @@ import type {
 import { CommandPalette, type PaletteItem } from '@/components/CommandPalette';
 import type { MenuWorkspace } from '@/components/AccountMenu';
 import { notifyPanelNav } from '@/components/PanelSlot';
-import { panelClosing, panelCoversCanvas, subscribePanelClosing } from '@/lib/panelClosing';
+import { openNewTeam, panelClosing, panelCoversCanvas, subscribePanelClosing } from '@/lib/panelClosing';
 import { agentHref, channelHref, chatHref, dmHref, wsHref } from '@/lib/routes';
 import {
   buildCrossTeamLinks,
@@ -81,6 +81,16 @@ function HiddenBehindPanel({ ws, children }: { ws: string; children: ReactNode }
   return <Activity mode={covered ? 'hidden' : 'visible'}>{children}</Activity>;
 }
 
+// Runs a deferred action once HiddenBehindPanel shows its children: Activity re-runs effects when it turns visible.
+function OnShown({ pending }: { pending: { current: (() => void) | null } }) {
+  useEffect(() => {
+    const run = pending.current;
+    pending.current = null;
+    run?.();
+  });
+  return null;
+}
+
 export function CrewCanvas({
   ws,
   workspaceName,
@@ -126,6 +136,7 @@ export function CrewCanvas({
   useEffect(() => liveConversations(ws, me.id, setConversations), [ws, me.id, setConversations]);
   const [notes, setNotes] = useServerState(initialNotes);
   const addNoteRef = useRef<() => void>(() => {});
+  const onShown = useRef<(() => void) | null>(null);
   const [noteEditor, setNoteEditor] = useState<{ note?: CanvasNote; canvas: CanvasBox } | null>(null);
   const saveNote = (note: CanvasNote) => {
     setNotes((current) => [...current.filter((item) => item.id !== note.id), note]);
@@ -705,7 +716,8 @@ export function CrewCanvas({
         canUseNotes,
         guest,
         pushPanel,
-        pushNewChannel: () => router.push(wsHref(ws, { channel: 'new' }), { scroll: false }),
+        // The template flow, not the name-only ?channel=new dialog (still there for createChannel's error redirect).
+        pushNewChannel: () => onNewTeam(), // lazy: onNewTeam is defined below
         flyToBox,
         setActiveWaiting: (item: WaitingItem) => openWaiting(item),
         setSelAgentId,
@@ -717,7 +729,7 @@ export function CrewCanvas({
         fitAll,
       }),
     // camera functions read the latest state when run
-    [teams, attention, agentsById, me.id, ws, joinableChannels, canUseNotes, notes, guest],
+    [teams, attention, agentsById, me.id, ws, joinableChannels, canUseNotes, notes, guest, cards],
   );
 
   // "Tidy up": every team in rows, none overlapping, sizes kept; saved, with Undo.
@@ -806,7 +818,15 @@ export function CrewCanvas({
       setNotes((current) => current.map((item) => item.id === note.id ? result.note : item));
     }} />);
   const isFirstRun = teams.length === 0 && notes.length === 0;
-  const onNewTeam = () => (cards ? document.getElementById('new-team')?.scrollIntoView({ behavior: 'smooth' }) : startNewTeam());
+  const onNewTeam = () => {
+    if (!cards) return startNewTeam();
+    openNewTeam({
+      covered: panelCoversCanvas(ws, location.pathname, new URLSearchParams(location.search).get('panel'), panelClosing()),
+      scroll: () => document.getElementById('new-team')?.scrollIntoView({ behavior: 'smooth' }),
+      goHome: () => router.push(wsHref(ws), { scroll: false }),
+      defer: (run) => { onShown.current = run; }, // OnShown runs it when HiddenBehindPanel shows the cards
+    });
+  };
   const onboarding = <EmptyCanvasCard ws={ws} me={me} hasAgents={hasAgents} canJoin={!guest && joinableChannels.length > 0} onCreateTeam={onNewTeam} />;
 
 
@@ -899,6 +919,7 @@ export function CrewCanvas({
     >
       <NeedsYouTitle count={needsYouCount} />
       <HiddenBehindPanel ws={ws}>
+      <OnShown pending={onShown} />
       {cards && <CanvasCards ws={ws} guest={guest} teams={orderedCardTeams} joinable={guest ? [] : joinableChannels} agentsById={agentsById} meId={me.id} onLog={(id) => setOpenDayAgentId(id)} onAdd={setAddTo} notes={notes.length ? <section aria-label="Workspace notes" className="flex flex-col gap-3"><h2 className="text-base font-bold">Notes</h2>{noteCards(false)}</section> : undefined} onboarding={isFirstRun ? onboarding : undefined} onCreated={isFirstRun && hasAgents ? setAddTo : undefined} />}
 
       {/* Empty-workspace onboarding follows the next useful step */}
