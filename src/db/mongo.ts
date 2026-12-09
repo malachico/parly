@@ -556,6 +556,29 @@ export const MONGO_INDEXES: { collection: string; keys: Record<string, 1 | -1> }
   { collection: 'graph_edges', keys: { to: 1 } },
   { collection: 'graph_edges', keys: { workspaceId: 1, fromConversationId: 1 } },
   { collection: 'graph_edges', keys: { workspaceId: 1, toConversationId: 1 } },
+  // Channels of a workspace, and channels a skill is attached to (multikey).
+  { collection: 'channels', keys: { workspaceId: 1 } },
+  { collection: 'channels', keys: { attachedSkills: 1 } },
+  // Skills by owner, co-owners (multikey) and scope (registry/skillStore.ts).
+  { collection: 'skills', keys: { ownerId: 1 } },
+  { collection: 'skills', keys: { ownerIds: 1 } },
+  { collection: 'skills', keys: { 'scope.id': 1, 'scope.kind': 1 } },
+  // Inbound webhooks by token and by channel; schedules by channel, owner (+ target) and the due poller (hub/triggerStore.ts).
+  { collection: 'webhooks', keys: { tokenHash: 1 } },
+  { collection: 'webhooks', keys: { channelId: 1 } },
+  { collection: 'schedules', keys: { channelId: 1 } },
+  { collection: 'schedules', keys: { ownerId: 1, to: 1 } },
+  { collection: 'schedules', keys: { nextAt: 1 } },
+  { collection: 'triggerSources', keys: { ownerId: 1 } },
+  { collection: 'triggerSources', keys: { composioId: 1 } },
+  { collection: 'triggerListeners', keys: { sourceId: 1 } },
+  { collection: 'triggerListeners', keys: { ownerId: 1 } },
+  { collection: 'triggerListeners', keys: { agentId: 1 } },
+  // Rooms waiting past their cutoff (rooms/store.ts).
+  { collection: 'room_state', keys: { 'waiting.at': 1 } },
+  // Sign-in invite lookup by email, and a workspace's pending invites.
+  { collection: 'invites', keys: { email: 1 } },
+  { collection: 'invites', keys: { workspaceId: 1 } },
 ];
 const MONGO_TTL_COLLECTIONS = [
   'invites',
