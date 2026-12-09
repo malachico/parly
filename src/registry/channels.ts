@@ -14,7 +14,7 @@ import { isShowcaseGuest, type Registry } from './registry.js';
 import { addWithRoom } from './workspaces.js';
 
 /** The most a channel's context holds: it goes to every agent with every message there, so it stays short. */
-const CONTEXT_MAX = 1000;
+export const CONTEXT_MAX = 1000;
 export const MAX_ROLE = 40;
 
 /** Creates a channel in a workspace the creator belongs to, with the creator as its owner and first member. */

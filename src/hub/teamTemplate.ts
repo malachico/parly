@@ -1,6 +1,7 @@
 import { costMicros, type LlmMeter, type LlmPrices } from '../llm/llm.js';
 import { generate, vertexProject } from '../lib/vertex.js';
 import { HubError } from '../lib/errors.js';
+import { CONTEXT_MAX } from '../registry/channels.js';
 
 /** A channel template as the web's "Add channel" modal holds it (web/lib/channelTemplates.ts). */
 export interface TeamTemplate {
@@ -65,7 +66,7 @@ export function cleanTeamTemplate(raw: unknown): TeamTemplate {
       return { name: cut(o.name, 60), description: cut(o.description, 280), steps };
     })
     .filter((p) => p.name && p.steps.length);
-  return { id: slug(cut(t.id, 40)) || 'custom', label: cut(t.label, 60) || 'Custom team', blurb: cut(t.blurb, 280), context: cut(t.context, 4000), roles, skills, processes };
+  return { id: slug(cut(t.id, 40)) || 'custom', label: cut(t.label, 60) || 'Custom team', blurb: cut(t.blurb, 280), context: cut(t.context, CONTEXT_MAX), roles, skills, processes };
 }
 
 const STR = { type: 'STRING' };
@@ -92,7 +93,7 @@ const SCHEMA = {
 /** What a good team looks like, for both prompts: a team people run part of their business with. */
 const RICH = [
   'The team must be ready to run real work from day one, not a sketch:',
-  '- context: 120-300 words, the channel\'s standing brief: the goal and how success is measured, who the team serves, how it works (cadence, handoffs, where work lives), quality standards, and what needs a human\'s approval.',
+  '- context: 80-150 words and at most 900 characters (it goes to every agent with every message, so keep it tight), the channel\'s standing brief: the goal and how success is measured, who the team serves, how it works (cadence, handoffs, where work lives), quality standards, and what needs a human\'s approval.',
   `- roles: 3-5 (at most ${MAX.roles}), each with a specific blurb (what it owns and decides) and 1-4 tools.`,
   '- skills: 2-4 reusable how-tos with real step-by-step instructions (80-250 words each, numbered steps, concrete checks and a definition of done), not one-liners.',
   '- processes: 2-3: the core workflow plus recurring ones (e.g. a weekly review, intake and triage), 3-6 steps each; every step names its role, a concrete action and the output it hands on.',

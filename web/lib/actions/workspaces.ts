@@ -190,7 +190,7 @@ function boundTemplate(t: ChannelTemplate): ChannelTemplate | undefined {
     .filter((r) => r.key && r.name && !keys.has(r.key) && !names.has(r.name) && (keys.add(r.key), names.add(r.name), true));
   return {
     ...t,
-    context: str(t.context, 4000),
+    context: str(t.context, 1000),
     roles,
     skills: t.skills.slice(0, 8).map((s) => ({ name: str(s.name, 60), description: str(s.description, 280), instructions: str(s.instructions, 4000), roles: Array.isArray(s.roles) ? s.roles.slice(0, 8).map((x) => str(x, 60)).filter((x) => names.has(x)) : [] })),
     processes: t.processes.slice(0, 6).map((p) => ({

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cleanTeamTemplate, makeTeamTemplateEditor, makeTeamTemplateGenerator } from '../src/hub/teamTemplate.js';
+import { CONTEXT_MAX } from '../src/registry/channels.js';
+import { CHANNEL_TEMPLATES } from '../web/lib/channelTemplates.js';
 
 const prices = { input: 2, output: 12 };
 const base = {
@@ -50,6 +52,12 @@ describe('team template editor', () => {
     expect(new Set(t.roles.map((r) => r.key)).size).toBe(8);
     expect(t.roles[0]!.tools).toEqual([]);
     expect(t.skills).toEqual([]);
+  });
+
+  it("keeps a team's context within what a channel accepts, built-in or drafted", () => {
+    expect(CONTEXT_MAX).toBe(1000);
+    for (const t of CHANNEL_TEMPLATES) expect(t.context.length, t.id).toBeLessThanOrEqual(CONTEXT_MAX);
+    expect(cleanTeamTemplate({ ...base, context: 'x'.repeat(5000) }).context.length).toBeLessThanOrEqual(CONTEXT_MAX);
   });
 
   it('keeps process steps that name a role by key or by name, stored as the role name', () => {
