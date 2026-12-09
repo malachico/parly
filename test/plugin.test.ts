@@ -306,6 +306,28 @@ describe('coding-agent plugin scripts', () => {
     next.kill();
   }, 60_000);
 
+  it("with background sessions, Claude Code's Stop hook leaves the router detached and exits, so the hook's timeout can't kill it", async () => {
+    const own = mkdtempSync(join(tmpdir(), 'a2a-router-')); // its own config dir: this one is signed in as claude-code
+    const ownEnv = { ...env, A2A_HUB_CONFIG_DIR: own };
+    const { body } = await rest(ownerToken, 'POST', '/pairings', { name: 'Router' });
+    const connect = (args: string[]) => exec('node', [join(BIN, 'hub-connect.mjs'), '--client', 'claude-code', ...args], { env: ownEnv });
+    await connect([`${body.code}@${hubUrl.replace('http://', '')}`]);
+    await connect(['--workers', '--yes']);
+    // The session runs the hook, prints how it ended, and stays open.
+    const session = spawn('sh', ['-c', `node "${join(BIN, 'hub-events.mjs')}" --client claude-code --event listen; echo "hook $?"; sleep 60`], { env: ownEnv });
+    let out = '';
+    session.stdout.on('data', (d) => (out += d));
+    const lockFile = join(own, 'claude-code.listen.json');
+    for (let i = 0; i < 50 && !(out.includes('hook') && existsSync(lockFile)); i++) await new Promise((r) => setTimeout(r, 200));
+    expect(out).toContain('hook 0'); // the hook itself is done at once
+    const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
+    expect(lock.owner).toBe(session.pid); // the router serves the session that ran the hook
+    expect(() => process.kill(lock.listener, 0)).not.toThrow(); // and is still running
+    process.kill(lock.listener);
+    session.kill();
+    rmSync(own, { recursive: true, force: true });
+  }, 30_000);
+
   it("VS Code's stop hook keeps the agent going once with what's new, and stays quiet otherwise", async () => {
     /** The stop hook with VS Code's input on stdin; the block it asks for, if any. */
     const stop = (active = false) =>
