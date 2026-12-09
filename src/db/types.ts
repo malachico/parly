@@ -20,26 +20,12 @@ export class FieldValue {
   static arrayRemove(...elements: unknown[]) { return new FieldValue('arrayRemove', undefined, elements); }
 }
 
-/** A field path; only the doc id is ever addressed this way. */
-export class FieldPath {
-  private constructor(readonly name: string) {}
-  static documentId() { return new FieldPath('__name__'); }
-}
-
 export type Op = '==' | '<' | '<=' | '>' | '>=' | 'in' | 'array-contains' | 'array-contains-any';
 
-/** A composite query filter for `where()`. */
-export class Filter {
-  private constructor(
-    readonly op: Op | 'AND' | 'OR',
-    readonly field?: string | FieldPath,
-    readonly value?: unknown,
-    readonly filters?: Filter[],
-  ) {}
-  static where(field: string | FieldPath, op: Op, value: unknown) { return new Filter(op, field, value); }
-  static or(...filters: Filter[]) { return new Filter('OR', undefined, undefined, filters); }
-  static and(...filters: Filter[]) { return new Filter('AND', undefined, undefined, filters); }
-}
+/** gRPC ALREADY_EXISTS: the adapter maps every Mongo duplicate key (doc id or unique index) to it. */
+export const ALREADY_EXISTS = 6;
+/** True when a create/insert hit an existing doc id or any unique index. */
+export const isAlreadyExists = (err: unknown): err is Error & { code: typeof ALREADY_EXISTS } => (err as { code?: unknown } | null)?.code === ALREADY_EXISTS;
 
 /** Seconds + nanoseconds since the epoch; stored as a BSON Date (ms precision). Same arithmetic and JSON shape as the old SDK class. */
 export class Timestamp {

@@ -1,6 +1,6 @@
 import type { MessageDoc } from '../chat/chat.js';
 import type { HubService } from '../hub/hubService.js';
-import { FieldValue, type Database } from '../db/types.js';
+import { FieldValue, isAlreadyExists, type Database } from '../db/types.js';
 
 type SlackCopy = NonNullable<MessageDoc['slack']>[number];
 type TelegramCopy = NonNullable<MessageDoc['telegram']>[number];
@@ -98,7 +98,7 @@ export async function keepBridgeEvent(db: Database, collection: string, id: stri
     await db.collection(collection).doc(id).create({ ...payload, done: false, attempts: 0, at: new Date().toISOString(), expiresAt: new Date(Date.now() + 24 * 60 * 60_000) });
     return true;
   } catch (err) {
-    if ((err as { code?: number }).code === 6) return false; // ALREADY_EXISTS
+    if (isAlreadyExists(err)) return false;
     throw err;
   }
 }
@@ -137,7 +137,7 @@ export async function queueBridgeOut<T extends object>(db: Database, collection:
     await db.collection(collection).doc(key).create({ ...job, attempts: 0, nextAt: Date.now(), at: Date.now() });
     return true;
   } catch (err) {
-    if ((err as { code?: number }).code === 6) return false;
+    if (isAlreadyExists(err)) return false;
     throw err;
   }
 }

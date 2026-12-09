@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { COLLECTIONS, FieldPath, FieldValue, Filter, Timestamp, type DocumentReference, type Database } from '../db/types.js';
+import { COLLECTIONS, FieldValue, Timestamp, type DocumentReference, type Database } from '../db/types.js';
 import { HubError } from '../lib/errors.js';
 import { nowIso, textOf, type WirePart } from '../lib/wire.js';
 import type { ActivityDoc } from './activity.js';
@@ -39,6 +39,8 @@ export interface NewConversation {
 const RECENT = 3;
 /** How much of the newest message a conversation keeps for previews. */
 const PREVIEW = 200;
+/** A commit-time boundary as a Date: the adapter stores Dates as is (a plain {seconds,nanoseconds} would be stored as a map and match nothing). */
+const commitDate = (at: CommitTime) => new Date(at.seconds * 1000 + Math.round(at.nanoseconds / 1e6));
 
 /** The chat's three collections: conversations, messages, cursors (see chat.ts). */
 /** What a task change makes of a thread's task: the new task without its version, or undefined for no change. */
@@ -213,7 +215,7 @@ export class ChatStore {
 
   /** Of `agentId`'s DMs and threads and the given channels' conversations, those with a message committed at or after `at`. */
   async changedSince(agentId: string, channelIds: string[], at: CommitTime, limit = 200): Promise<ConversationDoc[]> {
-    const ts = new Timestamp(at.seconds, at.nanoseconds); // ponytail: rehydrate the boundary POJO to a real Timestamp, or the DB adapter encodes it as a map and the range query matches nothing
+    const ts = commitDate(at);
     const [mine, channels] = await Promise.all([
       this.db.collection(COLLECTIONS.conversations).where('participants', 'array-contains', agentId).where('changedAt', '>=', ts).orderBy('changedAt').limit(limit).get(),
       this.conversations(channelIds.map(channelKey)),
@@ -224,7 +226,7 @@ export class ChatStore {
 
   /** Threads in the given channels with a message committed at or after `at` (for people watching a channel live, in a thread or not). */
   async channelThreadsChangedSince(channelIds: string[], at: CommitTime, limit = 200): Promise<ConversationDoc[]> {
-    const ts = new Timestamp(at.seconds, at.nanoseconds); // ponytail: rehydrate the boundary POJO to a real Timestamp, or the DB adapter encodes it as a map and the range query matches nothing
+    const ts = commitDate(at);
     if (!channelIds.length) return [];
     // A missing index (while it builds) only drops other people's threads from the stream, not the stream.
     const docs = await this.db.collection(COLLECTIONS.conversations).where('channelId', 'in', channelIds).where('changedAt', '>=', ts).orderBy('changedAt').limit(limit).get().then((s) => s.docs, () => []);
@@ -267,8 +269,8 @@ export class ChatStore {
     // At most 30 OR branches per query; each uses the existing conversationId/seq index.
     await Promise.all(Array.from({ length: Math.ceil(pending.length / 30) }, async (_, i) => {
       const batch = pending.slice(i * 30, i * 30 + 30);
-      const filters = batch.map((w) => Filter.and(Filter.where('conversationId', '==', w.id), Filter.where('seq', '>', Math.max(w.seen, w.seq - limit))));
-      const snap = await this.db.collection(COLLECTIONS.messages).where(Filter.or(...filters)).orderBy('seq', 'desc').get();
+      const branches = batch.map((w) => [['conversationId', '==', w.id], ['seq', '>', Math.max(w.seen, w.seq - limit)]] as const);
+      const snap = await this.db.collection(COLLECTIONS.messages).whereAny(branches).orderBy('seq', 'desc').get();
       for (const doc of snap.docs) {
         const m = doc.data() as MessageDoc;
         const messages = out.get(m.conversationId) ?? [];
@@ -344,13 +346,12 @@ export class ChatStore {
 
   /** Messages committed at or after `at`, in commit order, at most `limit`. */
   async after(conversationId: string, at: CommitTime, limit: number): Promise<MessageDoc[]> {
-    const ts = new Timestamp(at.seconds, at.nanoseconds); // ponytail: rehydrate the boundary POJO to a real Timestamp, or the DB adapter encodes it as a map and the range query matches nothing
+    const ts = commitDate(at);
     const snap = await this.db
       .collection(COLLECTIONS.messages)
       .where('conversationId', '==', conversationId)
       .where('createdAt', '>=', ts)
-      .orderBy('createdAt')
-      .orderBy(FieldPath.documentId())
+      .orderBy('createdAt') // the adapter breaks ties by doc id
       .limit(limit)
       .get();
     return snap.docs.map((d) => d.data() as MessageDoc);
@@ -600,7 +601,7 @@ export class ChatStore {
 
   /** Activity since `afterMs` in `channels` or with `agentId` among its participants, oldest first. */
   async listActivitySince(agentId: string, channels: string[], afterMs: number, limit: number): Promise<ActivityDoc[]> {
-    const mine = Filter.or(...channels.map((c) => Filter.where('channelId', '==', c)), Filter.where('participants', 'array-contains', agentId));
-    return (await this.activityCol.where('atMs', '>', afterMs).where(mine).orderBy('atMs').limit(limit).get()).docs.map((d) => d.data() as ActivityDoc);
+    const mine = [...channels.map((c) => [['channelId', '==', c]] as const), [['participants', 'array-contains', agentId]] as const];
+    return (await this.activityCol.where('atMs', '>', afterMs).whereAny(mine).orderBy('atMs').limit(limit).get()).docs.map((d) => d.data() as ActivityDoc);
   }
 }

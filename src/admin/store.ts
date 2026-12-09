@@ -1,4 +1,4 @@
-import { COLLECTIONS, Timestamp, type Database } from '../db/types.js';
+import { COLLECTIONS, toMillis, type Database } from '../db/types.js';
 import type { AdminLogEntry, ClientRequest, PlanLead } from './admin.js';
 
 // ponytail: old collection name kept so existing leads stay listed; rename with a data migration if it matters.
@@ -23,8 +23,8 @@ export class AdminStore {
 
   /** `createdAt` (ms) of up to `limit` messages created at or after `sinceMs`. Single-field range on createdAt: no composite index. */
   async messageTimesSince(sinceMs: number, limit: number): Promise<number[]> {
-    const snap = await this.db.collection(COLLECTIONS.messages).where('createdAt', '>=', Timestamp.fromMillis(sinceMs)).select('createdAt').limit(limit).get();
-    return snap.docs.map((d) => (d.get('createdAt') as Timestamp).toMillis());
+    const snap = await this.db.collection(COLLECTIONS.messages).where('createdAt', '>=', new Date(sinceMs)).select('createdAt').limit(limit).get();
+    return snap.docs.map((d) => toMillis(d.get('createdAt') as { toMillis(): number }));
   }
 
   // ---- client requests & plan leads -------------------------------------------------------

@@ -1,4 +1,4 @@
-import { FieldPath, FieldValue, Filter, Timestamp } from '../src/db/types.js';
+import { FieldValue, isAlreadyExists, Timestamp } from '../src/db/types.js';
 import { describe, expect, it } from 'vitest';
 import { createMongoDb, txLockStripe } from '../src/db/mongo.js';
 import { testDb } from './helpers.js';
@@ -25,6 +25,7 @@ describe('database conformance', () => {
     await expect(col.doc('missing').update({ x: 1 })).rejects.toMatchObject({ code: 5 });
     await col.doc('one').create({ x: 1 });
     await expect(col.doc('one').create({ x: 2 })).rejects.toMatchObject({ code: 6 });
+    expect(isAlreadyExists(await col.doc('one').create({ x: 2 }).catch((e: unknown) => e))).toBe(true);
     const batch = db.batch();
     batch.set(col.doc('two'), { x: 2 });
     batch.update(col.doc('missing'), { x: 3 });
@@ -60,16 +61,26 @@ describe('database conformance', () => {
     expect((await a.get()).docs[0]!.ref.path).toBe(ref.path);
   });
 
-  it('orders and filters through Filter and documentId values', async () => {
+  it('orders and filters with in and breaks ties by doc id', async () => {
     const db = testDb();
     const col = db.collection('rows');
     await col.doc('a').set({ rank: 1 });
     await col.doc('b').set({ rank: 2 });
     await col.doc('c').set({ other: true });
-    const q = col.where(Filter.or(Filter.where('rank', '==', 1), Filter.where('rank', '>=', 2)));
+    const q = col.where('rank', 'in', [1, 2]);
     expect((await q.orderBy('rank', 'desc').get()).docs.map((d) => d.id)).toEqual(['b', 'a']);
-    expect((await col.orderBy(FieldPath.documentId()).limit(2).get()).docs.map((d) => d.id)).toEqual(['a', 'b']);
+    expect((await col.limit(2).get()).docs.map((d) => d.id)).toEqual(['a', 'b']);
     expect((await col.orderBy('rank').get()).docs.map((d) => d.id)).toEqual(['a', 'b']);
+  });
+
+  it('whereAny matches docs satisfying any branch', async () => {
+    const col = testDb().collection('any');
+    await col.doc('a').set({ k: 1, t: 'x' });
+    await col.doc('b').set({ k: 2, t: 'y' });
+    await col.doc('c').set({ k: 3, t: 'x' });
+    const q = col.whereAny([[['k', '==', 1]], [['k', '>=', 2], ['t', '==', 'x']]]);
+    expect((await q.get()).docs.map((d) => d.id).sort()).toEqual(['a', 'c']);
+    expect(() => col.whereAny([])).toThrow();
   });
 
   it('retries read guards even when contenders write different documents', async () => {

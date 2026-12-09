@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { toMillis } from '../db/types.js';
+import { isAlreadyExists, toMillis } from '../db/types.js';
 import { HubError, PlanLimitError } from '../lib/errors.js';
 import { domainOf, FREE_MAIL_DOMAINS } from '../lib/domains.js';
 import { BoundedMap } from '../lib/boundedMap.js';
@@ -201,7 +201,7 @@ async function claim(registry: Registry, key: string, data: Record<string, unkno
   try {
     await registry.authStore.createClaim(key, { ...data, at: new Date().toISOString() });
   } catch (err) {
-    if ((err as { code?: number }).code === 6) throw new HubError('conflict', key === 'owner' ? 'This Parly already has an owner. Sign in instead.' : 'An account with this email exists. Sign in instead.');
+    if (isAlreadyExists(err)) throw new HubError('conflict', key === 'owner' ? 'This Parly already has an owner. Sign in instead.' : 'An account with this email exists. Sign in instead.');
     throw err;
   }
 }

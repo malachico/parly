@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { FieldPath, FieldValue, Filter, type Op, Timestamp } from './types.js';
+import { ALREADY_EXISTS, FieldValue, type Op, Timestamp } from './types.js';
 import { type ClientSession, type Db, type Document, MongoClient, MongoError, type Sort } from 'mongodb';
 
 /**
@@ -10,7 +10,7 @@ import { type ClientSession, type Db, type Document, MongoClient, MongoError, ty
  * - Transactions and batches buffer writes (stores call tx.set/batch.update without await) and flush
  *   inside `session.withTransaction`, which retries on write conflicts.
  *   Per-doc and striped markers in `_txlocks` (see `lock`) also cover absent docs and query phantoms.
- * - Error codes match gRPC: create on an existing doc throws code 6, update on a missing doc code 5.
+ * - Error codes match gRPC: a duplicate key throws code 6 (test with `isAlreadyExists`), update on a missing doc code 5.
  */
 
 // Field values are `any` like the stores' records (interfaces, not index signatures) expect.
@@ -121,12 +121,9 @@ function validateData(data: unknown, update = false, root = true): void {
   }
 }
 
-function fieldName(f: string | FieldPath): string {
-  if (typeof f === 'string') {
-    if (!f || f.split('.').some((k) => !pathSafe(k)) || ['_id', '_parent'].includes(f)) throw fsError(3, 'Invalid field path');
-    return f;
-  }
-  return f.name === '__name__' ? '_id' : f.name;
+function fieldName(f: string): string {
+  if (!f || f.split('.').some((k) => !pathSafe(k)) || ['_id', '_parent'].includes(f)) throw fsError(3, 'Invalid field path');
+  return f;
 }
 
 function condition(field: string, op: Op, value: unknown): Document {
@@ -154,12 +151,6 @@ function condition(field: string, op: Op, value: unknown): Document {
   }
 }
 
-/** Filter.where / Filter.or / Filter.and → a Mongo filter. */
-function compileFilter(f: Filter): Document {
-  if (f.filters) return { [f.op === 'OR' ? '$or' : '$and']: f.filters.map(compileFilter) };
-  return condition(fieldName(f.field!), f.op as Op, f.value);
-}
-
 class MongoDocSnapshot {
   constructor(
     readonly ref: MongoDocRef,
@@ -176,7 +167,7 @@ class MongoDocSnapshot {
     const { _id, _parent, _txLock, ...rest } = this.raw;
     return fromMongo(rest) as Data;
   }
-  get(path: string | FieldPath): unknown {
+  get(path: string): unknown {
     let v: unknown = this.data();
     for (const k of fieldName(path).split('.')) v = isPlain(v) ? v[k] : undefined;
     return v;
@@ -207,20 +198,25 @@ export class MongoQuery {
   private with(patch: Partial<MongoQuery['q']>) {
     return new MongoQuery(this.col, { ...this.q, ...patch });
   }
-  where(field: string | FieldPath | Filter, op?: Op, value?: unknown): MongoQuery {
-    const f = field instanceof Filter ? compileFilter(field) : condition(fieldName(field), op!, value);
-    return this.with({ filters: [...this.q.filters, f] });
+  where(field: string, op: Op, value: unknown): MongoQuery {
+    return this.with({ filters: [...this.q.filters, condition(fieldName(field), op, value)] });
   }
-  orderBy(field: string | FieldPath, dir: 'asc' | 'desc' = 'asc'): MongoQuery {
+  /** Matches docs that satisfy every clause of at least one branch (an OR of ANDs). */
+  whereAny(branches: readonly (readonly (readonly [field: string, op: Op, value: unknown])[])[]): MongoQuery {
+    if (!branches.length) throw new Error('whereAny needs at least one branch'); // Mongo rejects $or: []
+    const or = branches.map((clauses) => ({ $and: clauses.map(([f, op, v]) => condition(fieldName(f), op, v)) }));
+    return this.with({ filters: [...this.q.filters, { $or: or }] });
+  }
+  orderBy(field: string, dir: 'asc' | 'desc' = 'asc'): MongoQuery {
     const name = fieldName(field);
     // Docs that lack an orderBy field are left out.
-    const filters = name === '_id' ? this.q.filters : [...this.q.filters, { [name]: { $exists: true } }];
+    const filters = [...this.q.filters, { [name]: { $exists: true } }];
     return this.with({ filters, sort: [...this.q.sort, [name, dir === 'desc' ? -1 : 1]] });
   }
   limit(n: number) {
     return this.with({ limit: n });
   }
-  select(...fields: (string | FieldPath)[]) {
+  select(...fields: string[]) {
     return this.with({ fields: fields.map(fieldName) });
   }
   private filter(): Document {
@@ -325,7 +321,7 @@ export class MongoDocRef {
     try {
       await this.mongo.insertOne({ ...(toMongo(data) as Data), ...this.base() } as Document, { session });
     } catch (err) {
-      if ((err as { code?: number }).code === 11000) throw fsError(6, `Document already exists: ${this.path}`);
+      if ((err as { code?: number }).code === 11000) throw fsError(ALREADY_EXISTS, `Document already exists: ${this.path}`);
       throw err;
     }
   }
@@ -443,7 +439,7 @@ export class MongoDatabase {
       // Embed only name/code/codeName (never credential-bearing) so failures aren't opaque.
       if (error instanceof MongoError) {
         const codeName = (error as { codeName?: string }).codeName;
-        throw fsError(error.code === 11000 ? 6 : 13,
+        throw fsError(error.code === 11000 ? ALREADY_EXISTS : 13,
           `MongoDB operation failed (${error.name}${error.code !== undefined ? ` code=${error.code}` : ''}${codeName ? ` ${codeName}` : ''})`);
       }
       throw error;

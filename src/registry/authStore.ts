@@ -78,7 +78,7 @@ export class AuthStore {
     });
   }
 
-  /** Creates the claim marker; fails (gRPC code 6, ALREADY_EXISTS) if it exists. */
+  /** Creates the claim marker; throws (`isAlreadyExists`) if it exists. */
   async createClaim(key: string, data: Record<string, unknown>): Promise<void> {
     await this.claims.doc(key).create(data);
   }

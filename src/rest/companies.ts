@@ -5,7 +5,7 @@ import { agentOf, requireAgent } from '../lib/auth.js';
 import { HubError } from '../lib/errors.js';
 import { BILLING, CREDIT_MICROS, TEAM_MIN_SEATS, limitsOf, type BillingRecord } from '../lib/plans.js';
 import { isCompanyOwner } from '../billing/company.js';
-import { FieldValue } from '../db/types.js';
+import { FieldValue, isAlreadyExists } from '../db/types.js';
 import type { AgentRecord } from '../registry/types.js';
 import { json, str } from './helpers.js';
 
@@ -296,7 +296,7 @@ export function companiesRoutes(router: Router, hub: HubService): void {
         .doc(id)
         .create({ ownerId: id, kind: 'company', createdBy: me.id, name, owners: [me.id], plan: 'free', updatedAt: new Date().toISOString() } satisfies BillingRecord)
         .catch((err) => {
-          throw (err as { code?: number }).code === 6 ? new HubError('conflict', 'You already have a company') : err;
+          throw isAlreadyExists(err) ? new HubError('conflict', 'You already have a company') : err;
         });
       res.status(201);
       return { id, name };

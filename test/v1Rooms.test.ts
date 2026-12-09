@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { COLLECTIONS, Timestamp } from '../src/db/types.js';
+import { COLLECTIONS } from '../src/db/types.js';
 import { testConfig, testDb } from './helpers.js';
 
 async function setup() {
@@ -48,7 +48,7 @@ describe('/v1/rooms', () => {
         const messageId = `zz-${id}-${String(i).padStart(3, '0')}`;
         const at = new Date(stored.createdAt.seconds * 1000 + Math.round(stored.createdAt.nanoseconds / 1e6) + 1000 + i).toISOString();
         batch.set(db.collection(COLLECTIONS.messages).doc(messageId), {
-          ...stored, id: messageId, seq: i + 1, at, createdAt: Timestamp.fromDate(new Date(at)), parts: [{ text: `message ${i}` }],
+          ...stored, id: messageId, seq: i + 1, at, createdAt: new Date(at), parts: [{ text: `message ${i}` }],
         });
       }
       await batch.commit();

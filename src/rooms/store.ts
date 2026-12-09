@@ -1,4 +1,4 @@
-import type { Database } from '../db/types.js';
+import { isAlreadyExists, type Database } from '../db/types.js';
 import type { RoomDecision, RoomDoc, RoomState } from './rooms.js';
 
 /** Rooms' own records: `room_briefs`, `room_docs` (with their `versions`), `room_state` and `room_sides`. */
@@ -192,7 +192,7 @@ export class RoomStore {
       await this.sideRef(workspaceId, personId).create({ at: new Date().toISOString() });
       return true;
     } catch (err) {
-      if ((err as { code?: number }).code === 6) return false;
+      if (isAlreadyExists(err)) return false;
       throw err;
     }
   }
