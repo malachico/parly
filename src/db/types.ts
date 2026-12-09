@@ -64,6 +64,8 @@ export const COLLECTIONS = {
   oauthRequests: 'oauth_requests',
   oauthTokens: 'oauth_tokens',
   adminLog: 'admin_log',
+  /** Management a bot did for its owner over a delegated OAuth grant: {at, action, personId, viaId, by: "Person (via Bot)", resource}. */
+  delegatedActions: 'delegated_actions',
   clientRequests: 'client_requests',
   schedules: 'schedules',
   webhooks: 'webhooks',

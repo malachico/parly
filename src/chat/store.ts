@@ -463,6 +463,11 @@ export class ChatStore {
     });
   }
 
+  /** Deletes `agentId`'s cursor in a conversation (undoes start). */
+  async forget(agentId: string, conversationId: string): Promise<void> {
+    await this.cur(agentId, conversationId).delete();
+  }
+
   /**
    * Marks a post's thread done (or reopens it) by `by` in one transaction: `done` on the post message, the channel's
    * `doneThreads`, `doneAt` / `doneBy` on the thread doc, and its task. With the threadTasks flag on, done -> open puts

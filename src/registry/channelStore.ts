@@ -28,6 +28,14 @@ export class ChannelStore {
     await batch.commit();
   }
 
+  /** Undoes createWithOwner (a delegated create whose bot could not join). */
+  async deleteWithOwner(channelId: string, creatorId: string): Promise<void> {
+    const batch = this.db.batch();
+    batch.delete(this.channels.doc(channelId));
+    batch.update(this.agents.doc(creatorId), { channels: FieldValue.arrayRemove(channelId) });
+    await batch.commit();
+  }
+
   /** Existing channels among `ids`, as [doc id, record], in one batched read. */
   async getMany(ids: string[]): Promise<Array<[string, ChannelRecord]>> {
     const snaps = await this.db.getAll(...ids.map((id) => this.channels.doc(id)));

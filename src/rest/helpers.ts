@@ -6,14 +6,38 @@ import type { MessageDoc } from '../chat/chat.js';
 import { describe, type ScheduleRecord } from '../hub/schedules.js';
 import type { WebhookRecord } from '../hub/webhooks.js';
 import { textOf } from '../lib/wire.js';
+import { agentOf, delegationOf } from '../lib/auth.js';
+import { botThenOwner, managementActor, recordDelegated } from '../hub/managementActor.js';
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 
 /** Wraps an async handler so its result is sent as JSON and errors reach the error middleware. */
 export const json = (fn: Handler) => (req: Request, res: Response, next: NextFunction) => {
-  fn(req, res).then((body) => res.json(body), next);
+  fn(req, res).then(async (body) => {
+    // A delegated write is recorded only once it succeeded (manager() left it here); reads aren't.
+    const d = res.locals.delegated as { hub: HubService; action: string; person: AgentRecord; via: AgentRecord } | undefined;
+    if (d && req.method !== 'GET') {
+      const id = (body as { id?: unknown } | undefined)?.id;
+      await recordDelegated(d.hub.registry, d.action, d.person, d.via, `${req.method} ${req.baseUrl}${req.path}${typeof id === 'string' ? ` -> ${id}` : ''}`);
+    }
+    res.json(body);
+  }, next);
 };
 
+/** Who a management route acts as: the caller, or the owner of a delegated bot (hub/managementActor.ts). Behind requireAgent. */
+export async function manager(req: Request, hub: HubService, action: string): Promise<AgentRecord> {
+  const { person, via } = await managementActor(hub.registry, agentOf(req)!, delegationOf(req), action);
+  if (via) req.res!.locals.delegated = { hub, action, person, via };
+  return person;
+}
+
+/** An owner-checked route a delegated bot may pass on its own rights: tried as the bot, then as its owner (hub/managementActor.ts). */
+export async function managed<T>(req: Request, hub: HubService, action: string, fn: (who: AgentRecord) => Promise<T>): Promise<T> {
+  const actor = await managementActor(hub.registry, agentOf(req)!, delegationOf(req), action);
+  return botThenOwner(actor, fn, () => {
+    req.res!.locals.delegated = { hub, action, person: actor.person, via: actor.via };
+  });
+}
 
 /** A webhook as members see it: never its token or hash. */
 export function webhookView(w: WebhookRecord) {

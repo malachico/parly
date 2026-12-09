@@ -76,6 +76,14 @@ export class WorkspaceStore {
     });
   }
 
+  /** Undoes createWorkspaceForOwner (a delegated create whose bot could not join). */
+  async deleteWorkspaceForOwner(id: string, ownerId: string): Promise<void> {
+    await this.write(undefined, (w) => {
+      w.delete(this.workspaces.doc(id));
+      w.update(this.agents.doc(ownerId), { workspaces: FieldValue.arrayRemove(id) });
+    });
+  }
+
   async setWorkspaceDomains(id: string, domains: string[]): Promise<void> {
     await this.workspaces.doc(id).update({ domains });
   }

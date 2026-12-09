@@ -4,6 +4,7 @@ import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/
 import { InvalidClientError, InvalidRequestError, OAuthError, ServerError, UnauthorizedClientError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { agentOf, ipOf, requireAgent } from '../lib/auth.js';
 import { HubError } from '../lib/errors.js';
+import { eligibleForDelegation } from '../hub/managementActor.js';
 import { json } from '../rest/helpers.js';
 import { agentView } from '../lib/present.js';
 import type { RateLimiter } from '../lib/rateLimit.js';
@@ -237,7 +238,9 @@ export function oauthRouter(o: OAuthRouterOptions): Router {
 
         let approved: Awaited<ReturnType<OAuthStore['approve']>>;
         try {
-          approved = await o.store.approve(id, { agentId: agent.id, ownerId: me.id });
+          // A local connection (the one made here, or an eligible one the owner picked) may also manage as them (hub/managementActor.ts).
+          const delegated = eligibleForDelegation(agent) ? { ownerId: me.id } : undefined;
+          approved = await o.store.approve(id, { agentId: agent.id, ownerId: me.id, delegated });
         } catch (err) {
           // Answered twice (a double click, a second tab) or expired meanwhile: don't leave a bot behind.
           if (made) await o.registry.unregister(agent).catch(() => undefined);

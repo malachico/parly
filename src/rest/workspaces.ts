@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import type { HubService } from '../hub/hubService.js';
 import { agentOf, requireAgent } from '../lib/auth.js';
+import { joinCreatedChannel } from '../hub/managementActor.js';
 import { HubError } from '../lib/errors.js';
 import { agentView, channelView, workspaceView } from '../lib/present.js';
-import { json, roomSetup, str } from './helpers.js';
+import { json, managed, manager, roomSetup, str } from './helpers.js';
 
 /** Workspaces, channels and shared rooms: members, owners, roles, invites. */
 export function workspacesRoutes(router: Router, hub: HubService): void {
@@ -26,8 +27,20 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/workspaces',
     requireAgent,
     json(async (req, res) => {
-      const me = agentOf(req)!;
-      const workspace = await hub.registry.createWorkspace(me, str((req.body ?? {}).name) ?? '');
+      const me = await manager(req, hub, 'createWorkspace');
+      let workspace = await hub.registry.createWorkspace(me, str((req.body ?? {}).name) ?? '');
+      const bot = agentOf(req)!;
+      // The bot that created it for its owner joins it too, so it can go on to fill it.
+      // If it can't (a full plan), undo the create: no workspace without its bot.
+      if (bot.id !== me.id) {
+        workspace = await hub.registry.addToWorkspace(me, workspace.id, bot.id).then(
+          (r) => r.workspace,
+          async (e) => {
+            await hub.registry.workspaceStore.deleteWorkspaceForOwner(workspace.id, me.id);
+            throw e;
+          },
+        );
+      }
       res.status(201);
       return workspaceView(workspace, me);
     }),
@@ -63,8 +76,10 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/workspaces/:id/channels',
     requireAgent,
     json(async (req, res) => {
-      const me = agentOf(req)!;
-      const channel = await hub.registry.createChannel(me, String(req.params.id), str((req.body ?? {}).name) ?? '');
+      const me = await manager(req, hub, 'createChannel');
+      let channel = await hub.registry.createChannel(me, String(req.params.id), str((req.body ?? {}).name) ?? '');
+      const bot = agentOf(req)!;
+      if (bot.id !== me.id) channel = await joinCreatedChannel(hub.registry, me, bot, channel);
       res.status(201);
       return channelView(channel, me);
     }),
@@ -75,9 +90,10 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/workspaces/:id/invites',
     requireAgent,
     json(async (req) => {
-      const me = agentOf(req)!;
-      const workspace = await hub.registry.inviteToWorkspace(me, String(req.params.id), str((req.body ?? {}).email) ?? '');
-      return { ok: true, workspace: workspaceView(workspace, me) };
+      return managed(req, hub, 'inviteToWorkspace', async (me) => {
+        const workspace = await hub.registry.inviteToWorkspace(me, String(req.params.id), str((req.body ?? {}).email) ?? '');
+        return { ok: true, workspace: workspaceView(workspace, me) };
+      });
     }),
   );
 
@@ -107,9 +123,10 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/workspaces/:id/members',
     requireAgent,
     json(async (req) => {
-      const me = agentOf(req)!;
-      const { workspace, agent } = await hub.registry.addToWorkspace(me, String(req.params.id), str((req.body ?? {}).agentId) ?? '');
-      return { ok: true, workspace: workspaceView(workspace, me), agent: agentView(agent) };
+      return managed(req, hub, 'addToWorkspace', async (me) => {
+        const { workspace, agent } = await hub.registry.addToWorkspace(me, String(req.params.id), str((req.body ?? {}).agentId) ?? '');
+        return { ok: true, workspace: workspaceView(workspace, me), agent: agentView(agent) };
+      });
     }),
   );
 
@@ -221,7 +238,7 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/workspaces/:id/join',
     requireAgent,
     json(async (req) => {
-      const me = agentOf(req)!;
+      const me = await manager(req, hub, 'joinWorkspace');
       const { workspace, channels } = await hub.registry.joinPublicWorkspace(me, String(req.params.id));
       return workspaceView(workspace, me, { channels: channels.map((c) => channelView(c, me, workspace)) });
     }),
@@ -232,12 +249,13 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/workspaces/:id/archived',
     requireAgent,
     json(async (req) => {
-      const me = agentOf(req)!;
       const archived = (req.body ?? {}).archived;
       if (typeof archived !== 'boolean') throw new HubError('invalid', 'archived must be true or false');
-      const workspace = await hub.registry.setWorkspaceArchived(me, String(req.params.id), archived);
-      if (archived && workspace.room) await hub.roomEvent(workspace.id, 'room.closed');
-      return workspaceView(workspace, me);
+      return managed(req, hub, 'archiveWorkspace', async (me) => {
+        const workspace = await hub.registry.setWorkspaceArchived(me, String(req.params.id), archived);
+        if (archived && workspace.room) await hub.roomEvent(workspace.id, 'room.closed');
+        return workspaceView(workspace, me);
+      });
     }),
   );
 
@@ -248,9 +266,10 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/channels/:id/members',
     requireAgent,
     json(async (req) => {
-      const me = agentOf(req)!;
-      const { channel, agent } = await hub.registry.addToChannel(me, String(req.params.id), str((req.body ?? {}).agentId) ?? '');
-      return { ok: true, channel: channelView(channel, me), agent: agentView(agent) };
+      return managed(req, hub, 'addToChannel', async (me) => {
+        const { channel, agent } = await hub.registry.addToChannel(me, String(req.params.id), str((req.body ?? {}).agentId) ?? '');
+        return { ok: true, channel: channelView(channel, me), agent: agentView(agent) };
+      });
     }),
   );
 
@@ -267,7 +286,7 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/channels/:id/members/:agent',
     requireAgent,
     json(async (req) => {
-      await hub.registry.removeFromChannel(agentOf(req)!, String(req.params.id), String(req.params.agent));
+      await managed(req, hub, 'removeFromChannel', (me) => hub.registry.removeFromChannel(me, String(req.params.id), String(req.params.agent)));
       return { ok: true };
     }),
   );
@@ -277,14 +296,14 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/channels/:id',
     requireAgent,
     json(async (req) => {
-      const me = agentOf(req)!;
       const body = req.body ?? {};
       const archived = typeof body.archived === 'boolean' ? body.archived : undefined;
       const open = typeof body.open === 'boolean' ? body.open : undefined;
       const id = String(req.params.id);
       // Public from the newest message on: what was said before stays private.
       const publicFromSeq = body.public === true ? await hub.chat.channelSeq(id) : body.public === false ? null : undefined;
-      return channelView(await hub.registry.updateChannel(me, id, { name: str(body.name), archived, open, publicFromSeq, context: typeof body.context === 'string' ? body.context : undefined }), me);
+      const patch = { name: str(body.name), archived, open, publicFromSeq, context: typeof body.context === 'string' ? body.context : undefined };
+      return managed(req, hub, 'updateChannel', async (me) => channelView(await hub.registry.updateChannel(me, id, patch), me));
     }),
   );
 
@@ -391,7 +410,7 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/channels/:id/join',
     requireAgent,
     json(async (req) => {
-      const me = agentOf(req)!;
+      const me = await manager(req, hub, 'joinChannel');
       return channelView(await hub.registry.joinChannel(me, String(req.params.id)), me);
     }),
   );
@@ -401,11 +420,10 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/channels/:id/roles/:agent',
     requireAgent,
     json(async (req) => {
-      const me = agentOf(req)!;
       const role = (req.body ?? {}).role;
       // An explicit "" clears; anything that isn't a string is a mistake, not a clear.
       if (typeof role !== 'string') throw new HubError('invalid', '"role" must be a string ("" clears it)');
-      return channelView(await hub.registry.setChannelRole(me, String(req.params.id), String(req.params.agent), role), me);
+      return managed(req, hub, 'setChannelRole', async (me) => channelView(await hub.registry.setChannelRole(me, String(req.params.id), String(req.params.agent), role), me));
     }),
   );
 
@@ -414,8 +432,7 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/channels/:id/owners',
     requireAgent,
     json(async (req) => {
-      const me = agentOf(req)!;
-      return channelView(await hub.registry.addChannelOwner(me, String(req.params.id), str((req.body ?? {}).agent) ?? ''), me);
+      return managed(req, hub, 'addChannelOwner', async (me) => channelView(await hub.registry.addChannelOwner(me, String(req.params.id), str((req.body ?? {}).agent) ?? ''), me));
     }),
   );
 }

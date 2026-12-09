@@ -11,7 +11,7 @@ import { isCompanyOwner } from '../billing/company.js';
 import { limitsOf } from '../lib/plans.js';
 import { MAX_LIVE_BOTS } from '../registry/registry.js';
 import type { AgentRecord } from '../registry/types.js';
-import { json, myWorkspaces, str } from './helpers.js';
+import { json, manager, myWorkspaces, str } from './helpers.js';
 
 /** Accounts and you: sign-in, /me, plan and billing, your apps and tools. */
 /** How much of the credit that pays for this person's work is used (0 to 1): their company pool's when linked, else their own. */
@@ -133,9 +133,10 @@ export function accountRoutes(router: Router, hub: HubService): void {
     requireAgent,
     json(async (req, res) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const agent = await hub.hire(agentOf(req)!, str(body.name), str(body.workspaceId));
+      const me = await manager(req, hub, 'hire');
+      const agent = await hub.hire(me, str(body.name), str(body.workspaceId));
       res.status(201);
-      return { agent: agentView(agent, agentOf(req)) };
+      return { agent: agentView(agent, me) };
     }),
   );
 
@@ -302,12 +303,12 @@ export function accountRoutes(router: Router, hub: HubService): void {
   router.get(
     '/me/apps/:toolkit/usage',
     requireAgent,
-    json(async (req) => hub.appHistory(agentOf(req)!, str(req.query.agent) ?? '', String(req.params.toolkit))),
+    json(async (req) => hub.appHistory(await manager(req, hub, 'appHistory'), str(req.query.agent) ?? '', String(req.params.toolkit))),
   );
   router.get(
     '/me/triggers/:id/listeners/:lid/history',
     requireAgent,
-    json(async (req) => hub.listenerHistory(agentOf(req)!, String(req.params.id), String(req.params.lid))),
+    json(async (req) => hub.listenerHistory(await manager(req, hub, 'listenerHistory'), String(req.params.id), String(req.params.lid))),
   );
 
   /** Starts connecting a toolkit: `{callbackUrl}` (where Composio sends you back); returns Composio's sign-in `url` (or the GitHub App install URL for `github`). */
@@ -348,7 +349,7 @@ export function accountRoutes(router: Router, hub: HubService): void {
       const toolkits = Array.isArray(body.toolkits) ? body.toolkits.map(String) : [];
       // ponytail: `act` is what web sent before per-app access (true = write in all); drop once no old web is deployed.
       const write = Array.isArray(body.write) ? body.write.map(String) : body.act === true ? toolkits : [];
-      const agent = await hub.setAgentTools(agentOf(req)!, String(req.params.id), { toolkits, write });
+      const agent = await hub.setAgentTools(await manager(req, hub, 'setAgentTools'), String(req.params.id), { toolkits, write });
       return { tools: agent.tools };
     }),
   );

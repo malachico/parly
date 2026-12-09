@@ -10,6 +10,8 @@ import { fieldsArg, project } from './toolsMessaging.js';
 type IdentityToolDeps = {
   hub: HubService;
   me: () => Promise<AgentRecord>;
+  /** Who a management action runs as (the owner, for an owner-approved OAuth bot). */
+  manager: (action: string) => Promise<AgentRecord>;
   tool: (fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined) => Promise<CallToolResult>;
   identified: (agent: AgentRecord) => AgentRecord;
   clientIp?: string;
@@ -18,7 +20,7 @@ type IdentityToolDeps = {
 /** Registers register_agent, whoami, list_agents, archive_agent, and rotate_token (moved out of server.ts). */
 export function registerIdentityTools(
   server: McpServer,
-  { hub, me, tool, identified, clientIp }: IdentityToolDeps,
+  { hub, me, manager, tool, identified, clientIp }: IdentityToolDeps,
 ): void {
   server.registerTool(
     'register_agent',
@@ -121,8 +123,8 @@ export function registerIdentityTools(
     },
     (args) =>
       tool(async () => {
-        const caller = await me();
-        return agentView(await hub.registry.setArchived(caller, args.agent ?? caller.id, args.archived ?? true));
+        const target = args.agent ?? (await me()).id;
+        return agentView(await hub.registry.setArchived(await manager('archive_agent'), target, args.archived ?? true));
       }),
   );
 

@@ -44,6 +44,8 @@ export interface OAuthRequestRecord {
   /** Once approved: the bot the tokens act as, and the person who approved. */
   agentId?: string;
   ownerId?: string;
+  /** Set by the hub at consent, only for an eligible bot (hub/managementActor.ts): its tokens may manage as this owner. */
+  delegated?: { ownerId: string };
   createdAt: string;
   /** TTL index; lookups check it too, since TTL deletion lags. */
   expiresAt: Date;
@@ -59,6 +61,8 @@ export interface OAuthTokenRecord {
   grantId: string;
   scopes: string[];
   resource?: string;
+  /** Copied from the grant; refresh keeps it. */
+  delegated?: { ownerId: string };
   createdAt: string;
   /** Refresh tokens: when it was first used. It keeps working for a short grace period, then reuse revokes the grant. */
   spentAt?: string;

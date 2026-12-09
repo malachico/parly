@@ -1,8 +1,8 @@
 import type { Router } from 'express';
 import type { HubConfig } from '../config.js';
 import { RateLimiter } from '../lib/rateLimit.js';
+import type { Resolved } from '../lib/auth.js';
 import type { Registry } from '../registry/registry.js';
-import type { AgentRecord } from '../registry/types.js';
 import { HubOAuthProvider } from './provider.js';
 import { oauthRouter } from './routes.js';
 import type { OAuthStore } from './store.js';
@@ -12,8 +12,8 @@ export interface HubOAuth {
   provider: HubOAuthProvider;
   /** Where a 401 points clients to start signing in (`WWW-Authenticate: Bearer resource_metadata=...`); `/mcp` appends `/mcp`. */
   resourceMetadataUrl: string;
-  /** An access token's bot, for the bearer middleware. */
-  agentFor(token: string): Promise<AgentRecord | undefined>;
+  /** An access token's bot (and its grant's delegation), for the bearer middleware. */
+  agentFor(token: string): Promise<Resolved | undefined>;
 }
 
 /** OAuth needs the web app (sign-in and consent live there) and an https issuer (or localhost, for development). */

@@ -6,7 +6,7 @@ import { InvalidTargetError, InvalidTokenError } from '@modelcontextprotocol/sdk
 import type { OAuthClientInformationFull, OAuthTokenRevocationRequest, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { HubError } from '../lib/errors.js';
 import type { Registry } from '../registry/registry.js';
-import type { AgentRecord } from '../registry/types.js';
+import type { Resolved } from '../lib/auth.js';
 import type { OAuthStore } from './store.js';
 import { toMillis } from '../db/types.js';
 
@@ -78,13 +78,13 @@ export class HubOAuthProvider implements OAuthServerProvider {
    * The bot an access token acts as, for the hub's own bearer middleware: undefined for an
    * unknown or expired token (a 401), like an agent token that doesn't resolve.
    */
-  async agentForAccessToken(token: string): Promise<AgentRecord | undefined> {
+  async agentForAccessToken(token: string): Promise<Resolved | undefined> {
     const doc = await this.store.verifyAccess(token);
     if (!doc) return undefined;
     const agent = await this.registry.get(doc.agentId);
     if (!agent) return undefined;
     if (agent.archived) throw new HubError('forbidden', 'This bot is archived. An owner of one of its workspaces can restore it.');
     this.registry.touchInBackground(agent);
-    return agent;
+    return { agent, ...(doc.delegated ? { delegated: doc.delegated } : {}) };
   }
 }

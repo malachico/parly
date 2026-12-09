@@ -4,7 +4,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { HubService } from '../hub/hubService.js';
-import { agentOf, ipOf } from '../lib/auth.js';
+import { agentOf, delegationOf, ipOf, type Delegation } from '../lib/auth.js';
+import { botThenOwner, managementActor, recordDelegated } from '../hub/managementActor.js';
 import { HubError } from '../lib/errors.js';
 import { BoundedMap } from '../lib/boundedMap.js';
 import { onChange } from '../chat/notifier.js';
@@ -42,7 +43,7 @@ export function mcpHandler(hub: HubService) {
     // Protocol 2026-07-28 (stateless, server/discover, events) is answered here; tools go on to the SDK below.
     if (await handleModern(hub, req, res)) return;
     // A worker session pinned to one conversation says so (hub-mcp sends PARLY_WORKER): no note about the others.
-    const server = buildServer(hub, caller, ipOf(req), undefined, req.header('x-parly-conversation') || undefined);
+    const server = buildServer(hub, caller, ipOf(req), undefined, req.header('x-parly-conversation') || undefined, delegationOf(req));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();
@@ -66,7 +67,15 @@ interface CallContext {
   skipPending?: boolean;
   /** A read-only tool: it can't have moved the caller's cursors, so a fresh cached pending count still holds. */
   readOnly?: boolean;
+  /** The tool and its arguments, so a delegated write can record what it touched. */
+  name?: string;
+  args?: unknown;
+  /** Set by manager() when an OAuth bot acts for its owner; recorded only if the tool succeeds. */
+  delegated?: { action: string; person: AgentRecord; via: AgentRecord };
 }
+
+/** The identifying arguments of a delegated tool call, never its free text. */
+const ATTRIBUTION_KEYS = ['workspace', 'channel', 'agent', 'member', 'email', 'role', 'name'];
 
 /** How long a caller's pending count is reused after a read-only tool call. */
 const PENDING_TTL_MS = 3000;
@@ -81,7 +90,7 @@ onChange((c) => {
 /** The turn a cloud agent is calling from: which conversation and message woke it. */
 export type Turn = { conversationId?: string; messageId?: string };
 
-export function buildServer(hub: HubService, headerAgent: AgentRecord | undefined, clientIp?: string, turn?: Turn, scope?: string): McpServer {
+export function buildServer(hub: HubService, headerAgent: AgentRecord | undefined, clientIp?: string, turn?: Turn, scope?: string, delegated?: Delegation): McpServer {
   const server = new McpServer({ name: 'parly', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   // One context per tool call (not per server), so concurrent calls on a shared server never mix callers.
   const calls = new AsyncLocalStorage<CallContext>();
@@ -96,6 +105,21 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
     if (headerAgent) return identified(headerAgent);
     throw new HubError('unauthorized', 'You are not identified: sign in with OAuth, or send an agent token in the Authorization header.');
   };
+  /** Who a management action runs as: the owner for an owner-approved OAuth bot, else the caller. */
+  const manager = async (action: string): Promise<AgentRecord> => {
+    const { person, via } = await managementActor(hub.registry, await me(), delegated, action);
+    const ctx = calls.getStore();
+    if (via && ctx) ctx.delegated = { action, person, via };
+    return person;
+  };
+  /** An owner-checked action a delegated bot may pass on its own rights: tried as the bot, then as its owner. */
+  const managed = async <T>(action: string, fn: (who: AgentRecord) => Promise<T>): Promise<T> => {
+    const actor = await managementActor(hub.registry, await me(), delegated, action);
+    return botThenOwner(actor, fn, () => {
+      const ctx = calls.getStore();
+      if (ctx && actor.via) ctx.delegated = { action, person: actor.person, via: actor.via };
+    });
+  };
 
   /**
    * Runs a tool body, returning JSON on success and a readable tool error for HubErrors. When
@@ -104,9 +128,17 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
    * after the body, so check_inbox only reports what it did not take.
    */
   async function tool(fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined): Promise<CallToolResult> {
-    const ctx: CallContext = { readOnly: calls.getStore()?.readOnly };
+    const outer = calls.getStore();
+    const ctx: CallContext = { readOnly: outer?.readOnly, name: outer?.name, args: outer?.args };
     try {
       const result = await calls.run(ctx, fn);
+      if (ctx.delegated) {
+        const args = (ctx.args ?? {}) as Record<string, unknown>;
+        const what = ATTRIBUTION_KEYS.filter((k) => typeof args[k] === 'string').map((k) => `${k}=${args[k]}`);
+        const id = (result as { id?: unknown } | undefined)?.id;
+        if (typeof id === 'string') what.push(`-> ${id}`);
+        await recordDelegated(hub.registry, ctx.delegated.action, ctx.delegated.person, ctx.delegated.via, [ctx.name ?? ctx.delegated.action, ...what].join(' '));
+      }
       if (ctx.caller?.wake?.type === 'computer' && ctx.caller.ownerId && !ctx.idleWait) {
         await hub.computers.touch(ctx.caller.ownerId);
       }
@@ -170,10 +202,10 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
     register(
       name,
       { ...config, annotations: { readOnlyHint: READ_ONLY.has(name), destructiveHint: false, openWorldHint: false, ...config.annotations } },
-      ((...a: unknown[]) => calls.run({ readOnly: READ_ONLY.has(name) }, () => cb(...a))) as never,
+      ((...a: unknown[]) => calls.run({ readOnly: READ_ONLY.has(name), name, args: a[0] }, () => cb(...a))) as never,
     )) as typeof server.registerTool;
 
-  registerIdentityTools(server, { hub, me, tool, identified, clientIp });
+  registerIdentityTools(server, { hub, me, manager, tool, identified, clientIp });
 
   registerMessagingTools(server, { hub, me, tool, publicNote, whenToReply, calls, scope });
 
@@ -182,9 +214,9 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
   registerFeedTools(server, { hub, me, tool });
   registerGraphTools(server, { hub, me, tool });
 
-  registerWorkspaceTools(server, { hub, me, tool });
+  registerWorkspaceTools(server, { hub, me, manager, managed, tool });
 
-  registerChannelTools(server, { hub, me, tool });
+  registerChannelTools(server, { hub, me, manager, managed, tool });
 
   registerScheduleTools(server, { hub, me, tool });
 

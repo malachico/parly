@@ -1111,6 +1111,11 @@ export class ChatService {
   async joined(agentId: string, channelId: string): Promise<void> {
     await this.store.start(agentId, channelKey(channelId));
   }
+
+  /** Undoes joined (a create rolled back): drops the cursor. */
+  async unjoined(agentId: string, channelId: string): Promise<void> {
+    await this.store.forget(agentId, channelKey(channelId));
+  }
 }
 
 /** A thread of a channel `agent` was removed from (or left) isn't theirs any more, though they once wrote in it. */

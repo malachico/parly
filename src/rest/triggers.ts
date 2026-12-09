@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { HubService } from '../hub/hubService.js';
-import { agentOf, requireAgent } from '../lib/auth.js';
-import { json } from './helpers.js';
+import { requireAgent } from '../lib/auth.js';
+import { json, manager } from './helpers.js';
 
 /** Triggers: your sources and listeners, and an agent's own. */
 export function triggersRoutes(router: Router, hub: HubService): void {
@@ -14,13 +14,13 @@ export function triggersRoutes(router: Router, hub: HubService): void {
   router.get(
     '/me/triggers',
     requireAgent,
-    json(async (req) => hub.triggerService.mySources(agentOf(req)!)),
+    json(async (req) => hub.triggerService.mySources(await manager(req, hub, 'triggers.mySources'))),
   );
   router.post(
     '/me/triggers',
     requireAgent,
     json(async (req, res) => {
-      const source = await hub.triggerService.ensureSource(agentOf(req)!, (req.body ?? {}) as Record<string, unknown>);
+      const source = await hub.triggerService.ensureSource(await manager(req, hub, 'triggers.ensureSource'), (req.body ?? {}) as Record<string, unknown>);
       res.status(201);
       return source;
     }),
@@ -28,18 +28,18 @@ export function triggersRoutes(router: Router, hub: HubService): void {
   router.delete(
     '/me/triggers/:id',
     requireAgent,
-    json(async (req) => (await hub.triggerService.archiveSource(agentOf(req)!, String(req.params.id)), { ok: true })),
+    json(async (req) => (await hub.triggerService.archiveSource(await manager(req, hub, 'triggers.archiveSource'), String(req.params.id)), { ok: true })),
   );
   router.post(
     '/me/triggers/:id/restore',
     requireAgent,
-    json(async (req) => hub.triggerService.restoreSource(agentOf(req)!, String(req.params.id))),
+    json(async (req) => hub.triggerService.restoreSource(await manager(req, hub, 'triggers.restoreSource'), String(req.params.id))),
   );
   router.post(
     '/me/triggers/:id/listeners',
     requireAgent,
     json(async (req, res) => {
-      const listener = await hub.triggerService.addListener(agentOf(req)!, String(req.params.id), (req.body ?? {}) as Record<string, never>);
+      const listener = await hub.triggerService.addListener(await manager(req, hub, 'triggers.addListener'), String(req.params.id), (req.body ?? {}) as Record<string, never>);
       res.status(201);
       return listener;
     }),
@@ -47,19 +47,19 @@ export function triggersRoutes(router: Router, hub: HubService): void {
   router.patch(
     '/me/triggers/:id/listeners/:lid',
     requireAgent,
-    json(async (req) => hub.triggerService.updateListener(agentOf(req)!, String(req.params.id), String(req.params.lid), (req.body ?? {}) as Record<string, never>)),
+    json(async (req) => hub.triggerService.updateListener(await manager(req, hub, 'triggers.updateListener'), String(req.params.id), String(req.params.lid), (req.body ?? {}) as Record<string, never>)),
   );
   router.delete(
     '/me/triggers/:id/listeners/:lid',
     requireAgent,
-    json(async (req) => hub.triggerService.updateListener(agentOf(req)!, String(req.params.id), String(req.params.lid), { enabled: false })),
+    json(async (req) => hub.triggerService.updateListener(await manager(req, hub, 'triggers.updateListener'), String(req.params.id), String(req.params.lid), { enabled: false })),
   );
 
   /** What your connected apps can tell an agent about: `[{toolkit, app, types: [{slug, name, description, config}]}]`. */
   router.get(
     '/me/trigger-types',
     requireAgent,
-    json(async (req) => hub.triggerService.triggerTypes(agentOf(req)!)),
+    json(async (req) => hub.triggerService.triggerTypes(await manager(req, hub, 'triggers.triggerTypes'))),
   );
   /**
    * Triggers on a cloud agent of yours: GET lists them; POST `{kind: "gmail", from?, subject?}` tells the agent about
@@ -68,13 +68,13 @@ export function triggersRoutes(router: Router, hub: HubService): void {
   router.get(
     '/agents/:id/triggers',
     requireAgent,
-    json(async (req) => hub.triggerService.agentTriggers(agentOf(req)!, String(req.params.id))),
+    json(async (req) => hub.triggerService.agentTriggers(await manager(req, hub, 'triggers.agentTriggers'), String(req.params.id))),
   );
   router.post(
     '/agents/:id/triggers',
     requireAgent,
     json(async (req, res) => {
-      const t = await hub.triggerService.createTrigger(agentOf(req)!, String(req.params.id), (req.body ?? {}) as Record<string, unknown>);
+      const t = await hub.triggerService.createTrigger(await manager(req, hub, 'triggers.createTrigger'), String(req.params.id), (req.body ?? {}) as Record<string, unknown>);
       res.status(201);
       return t;
     }),
@@ -82,6 +82,6 @@ export function triggersRoutes(router: Router, hub: HubService): void {
   router.delete(
     '/agents/:id/triggers/:tid',
     requireAgent,
-    json(async (req) => (await hub.triggerService.deleteTrigger(agentOf(req)!, String(req.params.id), String(req.params.tid)), { ok: true })),
+    json(async (req) => (await hub.triggerService.deleteTrigger(await manager(req, hub, 'triggers.deleteTrigger'), String(req.params.id), String(req.params.tid)), { ok: true })),
   );
 }

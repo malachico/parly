@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
+import { managementActor } from '../src/hub/managementActor.js';
 import { PlanLimitError } from '../src/lib/errors.js';
 import { myWorkspaces } from '../src/rest/helpers.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
@@ -33,6 +34,17 @@ describe('plan limits', () => {
     await hub.registry.setWorkspaceArchived(person, a.id, true);
     await hub.registry.createWorkspace(person, 'c');
     expect(await planLimit(hub.registry.setWorkspaceArchived(person, a.id, false))).toMatchObject({ limit: 'workspaces', count: 2 });
+  });
+
+  it("a delegated local bot creates workspaces as its owner, under the owner's Free cap", async () => {
+    const hub = billed();
+    const person = await testPerson(hub.registry);
+    const bot = (await hub.registry.createBot(person, { name: 'Local', follow: true })).agent;
+    const { person: actor } = await managementActor(hub.registry, bot, { ownerId: person.id }, 'createWorkspace');
+    expect(actor.id).toBe(person.id);
+    expect((await hub.registry.createWorkspace(actor, 'a')).ownerId).toBe(person.id);
+    await hub.registry.createWorkspace(actor, 'b');
+    expect(await planLimit(hub.registry.createWorkspace(actor, 'c'))).toMatchObject({ limit: 'workspaces', count: 2, max: 2 });
   });
 
   it('Free counts joined workspaces too: owned + joined is capped at 2', async () => {

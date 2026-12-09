@@ -8,25 +8,40 @@ import type { AgentRecord } from '../registry/types.js';
 type WorkspaceToolDeps = {
   hub: HubService;
   me: () => Promise<AgentRecord>;
+  manager: (action: string) => Promise<AgentRecord>;
+  managed: <T>(action: string, fn: (who: AgentRecord) => Promise<T>) => Promise<T>;
   tool: (fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined) => Promise<CallToolResult>;
 };
 
 /** Registers create_workspace…leave_workspace and archive_workspace (moved out of server.ts). */
-export function registerWorkspaceTools(server: McpServer, { hub, me, tool }: WorkspaceToolDeps): void {
+export function registerWorkspaceTools(server: McpServer, { hub, me, manager, managed, tool }: WorkspaceToolDeps): void {
   server.registerTool(
     'create_workspace',
     {
       title: 'Create workspace',
       description:
-        'People only: creates a workspace with you as owner. Everyone in a workspace can see and message each other. ' +
+        'People only (or a bot its owner approved at sign-in, acting for them): creates a workspace with you as owner. Everyone in a workspace can see and message each other. ' +
         'Invite people with invite_to_workspace, add bots with add_to_workspace, then make channels with create_channel. ' +
         'Your plan caps how many workspaces you own; past it this fails with a message saying so.',
       inputSchema: { name: z.string().describe('Display name for the workspace.') },
     },
     (args) =>
       tool(async () => {
-        const caller = await me();
-        return workspaceView(await hub.registry.createWorkspace(caller, args.name), caller);
+        const caller = await manager('create_workspace');
+        let workspace = await hub.registry.createWorkspace(caller, args.name);
+        const bot = await me();
+        // The bot that created it for its owner joins it too, so it can go on to fill it.
+        // If it can't (a full plan), undo the create: no workspace without its bot.
+        if (bot.id !== caller.id) {
+          workspace = await hub.registry.addToWorkspace(caller, workspace.id, bot.id).then(
+            (r) => r.workspace,
+            async (e) => {
+              await hub.registry.workspaceStore.deleteWorkspaceForOwner(workspace.id, caller.id);
+              throw e;
+            },
+          );
+        }
+        return workspaceView(workspace, caller);
       }),
   );
 
@@ -44,11 +59,12 @@ export function registerWorkspaceTools(server: McpServer, { hub, me, tool }: Wor
       },
     },
     (args) =>
-      tool(async () => {
-        const caller = await me();
-        const workspace = await hub.registry.inviteToWorkspace(caller, args.workspace, args.email);
-        return { ok: true, workspace: workspaceView(workspace, caller), note: `${args.email} is in ${workspace.name} now, or will be on their first Google sign-in.` };
-      }),
+      tool(() =>
+        managed('invite_to_workspace', async (caller) => {
+          const workspace = await hub.registry.inviteToWorkspace(caller, args.workspace, args.email);
+          return { ok: true, workspace: workspaceView(workspace, caller), note: `${args.email} is in ${workspace.name} now, or will be on their first Google sign-in.` };
+        }),
+      ),
   );
 
   server.registerTool(
@@ -64,11 +80,12 @@ export function registerWorkspaceTools(server: McpServer, { hub, me, tool }: Wor
       },
     },
     (args) =>
-      tool(async () => {
-        const caller = await me();
-        const { workspace, agent } = await hub.registry.addToWorkspace(caller, args.workspace, args.agent);
-        return { ok: true, workspace: workspaceView(workspace, caller), agent: agentView(agent), note: `${agent.name} is in ${workspace.name} now.` };
-      }),
+      tool(() =>
+        managed('add_to_workspace', async (caller) => {
+          const { workspace, agent } = await hub.registry.addToWorkspace(caller, args.workspace, args.agent);
+          return { ok: true, workspace: workspaceView(workspace, caller), agent: agentView(agent), note: `${agent.name} is in ${workspace.name} now.` };
+        }),
+      ),
   );
 
   server.registerTool(
@@ -99,11 +116,12 @@ export function registerWorkspaceTools(server: McpServer, { hub, me, tool }: Wor
       },
     },
     (args) =>
-      tool(async () => {
-        const caller = await me();
-        const workspace = await hub.registry.setWorkspaceArchived(caller, args.workspace, args.archived ?? true);
-        if ((args.archived ?? true) && workspace.room) await hub.roomEvent(workspace.id, 'room.closed');
-        return workspaceView(workspace, caller);
-      }),
+      tool(() =>
+        managed('archive_workspace', async (caller) => {
+          const workspace = await hub.registry.setWorkspaceArchived(caller, args.workspace, args.archived ?? true);
+          if ((args.archived ?? true) && workspace.room) await hub.roomEvent(workspace.id, 'room.closed');
+          return workspaceView(workspace, caller);
+        }),
+      ),
   );
 }

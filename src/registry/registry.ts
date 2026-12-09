@@ -229,6 +229,8 @@ export class Registry {
   readonly passwordLogin?: { setupSecret: string };
   /** Set after construction too: the chat that needs it is made with the registry. */
   onJoinChannel?: (agentId: string, channelId: string) => Promise<void>;
+  /** Undoes onJoinChannel (drops the cursor); set with it. */
+  onUnjoinChannel?: (agentId: string, channelId: string) => Promise<void>;
   readonly revokeTokens?: (agentIds: string[]) => Promise<void>;
   readonly purgeGraph?: RegistryOptions['purgeGraph'];
   readonly syncGraph?: RegistryOptions['syncGraph'];

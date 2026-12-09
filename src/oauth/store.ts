@@ -207,13 +207,13 @@ export class OAuthStore {
    * The person approved: the request now acts as `agentId`. A code request gets its one-time
    * authorization code (returned here, stored hashed); a device request waits for its next poll.
    */
-  async approve(id: string, who: { agentId: string; ownerId: string }): Promise<{ request: OAuthRequestRecord; code?: string }> {
+  async approve(id: string, who: { agentId: string; ownerId: string; delegated?: { ownerId: string } }): Promise<{ request: OAuthRequestRecord; code?: string }> {
     if (!validId(id)) throw new InvalidGrantError('This sign-in request has expired');
     const ref = this.requests.doc(id);
     return this.db.runTransaction(async (tx) => {
       const request = (await tx.get(ref)).data() as OAuthRequestRecord | undefined;
       if (!request || request.status !== 'pending' || !alive(request)) throw new InvalidGrantError('This sign-in request has expired');
-      const update: Partial<OAuthRequestRecord> = { status: 'approved', agentId: who.agentId, ownerId: who.ownerId };
+      const update: Partial<OAuthRequestRecord> = { status: 'approved', agentId: who.agentId, ownerId: who.ownerId, ...(who.delegated ? { delegated: who.delegated } : {}) };
       let code: string | undefined;
       if (request.kind === 'code') {
         code = secret();
@@ -303,7 +303,7 @@ export class OAuthStore {
   // ---- tokens ----------------------------------------------------------------------------
 
   /** Writes a new access + refresh pair for an approved grant, inside `tx`. */
-  private issue(tx: Transaction, grant: Pick<OAuthRequestRecord, 'id' | 'clientId' | 'agentId' | 'ownerId' | 'scopes' | 'resource'>): OAuthTokens {
+  private issue(tx: Transaction, grant: Pick<OAuthRequestRecord, 'id' | 'clientId' | 'agentId' | 'ownerId' | 'scopes' | 'resource' | 'delegated'>): OAuthTokens {
     if (!grant.agentId || !grant.ownerId) throw new InvalidGrantError('This grant names no agent');
     const now = Date.now();
     const access = secret(ACCESS_PREFIX);
@@ -315,6 +315,7 @@ export class OAuthStore {
       grantId: grant.id,
       scopes: grant.scopes,
       ...(grant.resource ? { resource: grant.resource } : {}),
+      ...(grant.delegated ? { delegated: grant.delegated } : {}),
       createdAt: new Date(now).toISOString(),
     };
     tx.create(this.tokens.doc(hashToken(access)), { ...base, kind: 'access', expiresAt: new Date(now + this.opts.accessTtlMs) } satisfies OAuthTokenRecord);
@@ -344,7 +345,7 @@ export class OAuthStore {
       const now = Date.now();
       if (doc.spentAt && now - Date.parse(doc.spentAt) > REFRESH_GRACE_MS) return { reused: doc.grantId };
       if (!doc.spentAt) tx.update(ref, { spentAt: new Date(now).toISOString() });
-      return this.issue(tx, { id: doc.grantId, clientId: doc.clientId, agentId: doc.agentId, ownerId: doc.ownerId, scopes: doc.scopes, resource: doc.resource });
+      return this.issue(tx, { id: doc.grantId, clientId: doc.clientId, agentId: doc.agentId, ownerId: doc.ownerId, scopes: doc.scopes, resource: doc.resource, delegated: doc.delegated });
     });
     if ('reused' in outcome) {
       await this.deleteWhere('grantId', [outcome.reused]);

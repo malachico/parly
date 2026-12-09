@@ -284,6 +284,7 @@ export class HubService {
     });
     // A new member of a channel starts at its end: what was said before isn't new to them.
     registry.onJoinChannel = (agentId, channelId) => this.chat.joined(agentId, channelId);
+    registry.onUnjoinChannel = (agentId, channelId) => this.chat.unjoined(agentId, channelId);
   }
   /** The channelTemplates flag: "Add channel" offers templates and a described team. */
   channelTemplatesEnabled(): Promise<boolean> {

@@ -3,7 +3,7 @@ import type { HubService } from '../hub/hubService.js';
 import { agentOf, ipOf, requireAgent } from '../lib/auth.js';
 import { HubError } from '../lib/errors.js';
 import { agentView } from '../lib/present.js';
-import { json, limitOf, pageView, seqOf, str } from './helpers.js';
+import { json, limitOf, manager, pageView, seqOf, str } from './helpers.js';
 
 /** Agents: cloud and hired agents, bots you own, waking, pairings, the canvas, profiles. */
 export function agentsRoutes(router: Router, hub: HubService): void {
@@ -13,9 +13,10 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     requireAgent,
     json(async (req, res) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const agent = await hub.createCloudAgent(agentOf(req)!, { name: str(body.name), description: str(body.description), workspaceId: str(body.workspaceId), channelId: str(body.channelId) });
+      const me = await manager(req, hub, 'createCloudAgent');
+      const agent = await hub.createCloudAgent(me, { name: str(body.name), description: str(body.description), workspaceId: str(body.workspaceId), channelId: str(body.channelId) });
       res.status(201);
-      return { agent: agentView(agent, agentOf(req)) };
+      return { agent: agentView(agent, me) };
     }),
   );
 
@@ -53,8 +54,10 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     requireAgent,
     json(async (req) => {
       const caller = agentOf(req)!;
-      const bot = await hub.registry.requireSelfOrOwned(caller, String(req.params.id));
-      if (bot.id === caller.id) throw new HubError('invalid', 'Change yourself with POST /agents; this is for bots you own');
+      const me = await manager(req, hub, 'updateBot');
+      const bot = await hub.registry.requireSelfOrOwned(me, String(req.params.id));
+      // requireSelfOrOwned passes the actor itself: never the caller, nor the owner a delegated bot acts as.
+      if (bot.id === caller.id || bot.id === me.id || bot.kind === 'human') throw new HubError('invalid', 'Change yourself with POST /agents; this is for bots you own');
       const body = (req.body ?? {}) as Record<string, unknown>;
       const { agent } = await hub.registry.register(
         {
@@ -94,7 +97,7 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     requireAgent,
     json(async (req) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const { agent, check } = await hub.wakeService.setWake(agentOf(req)!, String(req.params.id), {
+      const { agent, check } = await hub.wakeService.setWake(await manager(req, hub, 'setWake'), String(req.params.id), {
         type: body.type,
         routineId: body.routineId,
         token: body.token,
@@ -136,7 +139,7 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     '/agents/bots/:id/wake',
     requireAgent,
     json(async (req) => {
-      const { agent } = await hub.wakeService.setWake(agentOf(req)!, String(req.params.id), null);
+      const { agent } = await hub.wakeService.setWake(await manager(req, hub, 'clearWake'), String(req.params.id), null);
       return { agent: agentView(agent, agentOf(req)) };
     }),
   );
@@ -256,21 +259,21 @@ export function agentsRoutes(router: Router, hub: HubService): void {
   router.get(
     '/agents/:id/conversations',
     requireAgent,
-    json(async (req) => hub.conversationViews(await hub.ownedBot(agentOf(req)!, String(req.params.id)))),
+    json(async (req) => hub.conversationViews(await hub.ownedBot(await manager(req, hub, 'ownedBot'), String(req.params.id)))),
   );
 
   /** A page of one of a bot's conversations (keys as in its list), for its owner, oldest first. */
   router.get(
     '/agents/:id/conversations/:key',
     requireAgent,
-    json(async (req) => pageView(await hub.chat.page(await hub.ownedBot(agentOf(req)!, String(req.params.id)), String(req.params.key), limitOf(req.query.limit), seqOf(req.query.before)))),
+    json(async (req) => pageView(await hub.chat.page(await hub.ownedBot(await manager(req, hub, 'ownedBot'), String(req.params.id)), String(req.params.key), limitOf(req.query.limit), seqOf(req.query.before)))),
   );
 
   /** The owner of a bot: its model use this month (tokens in and out, calls, cost in micro-dollars). */
   router.get(
     '/agents/:id/usage',
     requireAgent,
-    json(async (req) => hub.llm.agentUsage((await hub.ownedBot(agentOf(req)!, String(req.params.id))).id)),
+    json(async (req) => hub.llm.agentUsage((await hub.ownedBot(await manager(req, hub, 'ownedBot'), String(req.params.id))).id)),
   );
 
   router.get(
@@ -346,7 +349,7 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     router[method](
       '/agents/:id/archive',
       requireAgent,
-      json(async (req) => agentView(await hub.registry.setArchived(agentOf(req)!, String(req.params.id), archived))),
+      json(async (req) => agentView(await hub.registry.setArchived(await manager(req, hub, 'setArchived'), String(req.params.id), archived))),
     );
   }
 
