@@ -1,16 +1,16 @@
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { followMongo } from './chat/notifier.js';
-import { createDb } from './db/db.js';
-import { MongoDatabase } from './db/mongo.js';
+import { createMongoDb } from './db/mongo.js';
 import { retryBilling } from './rest/companies.js';
 import { makeShutdown } from './shutdown.js';
 
 const config = loadConfig();
 if (!config.credentialsKey) console.warn(config.requireCredentialsKey ? 'CREDENTIALS_KEY is not set: endpoint agents that need a credential cannot be registered' : 'CREDENTIALS_KEY is not set: endpoint-agent credentials are stored unsealed');
-const db = createDb();
-// Posts on other instances wake this one's waits at once; the in-memory store has no other instances.
-if (db instanceof MongoDatabase) followMongo(db.mongoDb);
+if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is required: set it to your MongoDB connection string (see docs/configuration.md)');
+const db = createMongoDb(process.env.MONGODB_URI);
+// Posts on other instances wake this one's waits at once.
+followMongo(db.mongoDb);
 const { app, hub } = createApp({ db, config });
 
 const server = app.listen(config.port, () => {

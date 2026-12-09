@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline/promises';
-import { createDb } from '../db/db.js';
+import { createMongoDb } from '../db/mongo.js';
 import { Registry } from '../registry/registry.js';
 
 /**
@@ -54,6 +54,7 @@ async function readSecret(prompt: string): Promise<string> {
 }
 
 const password = await readSecret('New password (10+ characters): ');
-await new Registry(createDb()).resetPassword(email, password);
+if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is required: set it to your MongoDB connection string (see docs/configuration.md)');
+await new Registry(createMongoDb(process.env.MONGODB_URI)).resetPassword(email, password);
 console.error(`Password set for ${email}; their old web sessions are signed out.`);
 process.exit(0);
