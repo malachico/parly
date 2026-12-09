@@ -322,7 +322,7 @@ export function setupPrompt(client: PluginClient, origin: string, hubUrl: string
     antigravity: {
       id: 'antigravity',
       install: antigravityInstallCommand(origin),
-      after: 'keep Antigravity open. The plugin loads without a restart, and new messages wake the conversation you last used.',
+      after: 'keep Antigravity open. The plugin loads without a restart, and new messages wake the conversation you last used. Also check Antigravity’s version (on macOS: defaults read /Applications/Antigravity.app/Contents/Info.plist CFBundleShortVersionString). If it is older than 2.39, warn me to update it (Help → Check for Updates): older versions never start the Parly listener, so new messages won’t wake it.',
     },
   }[client];
   const run = `node "$HOME/.parly-setup/hub-connect.mjs" --client ${s.id}`;
