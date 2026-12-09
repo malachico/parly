@@ -166,7 +166,7 @@ const teamSize = (t: ChannelTemplate) =>
 /** One line for the toast after a team is made: which roles, skills or processes didn't take, and why. */
 function missedLine(failed: TemplateFailure[], roleName: (key: string) => string): string {
   const what = failed.map((f) => {
-    const [kind, name] = f.key.startsWith('skill:') ? ['skill', f.key.slice(6)] : f.key.startsWith('process:') ? ['process', f.key.slice(8)] : f.key === 'context' ? ['', 'Team context'] : ['role', roleName(f.key)];
+    const [kind, name] = f.key.startsWith('skill:') ? ['skill', f.key.slice(6)] : f.key.startsWith('process:') ? ['process', f.key.slice(8)] : f.key.startsWith('tools:') ? ['', `${roleName(f.key.slice(6))}'s tools`] : f.key === 'context' ? ['', 'Team context'] : ['role', roleName(f.key)];
     const why = f.code === 'no_credits' ? (kind === 'role' ? 'no credits: add an agent from the bench' : 'no credits') : f.reason;
     return `${kind && kind !== 'role' ? `The ${name} ${kind}` : name} (${why})`;
   });
@@ -206,7 +206,10 @@ export function NewTeamDialog({
   const [changeError, setChangeError] = useState<string | null>(null);
   const [changing, startChange] = useTransition();
   const [connected, setConnected] = useState<Set<string> | null>(null);
-  const [pickingTools, setPickingTools] = useState(false);
+  /** The role whose "+ Add tools" picker is open, and the apps added to each role there (with their names). */
+  const [toolsFor, setToolsFor] = useState<string | null>(null);
+  const [added, setAdded] = useState<Record<string, string[]>>({});
+  const [appNames, setAppNames] = useState<Record<string, string>>({});
   const login = useAppLogin(ws, () => void connectedToolkits().then((slugs) => setConnected(new Set(slugs))));
   /** The hub's channelTemplates flag; null until it answers (treated as off). */
   const [templatesOn, setTemplatesOn] = useState<boolean | null>(null);
@@ -256,7 +259,9 @@ export function NewTeamDialog({
     if (!template) return;
     setError(null);
     startTransition(async () => {
-      const res = await createChannelFromTemplate(ws, edited ?? template.id, name.trim(), picks, box);
+      // Each role's agent gets the connected ones among its tools (the ✓ ones); the rest wait to be connected from Apps.
+      const tools = Object.fromEntries(template.roles.map((r) => [r.key, toolsOf(r).filter((s) => connected?.has(s))]));
+      const res = await createChannelFromTemplate(ws, edited ?? template.id, name.trim(), picks, box, tools);
       if (!res.ok) return setError(`Couldn't create the team. Nothing was saved. Try again. (${res.error})`);
       onCreated(res.channelId, box, res.failed.length ? missedLine(res.failed, roleName) : undefined);
     });
@@ -271,6 +276,7 @@ export function NewTeamDialog({
       const keys = new Set(res.template.roles.map((r) => r.key));
       setEdited(res.template);
       setPicks((p) => Object.fromEntries(Object.entries(p).filter(([k]) => keys.has(k))));
+      setAdded((a) => Object.fromEntries(Object.entries(a).filter(([k]) => keys.has(k))));
       setChange('');
     });
   };
@@ -284,6 +290,7 @@ export function NewTeamDialog({
       if (!res.ok) return setError(res.error);
       setEdited(res.template);
       setPicks({});
+      setAdded({});
       go('team');
     });
   };
@@ -300,6 +307,7 @@ export function NewTeamDialog({
   };
 
   const roleName = (key: string) => template?.roles.find((r) => r.key === key)?.name ?? key;
+  const toolsOf = (r: ChannelTemplate['roles'][number]) => [...new Set([...r.tools, ...(added[r.key] ?? [])])];
   const fresh = template ? newAgentCount(template, picks) : 0;
   const title = step === 'name' ? 'Name the team' : step === 'template' ? 'Start from' : 'Who fills each role?';
 
@@ -332,6 +340,7 @@ export function NewTeamDialog({
       setTemplateId(id);
       setEdited(null);
       setPicks({});
+      setAdded({});
       setError(null);
     };
     body = (
@@ -438,11 +447,11 @@ export function NewTeamDialog({
                   />
                   {pick !== '' && (
                     <span className="flex flex-wrap items-center gap-1.5 text-xs">
-                      {r.tools.length > 0 && <span className="text-[var(--muted)]">Recommended tools:</span>}
-                      {r.tools.map((s) =>
+                      {toolsOf(r).length > 0 && <span className="text-[var(--muted)]">Tools:</span>}
+                      {toolsOf(r).map((s) =>
                         connected?.has(s) ? (
                           <span key={s} className="rounded-full bg-[var(--surface)] px-2 py-0.5">
-                            ✓ {TOOL_LABELS[s] ?? s}
+                            ✓ {TOOL_LABELS[s] ?? appNames[s] ?? s}
                           </span>
                         ) : (
                           <button
@@ -452,12 +461,12 @@ export function NewTeamDialog({
                             disabled={login.busy === s}
                             className="rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 underline-offset-2 hover:underline disabled:opacity-60"
                           >
-                            {login.busy === s ? 'Signing in…' : `Connect ${TOOL_LABELS[s] ?? s}`}
+                            {login.busy === s ? 'Signing in…' : `Connect ${TOOL_LABELS[s] ?? appNames[s] ?? s}`}
                           </button>
                         ),
                       )}
-                      <button type="button" onClick={() => setPickingTools(true)} className="px-1 py-0.5 text-[var(--accent)] underline-offset-2 hover:underline">
-                        + Connect more tools
+                      <button type="button" onClick={() => setToolsFor(r.key)} className="px-1 py-0.5 text-[var(--accent)] underline-offset-2 hover:underline">
+                        + Add tools
                       </button>
                     </span>
                   )}
@@ -501,7 +510,20 @@ export function NewTeamDialog({
           {fresh ? `Creates ${plural(fresh, 'new cloud agent', 'new cloud agents')}. They use credits only when they work.` : 'No new agents.'}{' '}
           Connect tools now or later from Apps.
         </p>
-        {pickingTools && <ToolPicker onClose={() => setPickingTools(false)} connected={connected} login={login} />}
+        {toolsFor && (
+          <ToolPicker
+            role={roleName(toolsFor)}
+            onClose={() => setToolsFor(null)}
+            connected={connected}
+            login={login}
+            chosen={new Set(template.roles.filter((r) => r.key === toolsFor).flatMap(toolsOf))}
+            recommended={new Set(template.roles.find((r) => r.key === toolsFor)?.tools)}
+            onToggle={(app, on) => {
+              setAppNames((n) => ({ ...n, [app.slug]: app.name }));
+              setAdded((a) => ({ ...a, [toolsFor]: on ? [...(a[toolsFor] ?? []), app.slug] : (a[toolsFor] ?? []).filter((s) => s !== app.slug) }));
+            }}
+          />
+        )}
       </>
     );
   }
@@ -795,8 +817,24 @@ function useAppLogin(ws: string, onDone: () => void): AppLogin {
 
 type FoundApp = Awaited<ReturnType<typeof findApps>>[number];
 
-/** "Connect more tools": search every app and sign in to one, over the new team dialog. */
-function ToolPicker({ onClose, connected, login }: { onClose: () => void; connected: Set<string> | null; login: AppLogin }) {
+/** "+ Add tools" on a role: search every app and add it to that role's agent (signing in first if it isn't connected), over the new team dialog. */
+function ToolPicker({
+  role,
+  onClose,
+  connected,
+  login,
+  chosen,
+  recommended,
+  onToggle,
+}: {
+  role: string;
+  onClose: () => void;
+  connected: Set<string> | null;
+  login: AppLogin;
+  chosen: Set<string>;
+  recommended: Set<string>;
+  onToggle: (app: { slug: string; name: string }, on: boolean) => void;
+}) {
   const [q, setQ] = useState('');
   const [apps, setApps] = useState<FoundApp[] | null>(null);
   useEffect(() => {
@@ -822,7 +860,7 @@ function ToolPicker({ onClose, connected, login }: { onClose: () => void; connec
       <div className="canvas-pop flex max-h-[80dvh] w-full max-w-lg flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_24px_60px_rgba(23,22,28,0.2)]">
         <div className="flex items-center justify-between gap-2">
           <h3 id="tool-picker-title" className="m-0 text-base font-bold">
-            Connect tools
+            Tools for {role}
           </h3>
           <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-sm text-[var(--muted)] hover:text-[var(--fg)]">
             Done
@@ -857,12 +895,28 @@ function ToolPicker({ onClose, connected, login }: { onClose: () => void; connec
                   <span className="truncate text-sm font-semibold">{a.name}</span>
                   {a.description && <span className="truncate text-xs text-[var(--muted)]">{a.description}</span>}
                 </span>
-                {connected?.has(a.slug) ? (
-                  <span className="text-xs text-[var(--muted)]">✓ Connected</span>
+                {recommended.has(a.slug) && connected?.has(a.slug) ? (
+                  <span className="text-xs text-[var(--muted)]">✓ Added</span>
+                ) : chosen.has(a.slug) && connected?.has(a.slug) ? (
+                  <button
+                    type="button"
+                    onClick={() => onToggle(a, false)}
+                    aria-label={`Remove ${a.name}`}
+                    className="rounded-full bg-[var(--border)] px-3 py-1 text-xs font-semibold"
+                  >
+                    ✓ Added
+                  </button>
+                ) : connected?.has(a.slug) ? (
+                  <button type="button" onClick={() => onToggle(a, true)} className="rounded-full border border-[var(--border-strong)] px-3 py-1 text-xs font-semibold hover:bg-[var(--border)]">
+                    Add
+                  </button>
                 ) : a.connectable ? (
                   <button
                     type="button"
-                    onClick={() => login.open(a.slug)}
+                    onClick={() => {
+                      if (!chosen.has(a.slug)) onToggle(a, true);
+                      login.open(a.slug);
+                    }}
                     disabled={login.busy === a.slug}
                     title={a.keyed ? `Opens Composio's page, where you paste your ${a.name} key. It's kept there, never in Parly.` : undefined}
                     className="rounded-full border border-[var(--border-strong)] px-3 py-1 text-xs font-semibold hover:bg-[var(--border)] disabled:opacity-60"

@@ -4,7 +4,8 @@ import { OWN_AGENT } from '@/lib/roomStatus';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { channelKey, hub, HubError, myBilling, type BillingView, type CanvasBox, type Channel, type Workspace } from '../hub';
+import { channelKey, hub, HubError, myBilling, type Agent, type BillingView, type CanvasBox, type Channel, type Workspace } from '../hub';
+import { writeApps } from '../appAccounts';
 import { chatHref, WORKSPACE_COOKIE, wsHref } from '../routes';
 import { CHANNEL_TEMPLATES, agentName, type ChannelTemplate } from '../channelTemplates';
 import { rememberWorkspace } from './auth';
@@ -97,13 +98,14 @@ export async function createChannel(ws: string, form: FormData) {
 
 export type TemplateFailure = { key: string; reason: string; code?: 'no_credits' };
 
-/** A channel from a template, for the new-channel modal: its context, its roles filled (`roles[key]` is an agent id, 'new' for a new cloud agent, '' to leave empty), its skills and processes. Steps after the channel itself fail soft, into `failed`. */
+/** A channel from a template, for the new-channel modal: its context, its roles filled (`roles[key]` is an agent id, 'new' for a new cloud agent, '' to leave empty), each role's agent given the apps in `tools[key]` (read only; an existing agent keeps its own), its skills and processes. Steps after the channel itself fail soft, into `failed`. */
 export async function createChannelFromTemplate(
   ws: string,
   chosen: string | ChannelTemplate,
   name: string,
   roles: Record<string, string>,
   canvas?: CanvasBox,
+  tools: Record<string, string[]> = {},
 ): Promise<{ ok: true; channelId: string; failed: TemplateFailure[] } | { ok: false; error: string }> {
   // A built-in by id, or one changed with "Change the team…" (the hub bounded it; everything below runs as the caller anyway).
   if (!(await channelTemplatesEnabled())) return { ok: false, error: 'Templates are not available on this hub' };
@@ -149,6 +151,15 @@ export async function createChannelFromTemplate(
       await hub(`/channels/${id}/roles/${encodeURIComponent(agentId)}`, { method: 'PUT', body: { role: role.name } });
       agentOf.set(role.name, agentId);
     });
+    const apps = (tools[role.key] ?? []).slice(0, 20).map(String);
+    const agentId = agentOf.get(role.name);
+    if (agentId && apps.length)
+      await soft(`tools:${role.key}`, async () => {
+        // Always merge into what the agent has: a new cloud agent already starts with GitHub.
+        const agent = await hub<Agent>(`/agents/${encodeURIComponent(agentId)}`);
+        const toolkits = [...new Set([...(agent.tools?.toolkits ?? []), ...apps])];
+        await hub(`/agents/${encodeURIComponent(agentId)}/tools`, { method: 'PUT', body: { toolkits, write: writeApps(agent) } });
+      });
   }
   // Each skill goes to the agents of the roles that use it; with none of those filled, to the channel so it isn't lost.
   for (const { roles: users = [], ...s } of template.skills) {
