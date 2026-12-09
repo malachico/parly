@@ -968,7 +968,6 @@ export function CrewCanvas({
         onFlyToBox={flyToBox}
         onOpenTeam={(channelId) => pushPanel(channelHref(ws, channelId))}
         onOpenCreature={(agentId) => pushPanel(agentId === me.id ? agentHref(ws, agentId) : dmHref(ws, agentId))}
-        onResizeNewTeamBox={setNewTeamBox}
         onCreatedNewTeam={(chId, createdBox) => {
           if (isFirstRun && hasAgents) setAddTo(chId);
           setShowNewTeam(false);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useTransition } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { appsHref, connectAppHref, wsHref } from '@/lib/routes';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
@@ -168,21 +169,17 @@ const teamSize = (t: ChannelTemplate) =>
 export function NewTeamDialog({
   ws,
   box,
-  scale = 1,
   agents,
-  onResizeBox,
   onCreated,
   onCancel,
   inline,
 }: {
   ws: string;
   box: CanvasBox;
-  scale?: number;
-  /** A plain block in a card (the phone's cards), not a draggable, resizable frame on the canvas. */
+  /** A plain block in a card (the phone's cards), not a full-screen overlay. */
   inline?: boolean;
   /** The workspace's agents (not people): who can fill a template role. */
   agents: (AvatarOf & { name: string })[];
-  onResizeBox?: (box: CanvasBox) => void;
   onCreated: (channelId: string, box: CanvasBox) => void;
   onCancel: () => void;
 }) {
@@ -404,7 +401,7 @@ export function NewTeamDialog({
           {edited?.id === 'custom' ? 'Drafted from your description: ' : ''}
           {teamSize(template)}. The context, skills and processes are set up with the channel.
         </p>
-        <ul className="m-0 flex max-h-[52vh] list-none flex-col gap-2.5 overflow-y-auto p-0">
+        <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
           {template.roles.map((r, i) => {
             const pick = picks[r.key] ?? 'new';
             const takenElsewhere = new Set(Object.entries(picks).filter(([k, v]) => k !== r.key && v && v !== 'new').map(([, v]) => v));
@@ -522,56 +519,25 @@ export function NewTeamDialog({
               ? 'Next'
               : 'Create team'
             : 'Create team';
-  // ponytail: the dialog lives in the zoomed canvas, so on a phone it shrinks with it; a full-screen sheet if that bites.
-  return (
-    <section
-      aria-label="New team"
-      onPointerDown={(e) => {
-        if (inline || e.button !== 0) return;
-        e.stopPropagation();
-        const startX = e.clientX;
-        const startY = e.clientY;
-        const startBox = box;
-        const onMove = (ev: PointerEvent) => {
-          onResizeBox?.({
-            ...startBox,
-            x: Math.round(startBox.x + (ev.clientX - startX) / scale),
-            y: Math.round(startBox.y + (ev.clientY - startY) / scale),
-          });
-        };
-        const onUp = () => {
-          window.removeEventListener('pointermove', onMove);
-          window.removeEventListener('pointerup', onUp);
-        };
-        window.addEventListener('pointermove', onMove);
-        window.addEventListener('pointerup', onUp);
-      }}
-      className={inline ? undefined : 'cursor-grab active:cursor-grabbing'}
-      style={inline ? undefined : {
-        position: 'absolute',
-        left: box.x,
-        top: box.y,
-        width: box.w,
-        height: box.h,
-        borderRadius: 36,
-        background: 'rgba(211,235,228,0.55)',
-        border: '3px dashed var(--accent)',
-        boxSizing: 'border-box',
-        zIndex: 25,
-      }}
-    >
+  const dialog = (
       <div
         role="dialog"
+        aria-modal={inline ? undefined : true}
         aria-labelledby="new-team-title"
+        // Portal events still bubble to the canvas through React; keep its drag and shortcuts out.
         onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (inline) return;
+          e.stopPropagation();
+          if (e.key === 'Escape' && !pending) onCancel();
+        }}
         className={
           inline
             ? 'flex flex-col gap-3'
-            : `canvas-pop absolute top-7 left-7 flex cursor-default flex-col gap-3 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_18px_40px_rgba(23,22,28,0.14)] ${
-                step === 'name' ? 'w-[min(400px,calc(100%-56px))]' : 'w-[min(560px,calc(100%-56px))]'
-              }`
+            : 'canvas-pop fixed inset-0 z-[70] flex flex-col overflow-y-auto bg-[var(--surface)] px-4 py-8 md:py-12'
         }
       >
+        <div className={inline ? undefined : 'mx-auto w-full max-w-2xl'}>
         <form onSubmit={submit} className="flex flex-col gap-3">
           {!partial && templatesOn && (
             <ol aria-label="Steps" className="m-0 flex list-none gap-1.5 p-0 text-xs text-[var(--muted)]">
@@ -609,51 +575,11 @@ export function NewTeamDialog({
             )}
           </div>
         </form>
+        </div>
       </div>
-      {!inline && (
-        <>
-      <div className="absolute bottom-6 left-8 text-[13px] text-[var(--accent-ink)]">
-        Next: drag agents in from the bench →
-      </div>
-      <button
-        type="button"
-        aria-label="Resize new team frame"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          const startX = e.clientX;
-          const startY = e.clientY;
-          const startW = box.w;
-          const startH = box.h;
-          const onMove = (ev: PointerEvent) => {
-            onResizeBox?.({
-              ...box,
-              w: Math.max(380, Math.round(startW + (ev.clientX - startX) / scale)),
-              h: Math.max(320, Math.round(startH + (ev.clientY - startY) / scale)),
-            });
-          };
-          const onUp = () => {
-            window.removeEventListener('pointermove', onMove);
-            window.removeEventListener('pointerup', onUp);
-          };
-          window.addEventListener('pointermove', onMove);
-          window.addEventListener('pointerup', onUp);
-        }}
-        style={{
-          position: 'absolute',
-          right: -9,
-          bottom: -9,
-          width: 18,
-          height: 18,
-          borderRadius: 6,
-          background: 'var(--surface)',
-          border: '3px solid var(--accent)',
-          cursor: 'nwse-resize',
-        }}
-      />
-        </>
-      )}
-    </section>
   );
+  // Full screen, outside the zoomed canvas: inside it the dialog shrank with the zoom.
+  return inline ? <section aria-label="New team">{dialog}</section> : createPortal(dialog, document.body);
 }
 
 /** Screen 7 (Empty.dc.html): First-run empty state on the canvas. */

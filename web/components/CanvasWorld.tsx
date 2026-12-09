@@ -82,7 +82,6 @@ export const CanvasWorld = memo(function CanvasWorld({
   onFlyToBox,
   onOpenTeam,
   onOpenCreature,
-  onResizeNewTeamBox,
   onCreatedNewTeam,
   onCancelNewTeam,
 }: {
@@ -113,7 +112,6 @@ export const CanvasWorld = memo(function CanvasWorld({
   onFlyToBox: (box: CanvasBox, scale?: number) => void;
   onOpenTeam: (channelId: string) => void;
   onOpenCreature: (agentId: string) => void;
-  onResizeNewTeamBox: (box: CanvasBox) => void;
   onCreatedNewTeam: (channelId: string, box: CanvasBox) => void;
   onCancelNewTeam: () => void;
 }) {
@@ -535,9 +533,7 @@ export const CanvasWorld = memo(function CanvasWorld({
         <NewTeamDialog
           ws={ws}
           box={newTeamBox}
-          scale={s}
           agents={[...agentsById.values()].filter((a) => a.kind !== 'human')}
-          onResizeBox={onResizeNewTeamBox}
           onCreated={onCreatedNewTeam}
           onCancel={onCancelNewTeam}
         />
