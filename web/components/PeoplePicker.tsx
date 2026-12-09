@@ -88,7 +88,8 @@ export function PeoplePicker({
     set(multiple ? [...ids, id] : [id]);
     setQuery('');
     setQ('');
-    setActive(0);
+    // Single: the list goes back to everything, so keep the keyboard cursor on the pick rather than row 0.
+    setActive(multiple ? 0 : Math.max(0, all.findIndex((p) => p.id === id)));
     if (!multiple && !inline) setOpen(false);
   };
 
@@ -119,11 +120,19 @@ export function PeoplePicker({
               pick(p.id);
             }}
             onMouseEnter={() => setActive(i)}
-            className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ${i === active ? 'bg-[var(--subtle)]' : ''}`}
+            // The pick must show on the row itself: an inline list stays open and its box keeps the (empty) query.
+            className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ${
+              ids.includes(p.id) ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]' : i === active ? 'bg-[var(--subtle)]' : ''
+            }`}
           >
             {p.id && <Avatar who={p} className="size-6 shrink-0" />}
             <span className="truncate font-medium">{p.name}</span>
             {p.hint && <span className="truncate text-xs text-[var(--muted)]">{p.hint}</span>}
+            {ids.includes(p.id) && (
+              <span aria-hidden className="ml-auto text-[var(--accent)]">
+                ✓
+              </span>
+            )}
           </li>
         ))
       )}
