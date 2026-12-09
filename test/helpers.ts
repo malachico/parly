@@ -1,30 +1,59 @@
 import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../src/db/types.js';
-import { afterAll } from 'vitest';
-import { MongoClient } from 'mongodb';
+import { afterAll, afterEach, beforeEach, inject } from 'vitest';
+import type { Db } from 'mongodb';
 import { createMongoDb } from '../src/db/mongo.js';
 import type { HubConfig } from '../src/config.js';
 import type { RegisterInput, Registry } from '../src/registry/registry.js';
 import type { AgentRecord, ChannelRecord, WorkspaceRecord } from '../src/registry/types.js';
 
-const mongoDbs: { db: Database; name: string }[] = [];
-afterAll(async () => {
-  if (!mongoDbs.length) return;
-  const client = new MongoClient(process.env.TEST_MONGODB_URI!);
-  try { for (const { db, name } of mongoDbs) { await client.db(name).dropDatabase(); await db.terminate(); } }
-  finally { await client.close(); }
+// One set of databases per vitest worker, reused by every test it runs: building ~35 indexes
+// per fresh database cost ~1.4 s a test. A database claimed inside a test (or its beforeEach)
+// gets a reusable slot, emptied (indexes kept) after the test; one claimed in beforeAll/module
+// scope gets its own uniquely named database, dropped with the rest of the run's at the end.
+const runId: string = inject('testDbRun');
+const slots: Database[] = [];
+let kept = 0; // slots[0..kept) belong to beforeAll/module scope
+let used = 0;
+let inTest = false;
+beforeEach(() => { inTest = true; });
+async function empty(dbs: Database[]) {
+  await Promise.all(dbs.map(async (db) => {
+    const mdb = (db as unknown as { mongoDb: Db }).mongoDb;
+    const cols = await mdb.listCollections({}, { nameOnly: true }).toArray();
+    await Promise.all(cols.filter((c) => !c.name.startsWith('system.')).map((c) => mdb.collection(c.name).deleteMany({})));
+  }));
+}
+afterEach(async () => {
+  inTest = false;
+  const dirty = slots.slice(kept, used);
+  used = kept;
+  await empty(dirty);
+});
+// Kept databases are never dropped mid-run: their file's hub may still hold them open, and an
+// in-flight drop hung afterAll and broke later files' writes (DatabaseDropPending). They get
+// unique names instead, and globalSetup drops this run's databases at the end. Reusable slots
+// were already emptied in afterEach. Pools are released without waiting (close can hang).
+afterAll(() => {
+  for (const db of slots.splice(0)) db.terminate().catch(() => {});
+  kept = used = 0;
 });
 
-
-/** A throwaway Mongo database, so tests never share data. */
+/** An empty Mongo database, private to the calling test (or describe block, from beforeAll). */
 export function testDb(): Database {
   const uri = process.env.TEST_MONGODB_URI;
   if (!uri) throw new Error('TEST_MONGODB_URI is required for database tests');
-  const name = `test_${randomUUID().replaceAll('-', '')}`;
-  const db = createMongoDb(uri, name);
-  mongoDbs.push({ db, name });
-  return db;
+  const name = (i: number) => `test_${runId}_w${process.env.VITEST_POOL_ID ?? 0}_${i}`;
+  if (!inTest) {
+    // Fresh database outside the reusable range; move any idle reusable slot up past it.
+    const db = createMongoDb(uri, `test_${runId}_w${process.env.VITEST_POOL_ID ?? 0}_k${randomUUID().slice(0, 8)}`);
+    slots.splice(kept++, 0, db);
+    used = kept;
+    return db;
+  }
+  if (used === slots.length) slots.push(createMongoDb(uri, name(slots.length)));
+  return slots[used++]!;
 }
 
 export function testConfig(overrides: Partial<HubConfig> = {}): HubConfig {

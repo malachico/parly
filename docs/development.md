@@ -35,7 +35,7 @@ docker exec parly-test-mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",memb
 TEST_MONGODB_URI='mongodb://127.0.0.1:27019/?replicaSet=rs0&directConnection=true' pnpm run test:mongo
 ```
 
-Tests create and remove unique `test_*` databases; use a disposable local server.
+Each vitest worker reuses a few `test_<run>_w<worker>_<n>` databases (indexes kept), emptied after every test (or after the file, for one made in `beforeAll`) and dropped when the run ends; use a disposable local server.
 CI runs the hub suite with coverage on Mongo; its disposable Mongo data files use
 memory-backed storage to avoid build-disk fsync contention. `test/dbConformance.test.ts` checks
 transaction guards (including missing docs and empty queries), injection, error
