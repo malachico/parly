@@ -8,9 +8,9 @@ export type SkillFile = { path: string; content: string };
 /** Imported SKILL.md, split into frontmatter fields and body. */
 export type ParsedSkillFile = { name?: string; description?: string; instructions: string };
 
-export const SKILL_FILES_MAX = 20;
-export const SKILL_FILES_TOTAL_MAX = 200_000;
-export const SKILL_IMPORT_BYTES_MAX = 160_000;
+const SKILL_FILES_MAX = 20;
+const SKILL_FILES_TOTAL_MAX = 200_000;
+const SKILL_IMPORT_BYTES_MAX = 160_000;
 
 /** Decodes UTF-8 strictly (binary is rejected) and splits the YAML frontmatter by hand. */
 export function parseSkillFile(bytes: Buffer): ParsedSkillFile {
@@ -81,7 +81,7 @@ export function checkSkillFilePath(path: string): string {
 }
 
 /** Validates companion files and the main body; blocks secrets without echoing them. */
-export function checkImport(mainName: string, instructions: string, files: SkillFile[] = []): SkillFile[] {
+function checkImport(mainName: string, instructions: string, files: SkillFile[] = []): SkillFile[] {
   if (files.length > SKILL_FILES_MAX) throw new HubError('invalid', `At most ${SKILL_FILES_MAX} companion files`);
   let total = 0;
   const clean = files.map((f) => ({ path: checkSkillFilePath(f.path), content: f.content }));
@@ -111,7 +111,7 @@ type ImportDeps = {
   update: (id: string, changes: { description: string; instructions: string; source?: string; hash: string; files: SkillFile[] }) => Promise<SkillRecord>;
 };
 
-export type ImportStatus = 'new' | 'unchanged' | 'exists' | 'blocked' | 'created' | 'replaced';
+type ImportStatus = 'new' | 'unchanged' | 'exists' | 'blocked' | 'created' | 'replaced';
 export type ImportResult = { status: ImportStatus; name?: string; id?: string; reason?: string; skill?: SkillRecord };
 
 /** create_skill with fromFile: parse, scan, hash, dedupe by name among the caller's own skills. dryRun reports, never saves. */
