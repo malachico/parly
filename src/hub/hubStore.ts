@@ -29,6 +29,11 @@ export class HubStore {
     return (await this.db.collection(COLLECTIONS.settings).doc('flags').get()).data()?.threadTasks === true;
   }
 
+  /** The channelTemplates flag (`settings/flags`), off unless an admin turned it on. */
+  async channelTemplatesEnabled(): Promise<boolean> {
+    return (await this.db.collection(COLLECTIONS.settings).doc('flags').get()).data()?.channelTemplates === true;
+  }
+
   // Workspace canvas notes (`workspaces/{workspaceId}/notes/{id}`).
 
   private notesOf(workspaceId: string) {

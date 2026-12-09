@@ -7,7 +7,10 @@ import { adminGet } from '@/lib/admin';
 export const metadata = { title: 'Admin · Flags' };
 
 // ponytail: labels by hand; generate from the hub when there are more than a few flags.
-const LABELS: Record<string, string> = { threadTasks: 'Threads as tasks (claim, status, waiting)' };
+const LABELS: Record<string, string> = {
+  threadTasks: 'Threads as tasks (claim, status, waiting)',
+  channelTemplates: 'Templates and "Describe your team" in Add channel',
+};
 
 /** Hub feature flags: each switch applies to everyone; open tabs pick it up on reload. */
 export default async function AdminFlags() {

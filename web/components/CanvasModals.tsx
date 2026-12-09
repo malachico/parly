@@ -1,12 +1,23 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { wsHref } from '@/lib/routes';
+import { appsHref, wsHref } from '@/lib/routes';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
 import { PeoplePicker } from '@/components/PeoplePicker';
-import { addMyAgentHere, createCanvasTeam } from '@/lib/actions';
-import type { CanvasAgent, CanvasBox, CanvasTeam, CanvasView, SlackChannelOption } from '@/lib/hub';
+import {
+  addMyAgentHere,
+  channelTemplatesEnabled,
+  connectedToolkits,
+  createCanvasTeam,
+  createChannelFromTemplate,
+  editTeamTemplate,
+  generateTeamTemplate,
+  type TemplateFailure,
+} from '@/lib/actions';
+import { CHANNEL_TEMPLATES, TOOL_LABELS, agentName, newAgentCount, type ChannelTemplate } from '@/lib/channelTemplates';
+import type { CanvasAgent, CanvasBox, CanvasTeam, CanvasView } from '@/lib/hub';
+import { hexRgb, TINTS } from '@/lib/canvasLayout';
 import { PendingButton } from '@/components/PendingButton';
 import { Dialog } from '@/components/Modal';
 import { plural } from '@/lib/plural';
@@ -134,13 +145,31 @@ export function AddToTeam({ ws, team, agents, onPick, onClose }: { ws: string; t
   );
 }
 
-/** Screen 5 (NewTeam.dc.html): Draw a frame and name the team. */
+type Step = 'name' | 'template' | 'team';
+const STEPS: { id: Step; label: string }[] = [
+  { id: 'name', label: 'Name' },
+  { id: 'template', label: 'Start from' },
+  { id: 'team', label: 'Team' },
+];
+const card = (on: boolean) =>
+  `flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm ${on ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)]'}`;
+const primary = 'h-10 rounded-[10px] bg-[var(--accent)] px-4 text-sm font-semibold text-white disabled:opacity-50';
+const secondary = 'h-10 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm';
+
+/** "N roles · N skills · N processes": how much a template sets up. */
+const teamSize = (t: ChannelTemplate) =>
+  [plural(t.roles.length, 'role', 'roles'), plural(t.skills.length, 'skill', 'skills'), plural(t.processes.length, 'process', 'processes')].join(' · ');
+
+/**
+ * Screen 5 (NewTeam.dc.html): draw a frame and set up the team in up to three steps — its name, then blank, a
+ * template or "Describe your team" (the hub's model drafts one), then who fills each role (a new cloud agent by default).
+ * Behind the hub's `channelTemplates` flag: off, it's just the name (a blank channel).
+ */
 export function NewTeamDialog({
   ws,
   box,
   scale = 1,
-  slackChannels,
-  joinableChannels,
+  agents,
   onResizeBox,
   onCreated,
   onCancel,
@@ -148,19 +177,41 @@ export function NewTeamDialog({
   ws: string;
   box: CanvasBox;
   scale?: number;
-  slackChannels: SlackChannelOption[];
-  joinableChannels: { id: string; name: string }[];
+  /** The workspace's agents (not people): who can fill a template role. */
+  agents: (AvatarOf & { name: string })[];
   onResizeBox: (box: CanvasBox) => void;
   onCreated: (channelId: string, box: CanvasBox) => void;
   onCancel: () => void;
 }) {
+  const [step, setStep] = useState<Step>('name');
   const [name, setName] = useState('');
-  const [mode, setMode] = useState<'new' | 'slack' | 'existing'>('new');
-  const [slackId, setSlackId] = useState(slackChannels[0]?.id ?? '');
-  const [existingId, setExistingId] = useState(joinableChannels[0]?.id ?? '');
+  const [templateId, setTemplateId] = useState<string>('blank');
+  const [picks, setPicks] = useState<Record<string, string>>({});
+  /** The picked template after "Change the team…": the hub's model rewrote it. Cleared when another template is picked. */
+  const [edited, setEdited] = useState<ChannelTemplate | null>(null);
+  const [change, setChange] = useState('');
+  const [changeError, setChangeError] = useState<string | null>(null);
+  const [changing, startChange] = useTransition();
+  const [connected, setConnected] = useState<Set<string> | null>(null);
+  /** The hub's channelTemplates flag; null until it answers (treated as off). */
+  const [templatesOn, setTemplatesOn] = useState<boolean | null>(null);
+  const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
+  /** Made, but some roles, skills or processes didn't take: say which, then open the team. */
+  const [partial, setPartial] = useState<{ channelId: string; failed: TemplateFailure[] } | null>(null);
   const [pending, startTransition] = useTransition();
+  const heading = useRef<HTMLHeadingElement>(null);
 
+  useEffect(() => {
+    let live = true;
+    void channelTemplatesEnabled().then((on) => live && setTemplatesOn(on));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const template = edited ?? CHANNEL_TEMPLATES.find((t) => t.id === templateId);
+  const describing = templateId === 'describe';
   const slug =
     name
       .trim()
@@ -168,26 +219,309 @@ export function NewTeamDialog({
       .replace(/[^a-z0-9-_]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'new-team';
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
+  // Each step's heading takes focus, so a screen reader hears where it is (the name input has autoFocus on step 1).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: partial is a re-run trigger, so the failure list's heading takes focus too
+  useEffect(() => {
+    if (step !== 'name') heading.current?.focus();
+  }, [step, partial]);
+
+  const go = (next: Step) => {
+    setError(null);
+    setStep(next);
+    if (next === 'team' && !connected) void connectedToolkits().then((slugs) => setConnected(new Set(slugs)));
+  };
+
+  const createPlain = () => {
     setError(null);
     startTransition(async () => {
-      const res = await createCanvasTeam(ws, {
-        name: mode === 'existing' ? joinableChannels.find((c) => c.id === existingId)?.name ?? name : name,
-        mode,
-        slackChannelId: mode === 'slack' ? slackId : undefined,
-        existingChannelId: mode === 'existing' ? existingId : undefined,
-        canvas: box,
-      });
-      if (!res.ok) {
-        setError(res.error);
-        return;
-      }
+      const res = await createCanvasTeam(ws, { name: name.trim(), mode: 'new', canvas: box });
+      if (!res.ok) return setError(res.error);
       onCreated(res.channelId, box);
     });
   };
 
+  const createFromTemplate = () => {
+    if (!template) return;
+    setError(null);
+    startTransition(async () => {
+      const res = await createChannelFromTemplate(ws, edited ?? template.id, name.trim(), picks, box);
+      if (!res.ok) return setError(`Couldn't create the team. Nothing was saved. Try again. (${res.error})`);
+      if (res.failed.length) return setPartial({ channelId: res.channelId, failed: res.failed });
+      onCreated(res.channelId, box);
+    });
+  };
+
+  const applyChange = () => {
+    if (!template || !change.trim() || changing) return;
+    setChangeError(null);
+    startChange(async () => {
+      const res = await editTeamTemplate(template, change.trim());
+      if (!res.ok) return setChangeError(res.error);
+      const keys = new Set(res.template.roles.map((r) => r.key));
+      setEdited(res.template);
+      setPicks((p) => Object.fromEntries(Object.entries(p).filter(([k]) => keys.has(k))));
+      setChange('');
+    });
+  };
+
+  /** "Describe your team": the hub's model drafts the whole team, then it's the roles step like any template. */
+  const generate = () => {
+    if (description.trim().length < 10) return setError('Describe the team in a sentence or two.');
+    setError(null);
+    startTransition(async () => {
+      const res = await generateTeamTemplate(description.trim());
+      if (!res.ok) return setError(res.error);
+      setEdited(res.template);
+      setPicks({});
+      go('team');
+    });
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pending) return;
+    if (step === 'name') return templatesOn ? go('template') : createPlain();
+    if (step === 'template') {
+      if (describing) return edited ? go('team') : generate();
+      return template ? go('team') : createPlain();
+    }
+    createFromTemplate();
+  };
+
+  const roleName = (key: string) => template?.roles.find((r) => r.key === key)?.name ?? key;
+  const fresh = template ? newAgentCount(template, picks) : 0;
+  const title = partial ? 'Team created' : step === 'name' ? 'Name the team' : step === 'template' ? 'Start from' : 'Who fills each role?';
+
+  let body: React.ReactNode;
+  if (partial) {
+    body = (
+      <>
+        <p className="m-0 text-sm text-[var(--fg-soft)]">#{slug} is ready, but some of it didn&rsquo;t take:</p>
+        <ul className="m-0 flex flex-col gap-1 pl-4 text-sm">
+          {partial.failed.map((f) => (
+            <li key={f.key}>
+              <b>{roleName(f.key)}</b>: {f.code === 'no_credits' ? 'no credits for a new cloud agent. Add one from the bench instead.' : f.reason}
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  } else if (step === 'name') {
+    body = (
+      <>
+        <label className="flex flex-col gap-1.5 text-[13px] text-[var(--fg-soft)]">
+          Team name
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            name="team"
+            autoComplete="off"
+            aria-label="Team name"
+            placeholder="e.g. Launch, Growth, QA"
+            required
+            maxLength={60}
+            autoFocus
+            className="rounded-[10px] border border-[var(--accent)] px-3 py-2 text-lg font-semibold text-[var(--fg)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          />
+        </label>
+        <span className="text-xs text-[var(--muted)]">
+          A new channel <b>#{slug}</b> on Parly.
+        </span>
+      </>
+    );
+  } else if (step === 'template') {
+    const pickTemplate = (id: string) => {
+      setTemplateId(id);
+      setEdited(null);
+      setPicks({});
+      setError(null);
+    };
+    body = (
+      <>
+      <div role="radiogroup" aria-label="Start from" className="grid max-h-[46vh] grid-cols-1 gap-2 overflow-y-auto p-0.5 sm:grid-cols-2">
+        <label className={`${card(templateId === 'blank')} items-start`}>
+          <input type="radio" name="template" className="mt-1" checked={templateId === 'blank'} onChange={() => pickTemplate('blank')} />
+          <span className="flex flex-col gap-0.5">
+            <b>Blank</b>
+            <span className="text-xs text-[var(--muted)]">Just the channel. Drag agents in from the bench.</span>
+          </span>
+        </label>
+        <label className={`${card(describing)} items-start`}>
+          <input type="radio" name="template" className="mt-1" checked={describing} onChange={() => pickTemplate('describe')} />
+          <span className="flex flex-col gap-0.5">
+            <b>Describe your team</b>
+            <span className="text-xs text-[var(--muted)]">Say what the team does. Parly drafts its roles, skills and processes.</span>
+          </span>
+        </label>
+        {CHANNEL_TEMPLATES.map((t) => (
+          <label key={t.id} className={`${card(templateId === t.id)} items-start`}>
+            <input type="radio" name="template" className="mt-1" checked={templateId === t.id} onChange={() => pickTemplate(t.id)} />
+            <span className="flex min-w-0 flex-col gap-1">
+              <b>{t.label}</b>
+              <span className="line-clamp-2 text-xs text-[var(--fg-soft)]">{t.blurb}</span>
+              <span className="text-[11px] text-[var(--muted)]">{teamSize(t)}</span>
+              <span className="flex flex-wrap gap-1">
+                {t.roles.map((r) => (
+                  <span key={r.key} className="rounded-full bg-[var(--subtle)] px-2 py-0.5 text-[11px]">
+                    {r.name}
+                  </span>
+                ))}
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {describing && (
+        <label className="flex flex-col gap-1.5 text-[13px] text-[var(--fg-soft)]">
+          What does the team do?
+          <textarea
+            value={description}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              setEdited(null);
+            }}
+            rows={4}
+            maxLength={2000}
+            disabled={pending}
+            autoFocus
+            placeholder="e.g. We run a small online coffee shop. Handle customer emails, keep the Shopify store stocked, post on Instagram twice a week and send a weekly sales report."
+            className="rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--fg)]"
+          />
+          <span className="text-xs text-[var(--muted)]">
+            {pending ? 'Drafting the team… this can take up to a minute.' : 'You can change the draft before you create it.'}
+          </span>
+        </label>
+      )}
+      </>
+    );
+  } else if (template) {
+    body = (
+      <>
+        <p className="m-0 text-xs text-[var(--muted)]">
+          {edited?.id === 'custom' ? 'Drafted from your description: ' : ''}
+          {teamSize(template)}. The context, skills and processes are set up with the channel.
+        </p>
+        <ul className="m-0 flex max-h-[52vh] list-none flex-col gap-2.5 overflow-y-auto p-0">
+          {template.roles.map((r, i) => {
+            const pick = picks[r.key] ?? 'new';
+            const takenElsewhere = new Set(Object.entries(picks).filter(([k, v]) => k !== r.key && v && v !== 'new').map(([, v]) => v));
+            const who = pick === 'new' ? { id: `${template.id}:${r.key}`, name: agentName(name.trim(), r.name), kind: 'agent' } : agents.find((a) => a.id === pick);
+            return (
+              <li
+                key={r.key}
+                className="flex items-start gap-3 rounded-[22px] p-3"
+                style={{ background: `rgb(${hexRgb(TINTS[i % TINTS.length]!).replaceAll(',', ' ')} / var(--tint-alpha))` }}
+              >
+                <span className="flex w-20 shrink-0 flex-col items-center gap-1">
+                  {who ? (
+                    <Avatar who={who} presence={false} className="size-12" />
+                  ) : (
+                    <span aria-hidden="true" className="size-12 rounded-full border-2 border-dashed border-[var(--border-strong)]" />
+                  )}
+                  <span className="line-clamp-2 w-full text-center text-[11px] leading-tight font-semibold">{who?.name ?? 'Empty'}</span>
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span>
+                      <b>{r.name}</b> <span className="text-xs text-[var(--fg-soft)]">{r.blurb}</span>
+                    </span>
+                    <select
+                      value={pick}
+                      onChange={(e) => setPicks((p) => ({ ...p, [r.key]: e.target.value }))}
+                      className="h-9 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-sm"
+                    >
+                      <option value="new">New cloud agent · {agentName(name.trim(), r.name)}</option>
+                      {agents.map((a) => (
+                        <option key={a.id} value={a.id} disabled={takenElsewhere.has(a.id)}>
+                          {a.name}
+                        </option>
+                      ))}
+                      <option value="">Leave empty</option>
+                    </select>
+                  </label>
+                  {pick !== '' && (
+                    <span className="flex flex-wrap items-center gap-1.5 text-xs">
+                      {r.tools.length > 0 && <span className="text-[var(--muted)]">Recommended tools:</span>}
+                      {r.tools.map((s) =>
+                        connected?.has(s) ? (
+                          <span key={s} className="rounded-full bg-[var(--surface)] px-2 py-0.5">
+                            ✓ {TOOL_LABELS[s] ?? s}
+                          </span>
+                        ) : (
+                          <a key={s} href={appsHref(ws, s)} target="_blank" rel="noopener" className="rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 underline-offset-2 hover:underline">
+                            Connect {TOOL_LABELS[s] ?? s}
+                          </a>
+                        ),
+                      )}
+                      <a href={appsHref(ws)} target="_blank" rel="noopener" className="px-1 py-0.5 text-[var(--accent)] underline-offset-2 hover:underline">
+                        + Connect more tools
+                      </a>
+                    </span>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="flex flex-col gap-1">
+          <div className="flex gap-2">
+            <input
+              value={change}
+              onChange={(e) => setChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                applyChange();
+              }}
+              aria-label="Change the team"
+              placeholder="Change the team… e.g. add a designer, drop the analyst"
+              maxLength={500}
+              disabled={changing}
+              className="h-9 min-w-0 flex-1 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm"
+            />
+            <button
+              type="button"
+              onClick={applyChange}
+              disabled={changing || !change.trim()}
+              className="h-9 shrink-0 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm font-semibold disabled:opacity-50"
+            >
+              {changing ? 'Changing…' : 'Apply'}
+            </button>
+          </div>
+          {changeError && (
+            <span role="alert" className="text-xs text-[var(--bad-fg)]">
+              {changeError}
+            </span>
+          )}
+        </div>
+        <p className="m-0 text-xs text-[var(--muted)]">
+          {fresh ? `Creates ${plural(fresh, 'new cloud agent', 'new cloud agents')}. They use credits only when they work.` : 'No new agents.'}{' '}
+          Connect tools now or later from Apps.
+        </p>
+      </>
+    );
+  }
+
+  const back = step === 'team' ? 'template' : 'name';
+  const nextLabel =
+    step === 'template' && describing
+      ? pending
+        ? 'Drafting…'
+        : edited
+          ? 'Next'
+          : 'Draft team'
+      : pending
+        ? 'Creating…'
+        : step === 'name'
+          ? templatesOn
+            ? 'Next'
+            : 'Create team'
+          : step === 'template'
+            ? template
+              ? 'Next'
+              : 'Create team'
+            : 'Create team';
+  // ponytail: the dialog lives in the zoomed canvas, so on a phone it shrinks with it; a full-screen sheet if that bites.
   return (
     <section
       aria-label="New team"
@@ -227,108 +561,47 @@ export function NewTeamDialog({
     >
       <div
         role="dialog"
-        aria-label="Name the team"
+        aria-labelledby="new-team-title"
         onPointerDown={(e) => e.stopPropagation()}
-        className="canvas-pop absolute top-7 left-7 flex w-[min(400px,calc(100%-56px))] cursor-default flex-col gap-3 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_18px_40px_rgba(23,22,28,0.14)]"
+        className={`canvas-pop absolute top-7 left-7 flex cursor-default flex-col gap-3 rounded-[20px] bg-[var(--surface)] p-4 shadow-[0_18px_40px_rgba(23,22,28,0.14)] ${
+          step === 'name' ? 'w-[min(400px,calc(100%-56px))]' : 'w-[min(560px,calc(100%-56px))]'
+        }`}
       >
         <form onSubmit={submit} className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1.5 text-[13px] text-[var(--fg-soft)]">
-            Team name
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              name="team"
-              autoComplete="off"
-              aria-label="Team name"
-              placeholder="e.g. Launch, Growth, QA"
-              required={mode === 'new'}
-              maxLength={60}
-              autoFocus
-              className="rounded-[10px] border border-[var(--accent)] px-3 py-2 text-lg font-semibold text-[var(--fg)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            />
-          </label>
-          <span className="text-[13px] text-[var(--fg-soft)]">Where does it talk?</span>
-          <div className="flex flex-col gap-1.5">
-            <label
-              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm ${
-                mode === 'new' ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)]'
-              }`}
-            >
-              <input type="radio" name="where" checked={mode === 'new'} onChange={() => setMode('new')} />
-              <span>
-                New channel <b>#{slug}</b> on Parly
-              </span>
-            </label>
-
-            <label
-              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm ${
-                mode === 'slack' ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)]'
-              }`}
-            >
-              <input
-                type="radio"
-                name="where"
-                checked={mode === 'slack'}
-                onChange={() => setMode('slack')}
-                disabled={slackChannels.length === 0}
-              />
-              <span>Link a Slack channel</span>
-              {slackChannels.length > 0 ? (
-                <select
-                  value={slackId}
-                  onChange={(e) => setSlackId(e.target.value)}
-                  aria-label="Slack channel"
-                  className="ml-auto max-w-[140px] truncate rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-xs text-[var(--muted)]"
-                >
-                  {slackChannels.map((sc) => (
-                    <option key={sc.id} value={sc.id}>
-                      #{sc.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="ml-auto text-xs text-[var(--muted)]">connect Slack first</span>
-              )}
-            </label>
-            {joinableChannels.length > 0 && (
-              <label
-                className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm ${
-                  mode === 'existing' ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)]'
-                }`}
-              >
-                <input type="radio" name="where" checked={mode === 'existing'} onChange={() => setMode('existing')} />
-                <span>Use an existing channel</span>
-                <select
-                  value={existingId}
-                  onChange={(e) => setExistingId(e.target.value)}
-                  aria-label="Existing channel"
-                  className="ml-auto max-w-[140px] truncate rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-xs text-[var(--muted)]"
-                >
-                  {joinableChannels.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      #{c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-          {error && <p role="alert" className="m-0 text-xs text-[var(--bad-fg)]">{error}</p>}
+          {!partial && templatesOn && (
+            <ol aria-label="Steps" className="m-0 flex list-none gap-1.5 p-0 text-xs text-[var(--muted)]">
+              {STEPS.map((s, i) => (
+                <li key={s.id} aria-current={s.id === step ? 'step' : undefined} className={s.id === step ? 'font-semibold text-[var(--fg)]' : ''}>
+                  {i > 0 && <span aria-hidden="true">· </span>}
+                  {s.label}
+                </li>
+              ))}
+            </ol>
+          )}
+          <h2 id="new-team-title" ref={heading} tabIndex={-1} className={`m-0 text-base font-bold outline-none ${step === 'name' && !partial ? 'sr-only' : ''}`}>
+            {title}
+          </h2>
+          {body}
+          {error && (
+            <p role="alert" className="m-0 text-xs text-[var(--bad-fg)]">
+              {error}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="h-10 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={pending || !name.trim()}
-              className="h-10 rounded-[10px] bg-[var(--accent)] px-4 text-sm font-semibold text-white disabled:opacity-50"
-            >
-              {pending ? 'Creating…' : 'Create team'}
-            </button>
+            {partial ? (
+              <button type="button" onClick={() => onCreated(partial.channelId, box)} className={primary}>
+                Open team
+              </button>
+            ) : (
+              <>
+                <button type="button" onClick={step === 'name' ? onCancel : () => go(back)} disabled={pending} className={secondary}>
+                  {step === 'name' ? 'Cancel' : 'Back'}
+                </button>
+                <button type="submit" disabled={pending || !name.trim() || templatesOn === null} className={primary}>
+                  {nextLabel}
+                </button>
+              </>
+            )}
           </div>
         </form>
       </div>

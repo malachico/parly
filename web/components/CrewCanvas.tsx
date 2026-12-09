@@ -19,7 +19,6 @@ import type {
   CanvasBox,
   CanvasTeam,
   CanvasView,
-  SlackChannelOption,
   WaitingItem,
 } from '@/lib/hub';
 import { CommandPalette, type PaletteItem } from '@/components/CommandPalette';
@@ -99,7 +98,6 @@ export function CrewCanvas({
   workspaceOwner,
   initialWaiting,
   allWorkspaceAgents,
-  slackChannels,
   joinableChannels,
 }: {
   ws: string;
@@ -120,7 +118,6 @@ export function CrewCanvas({
   workspaceOwner: boolean;
   initialWaiting: WaitingItem[];
   allWorkspaceAgents: CanvasAgent[];
-  slackChannels: SlackChannelOption[];
   joinableChannels: { id: string; name: string }[];
 }) {
   const router = useRouter();
@@ -931,8 +928,6 @@ export function CrewCanvas({
         dragFrame={dragFrame}
         showNewTeam={showNewTeam}
         newTeamBox={newTeamBox}
-        slackChannels={slackChannels}
-        joinableChannels={joinableChannels}
         joinFrames={joinFrames}
         toWorld={toWorld}
         onStartDragFrame={(state) => {

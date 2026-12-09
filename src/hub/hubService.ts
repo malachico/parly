@@ -31,6 +31,7 @@ import type { Composio } from './composio.js';
 import type { GitHubApp } from './github.js';
 import { appTool as runHubAppTool, myApps as listMyApps, renameAppAccount } from './hubApps.js';
 import type { WebSearch } from './webSearch.js';
+import type { TeamTemplateEditor, TeamTemplateGenerator } from './teamTemplate.js';
 import type { Billing } from '../billing/billing.js';
 import { isSuperAdmin } from '../lib/admin.js';
 import type { Computers } from '../computers/computers.js';
@@ -122,6 +123,9 @@ interface HubServiceDeps {
   hosting?: { sealingKey?: Buffer; requireSealing: boolean };
   /** Web search for any agent, when cloud agents' Vertex model is configured. */
   webSearch?: WebSearch;
+  /** "Change the team…" in the Add-channel modal (hub/teamTemplate.ts), on the same Vertex model. */
+  editTeamTemplate?: TeamTemplateEditor;
+  generateTeamTemplate?: TeamTemplateGenerator;
   /** Native GitHub App outbound client. */
   github?: GitHubApp;
   /** Which GitHub App install serves which Parly owner (set with `github`). */
@@ -213,6 +217,9 @@ export class HubService {
   readonly githubInstallOAuth?: GitHubInstallOAuth;
   /** Web search for any agent (hub/webSearch.ts), when cloud agents' Vertex model is configured. */
   readonly webSearch?: WebSearch;
+  /** Edits an Add-channel team template from a free-text request (hub/teamTemplate.ts). */
+  readonly editTeamTemplate?: TeamTemplateEditor;
+  readonly generateTeamTemplate?: TeamTemplateGenerator;
   /** Parly's GitHub App slug (GITHUB_APP_SLUG, default "parly-dev"), for the installation URL. */
   readonly githubAppSlug: string;
   readonly talks: RoomTalks;
@@ -241,6 +248,8 @@ export class HubService {
     this.webUrl = deps.webUrl;
     this.hosting = deps.hosting;
     this.webSearch = deps.webSearch;
+    this.editTeamTemplate = deps.editTeamTemplate;
+    this.generateTeamTemplate = deps.generateTeamTemplate;
     this.github = deps.github;
     this.githubInstalls = deps.githubInstalls;
     this.githubInstallOAuth = deps.githubInstallOAuth;
@@ -276,6 +285,11 @@ export class HubService {
     // A new member of a channel starts at its end: what was said before isn't new to them.
     registry.onJoinChannel = (agentId, channelId) => this.chat.joined(agentId, channelId);
   }
+  /** The channelTemplates flag: "Add channel" offers templates and a described team. */
+  channelTemplatesEnabled(): Promise<boolean> {
+    return this.store.channelTemplatesEnabled();
+  }
+
 
   /** Sends a message: a direct one, a channel post or thread reply, or an answer to a message. */
   /** `slack`: its copy in Slack, when a person wrote it there (the Slack bridge). `external`: an unlinked Slack sender. */

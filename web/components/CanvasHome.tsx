@@ -2,7 +2,7 @@ import { menuWorkspace } from '@/lib/menuWorkspace';
 import { CrewCanvas } from '@/components/CrewCanvas';
 import { canvasConversations } from '@/lib/attention';
 import { logout } from '@/lib/actions';
-import { hub, myBilling, myConversations, type Agent, type CanvasAgent, type CanvasView, type CanvasNote, type Me, type WaitingItem, type Workspace, type WorkspaceSlackStatus } from '@/lib/hub';
+import { hub, myBilling, myConversations, type Agent, type CanvasAgent, type CanvasView, type CanvasNote, type Me, type WaitingItem, type Workspace } from '@/lib/hub';
 import { siteOrigin } from '@/lib/site';
 
 /** Everyone in the workspace not already placed on the canvas: agents for the Bench, and people so they can be
@@ -24,10 +24,9 @@ export function workspaceRoster(members: Agent[], onCanvas: Set<string>): Canvas
 export async function CanvasHome({ me, workspace }: { me: Me; workspace: Workspace }) {
   const ws = workspace.id;
   const canUseNotes = !((workspace.public || workspace.publicShowcase) && !workspace.owner);
-  const [canvas, members, slackStatus, joinable, conversations, billing, origin, notesResult] = await Promise.all([
+  const [canvas, members, joinable, conversations, billing, origin, notesResult] = await Promise.all([
     hub<CanvasView>(`/workspaces/${encodeURIComponent(ws)}/canvas`),
     hub<Agent[]>(`/agents?workspace=${encodeURIComponent(ws)}`).catch(() => [] as Agent[]),
-    hub<WorkspaceSlackStatus>(`/workspaces/${encodeURIComponent(ws)}/slack`).catch(() => undefined),
     hub<{ id: string; name: string }[]>(`/workspaces/${encodeURIComponent(ws)}/channels/joinable`).catch(() => []),
     myConversations(ws),
     myBilling().catch(() => undefined),
@@ -58,7 +57,6 @@ export async function CanvasHome({ me, workspace }: { me: Me; workspace: Workspa
       workspaceOwner={workspace.owner}
       initialWaiting={waiting.filter((w) => !w.channelId || canvas.teams.some((t) => t.channelId === w.channelId))}
       allWorkspaceAgents={roster}
-      slackChannels={slackStatus?.channels ?? []}
       joinableChannels={joinable}
     />
   );

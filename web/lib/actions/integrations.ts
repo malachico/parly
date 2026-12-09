@@ -2,7 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { hub, HUB_URL, safeNext, type Agent, type Schedule, type ProcessStepView, type SkillDetailView, type SkillScope, type SkillType } from '../hub';
+import { hub, HUB_URL, safeNext, type Agent, type MyTools, type Schedule, type ProcessStepView, type SkillDetailView, type SkillScope, type SkillType } from '../hub';
 import { agentHref, appsHref, skillsHref, triggersHref, wsHref } from '../routes';
 import { siteOrigin } from '../site';
 import { writeApps } from '../appAccounts';
@@ -583,3 +583,13 @@ export async function attachSkillFromLibrary(ws: string, skillId: string, scope:
 
 
 
+
+/** The toolkits you've connected (lowercase slugs), for the new-team modal's "✓ / Connect" chips. Empty if the hub can't say. */
+export async function connectedToolkits(): Promise<string[]> {
+  try {
+    const { connected } = await hub<MyTools>('/me/tools');
+    return connected.map((a) => a.slug.toLowerCase());
+  } catch {
+    return [];
+  }
+}

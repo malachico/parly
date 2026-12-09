@@ -82,11 +82,12 @@ function adminRow(a: AgentRecord) {
   };
 }
 
-/** Hub-wide feature flags. threadTasks: threads carry a task (owner, state, status) set through update_channel and PATCH threads. */
+/** Hub-wide feature flags. threadTasks: threads carry a task (owner, state, status) set through update_channel and PATCH threads. channelTemplates: "Add channel" offers templates and a described team. */
 interface HubFlags {
   threadTasks: boolean;
+  channelTemplates: boolean;
 }
-const FLAG_DEFAULTS: HubFlags = { threadTasks: false };
+const FLAG_DEFAULTS: HubFlags = { threadTasks: false, channelTemplates: false };
 
 export class Admin {
   constructor(
@@ -297,10 +298,10 @@ export class Admin {
   /** Hub-wide feature flags (`settings/flags`), each off until an admin turns it on. */
   async flags(): Promise<HubFlags> {
     const f = await this.store.flags();
-    return { threadTasks: f.threadTasks === true };
+    return { threadTasks: f.threadTasks === true, channelTemplates: f.channelTemplates === true };
   }
 
-  /** `{threadTasks: boolean}`: sets the given flags, leaves the rest. */
+  /** `{threadTasks?: boolean, channelTemplates?: boolean}`: sets the given flags, leaves the rest. */
   async setFlags(patch: unknown): Promise<HubFlags> {
     const body = (patch ?? {}) as Record<string, unknown>;
     const keys = Object.keys(body);

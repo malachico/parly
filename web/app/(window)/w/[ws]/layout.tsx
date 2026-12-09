@@ -17,6 +17,9 @@ import { WORKSPACE_COOKIE } from '@/lib/routes';
 
 type Props = { children: React.ReactNode; params: Promise<{ ws: string }> };
 
+// Server actions run under this: "Describe your team" and "Change the team…" wait up to 70s for the hub's model.
+export const maxDuration = 90;
+
 /**
  * One workspace, one view: the crew canvas, with whatever is open (a conversation, a profile, details) as a panel
  * over it. Channels and DMs are in ⌘K; workspaces and the account in the avatar menu on the canvas. A Shared Room has

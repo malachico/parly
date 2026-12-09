@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { channelKey, hub, HubError, myBilling, type BillingView, type CanvasBox, type Channel, type Workspace } from '../hub';
 import { chatHref, WORKSPACE_COOKIE, wsHref } from '../routes';
-import { CHANNEL_TEMPLATES, agentName } from '../channelTemplates';
+import { CHANNEL_TEMPLATES, agentName, type ChannelTemplate } from '../channelTemplates';
 import { rememberWorkspace } from './auth';
 import { attempt, channelDetails, field, setFlash, workspaceDetails } from './helpers';
 
@@ -100,13 +100,15 @@ export type TemplateFailure = { key: string; reason: string; code?: 'no_credits'
 /** A channel from a template, for the new-channel modal: its context, its roles filled (`roles[key]` is an agent id, 'new' for a new cloud agent, '' to leave empty), its skills and processes. Steps after the channel itself fail soft, into `failed`. */
 export async function createChannelFromTemplate(
   ws: string,
-  templateId: string,
+  chosen: string | ChannelTemplate,
   name: string,
   roles: Record<string, string>,
   canvas?: CanvasBox,
 ): Promise<{ ok: true; channelId: string; failed: TemplateFailure[] } | { ok: false; error: string }> {
-  const template = CHANNEL_TEMPLATES.find((t) => t.id === templateId);
-  if (!template) return { ok: false, error: 'Unknown template' };
+  // A built-in by id, or one changed with "Change the team…" (the hub bounded it; everything below runs as the caller anyway).
+  if (!(await channelTemplatesEnabled())) return { ok: false, error: 'Templates are not available on this hub' };
+  const template = typeof chosen === 'string' ? CHANNEL_TEMPLATES.find((t) => t.id === chosen) : boundTemplate(chosen);
+  if (!template || !template.roles.length) return { ok: false, error: 'Unknown template' };
   let channel: Channel;
   try {
     channel = await hub<Channel>(`/workspaces/${encodeURIComponent(ws)}/channels`, { method: 'POST', body: { name } });
@@ -136,6 +138,7 @@ export async function createChannelFromTemplate(
     }
   };
   // ponytail: one at a time, so plan caps count each new agent in order; parallel if a template ever grows past a handful.
+  const agentOf = new Map<string, string>(); // role name → the agent filling it
   for (const role of template.roles) {
     const pick = roles[role.key] ?? 'new';
     if (!pick) continue;
@@ -144,15 +147,80 @@ export async function createChannelFromTemplate(
         ? await newAgent(role)
         : (await hub(`/channels/${id}/members`, { method: 'POST', body: { agentId: pick } }), pick);
       await hub(`/channels/${id}/roles/${encodeURIComponent(agentId)}`, { method: 'PUT', body: { role: role.name } });
+      agentOf.set(role.name, agentId);
     });
   }
-  for (const s of template.skills) await soft(`skill:${s.name}`, () => hub('/me/skills', { method: 'POST', body: { ...s, type: 'skill', scope: 'channel', id: channel.id } }));
+  // Each skill goes to the agents of the roles that use it; with none of those filled, to the channel so it isn't lost.
+  for (const { roles: users = [], ...s } of template.skills) {
+    const agents = [...new Set(users.map((r) => agentOf.get(r)).filter((a): a is string => !!a))];
+    await soft(`skill:${s.name}`, async () => {
+      const scope = agents.length ? { scope: 'agent', id: agents[0] } : { scope: 'channel', id: channel.id };
+      const made = await hub<{ id: string }>('/me/skills', { method: 'POST', body: { ...s, type: 'skill', ...scope } });
+      for (const a of agents.slice(1)) await hub(`/agents/${encodeURIComponent(a)}/skills/${encodeURIComponent(made.id)}`, { method: 'POST' });
+    });
+  }
   for (const p of template.processes) {
     const steps = p.steps.map((step, i) => ({ order: i + 1, ...step }));
     await soft(`process:${p.name}`, () => hub('/me/skills', { method: 'POST', body: { name: p.name, description: p.description, type: 'process', steps, scope: 'channel', id: channel.id } }));
   }
   revalidatePath(wsHref(ws), 'layout');
   return { ok: true, channelId: channel.id, failed };
+}
+
+/** A template from the browser, cut to the hub's bounds (cleanTeamTemplate): undefined when it isn't shaped like one. */
+function boundTemplate(t: ChannelTemplate): ChannelTemplate | undefined {
+  if (!t || !Array.isArray(t.roles) || !Array.isArray(t.skills) || !Array.isArray(t.processes) || t.roles.length > 8) return undefined;
+  const str = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
+  // One card per key and per name, so each role name maps to one agent.
+  const keys = new Set<string>();
+  const names = new Set<string>();
+  const roles = t.roles
+    .map((r) => ({ key: str(r.key, 40), name: str(r.name, 60), blurb: str(r.blurb, 280), tools: Array.isArray(r.tools) ? r.tools.slice(0, 8).map((x) => str(x, 40)) : [] }))
+    .filter((r) => r.key && r.name && !keys.has(r.key) && !names.has(r.name) && (keys.add(r.key), names.add(r.name), true));
+  return {
+    ...t,
+    context: str(t.context, 4000),
+    roles,
+    skills: t.skills.slice(0, 8).map((s) => ({ name: str(s.name, 60), description: str(s.description, 280), instructions: str(s.instructions, 4000), roles: Array.isArray(s.roles) ? s.roles.slice(0, 8).map((x) => str(x, 60)).filter((x) => names.has(x)) : [] })),
+    processes: t.processes.slice(0, 6).map((p) => ({
+      name: str(p.name, 60),
+      description: str(p.description, 280),
+      steps: Array.isArray(p.steps) ? p.steps.slice(0, 10).filter((st) => names.has(str(st.role, 60))).map((st) => ({ role: str(st.role, 60), action: str(st.action, 280), ...(st.output ? { output: str(st.output, 120) } : {}) })) : [],
+    })),
+  };
+}
+
+// The model call takes up to a minute; the default hub timeout is 15s.
+const MODEL_TIMEOUT_MS = 70_000;
+
+/** Whether the hub's channelTemplates flag is on: off, "Add channel" asks for a name only. */
+export async function channelTemplatesEnabled(): Promise<boolean> {
+  try {
+    return (await hub<{ channelTemplates?: boolean }>('/flags')).channelTemplates === true;
+  } catch (err) {
+    if (err instanceof HubError) return false;
+    throw err;
+  }
+}
+
+/** "Describe your team" in the new-channel modal: the hub's model builds a whole team template from a free-text description. */
+export async function generateTeamTemplate(description: string): Promise<{ ok: true; template: ChannelTemplate } | { ok: false; error: string }> {
+  try {
+    return { ok: true, template: (await hub<{ template: ChannelTemplate }>('/me/team-template/generate', { method: 'POST', body: { description }, timeoutMs: MODEL_TIMEOUT_MS })).template };
+  } catch (err) {
+    if (err instanceof HubError) return { ok: false, error: err.message };
+    throw err;
+  }
+}
+
+/** "Change the team…" in the new-channel modal: the hub's model applies a free-text request to the template and returns the whole updated one. */
+export async function editTeamTemplate(template: ChannelTemplate, instruction: string): Promise<{ ok: true; template: ChannelTemplate } | { ok: false; error: string }> {
+  try {
+    return { ok: true, template: (await hub<{ template: ChannelTemplate }>('/me/team-template/edit', { method: 'POST', body: { template, instruction }, timeoutMs: MODEL_TIMEOUT_MS })).template };
+  } catch (err) {
+    if (err instanceof HubError) return { ok: false, error: err.message };
+    throw err;
+  }
 }
 
 /** Adds a member of the workspace (a person or a bot) to the channel, by id, and optionally assigns their channel role. */

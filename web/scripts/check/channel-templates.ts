@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CHANNEL_TEMPLATES, agentName } from '../../lib/channelTemplates';
+import { CHANNEL_TEMPLATES, TOOL_LABELS, agentName, newAgentCount, templateTools } from '../../lib/channelTemplates';
 
 // Templates are data the hub validates on apply: a bad slug, role or limit only fails when someone uses it.
 // Composio POPULAR (src/hub/composio.ts) plus github (the GitHub App).
@@ -18,9 +18,27 @@ for (const t of CHANNEL_TEMPLATES) {
     }
   }
   for (const s of t.skills) assert.ok(s.instructions.trim(), `${t.id}/${s.name}: a skill needs instructions`);
+  for (const s of t.skills) {
+    assert.ok(s.roles.length >= 1, `${t.id}/${s.name}: a skill is given to at least one role`);
+    for (const r of s.roles) assert.ok(names.has(r), `${t.id}/${s.name}: unknown role ${r}`);
+  }
+  // Teams a business can run with: a full context, a handful of roles, real skills and processes.
+  const words = (x: string) => x.split(/\s+/).filter(Boolean).length;
+  assert.ok(words(t.context) >= 120, `${t.id}: context under 120 words`);
+  assert.ok(t.roles.length >= 3 && t.roles.length <= 5, `${t.id}: 3–5 roles`);
+  assert.ok(t.skills.length >= 2 && t.skills.length <= 4, `${t.id}: 2–4 skills`);
+  assert.ok(t.processes.length >= 2 && t.processes.length <= 3, `${t.id}: 2–3 processes`);
+  for (const s of t.skills) assert.ok(words(s.instructions) >= 60, `${t.id}/${s.name}: instructions too thin`);
+  for (const p of t.processes) for (const s of p.steps) assert.ok(s.action.length <= 280 && (s.output ?? '').length <= 120, `${t.id}/${p.name}: step over the hub's limits`);
 }
 
 assert.equal(agentName('Growth', 'Writer'), 'Growth Writer');
 assert.equal(agentName(' Growth ', 'Writer', 2), 'Growth Writer 2');
 assert.equal(agentName('x'.repeat(70), 'Writer', 12).length, 64);
 assert.ok(agentName('x'.repeat(70), 'Writer', 12).endsWith(' 12'));
+
+for (const t of CHANNEL_TEMPLATES) for (const tool of templateTools(t)) assert.ok(TOOL_LABELS[tool], `${t.id}: no label for ${tool}`);
+const dev = CHANNEL_TEMPLATES.find((t) => t.id === 'dev')!;
+assert.deepEqual(templateTools(dev), ['linear', 'github', 'notion']);
+assert.equal(newAgentCount(dev, {}), 4);
+assert.equal(newAgentCount(dev, { lead: '', builder: 'agent-1' }), 2);

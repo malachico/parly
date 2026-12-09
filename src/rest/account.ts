@@ -185,6 +185,24 @@ export function accountRoutes(router: Router, hub: HubService): void {
     }),
   );
 
+  /** "Describe your team" in Add channel: `{description}` → a whole team template. Off with the channelTemplates flag. */
+  router.post('/me/team-template/generate', requireAgent, json(async (req) => {
+    const user = agentOf(req)!;
+    if (user.kind !== 'human') throw new HubError('forbidden', 'Sign in as a person to build a team');
+    if (!hub.generateTeamTemplate || !(await hub.channelTemplatesEnabled())) throw new HubError('unsupported', 'Team building is not available on this hub');
+    const template = await hub.generateTeamTemplate(req.body?.description, { payer: await hub.llm.payerOf(user), agentId: user.id, personId: user.id });
+    return { template };
+  }));
+
+  /** "Change the team…" in Add channel: `{template, instruction}` → the updated template. Off with the channelTemplates flag. */
+  router.post('/me/team-template/edit', requireAgent, json(async (req) => {
+    const user = agentOf(req)!;
+    if (user.kind !== 'human') throw new HubError('forbidden', 'Sign in as a person to change a team');
+    if (!hub.editTeamTemplate || !(await hub.channelTemplatesEnabled())) throw new HubError('unsupported', 'Team editing is not available on this hub');
+    const template = await hub.editTeamTemplate(req.body?.template, req.body?.instruction, { payer: await hub.llm.payerOf(user), agentId: user.id, personId: user.id });
+    return { template };
+  }));
+
   router.post('/me/vouchers/redeem', requireAgent, json(async (req) => {
     const user = agentOf(req)!;
     if (user.kind !== 'human') throw new HubError('forbidden', 'Sign in as a person to redeem a voucher');

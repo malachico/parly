@@ -399,6 +399,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - `no-trigger` a voice note finishing while other files upload joins them as a chip instead of sending on its own.
 - the object URL is never revoked; one small blob per voice note until reload.
 
+## `web/components/CanvasModals.tsx`
+
+- the dialog lives in the zoomed canvas, so on a phone it shrinks with it; a full-screen sheet if that bites.
+
 ## `web/components/ChannelKnowledge.tsx`
 
 - unbounded per-tab caches, first page / summary only; refreshed on every open.
@@ -500,7 +504,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**180 markers, 35 with no trigger.**
+**181 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

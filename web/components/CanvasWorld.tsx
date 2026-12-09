@@ -14,7 +14,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { Icon } from '@/components/Icon';
 import { SlackLogo } from '@/components/SlackLogo';
 import { cardAvatarOverlap, frameHeight, hexRgb, TINTS } from '@/lib/canvasLayout';
-import type { CanvasAgent, CanvasBox, CanvasTeam, SlackChannelOption, WaitingItem } from '@/lib/hub';
+import type { CanvasAgent, CanvasBox, CanvasTeam, WaitingItem } from '@/lib/hub';
 import { credits, shortTime, workingIn } from '@/lib/labels';
 import { appsHref, channelHref, devAppsHref, knowledgeHref, skillsHref, triggersHref, wsHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
@@ -72,8 +72,6 @@ export const CanvasWorld = memo(function CanvasWorld({
   dragFrame,
   showNewTeam,
   newTeamBox,
-  slackChannels,
-  joinableChannels,
   joinFrames,
   toWorld,
   onStartDragFrame,
@@ -105,8 +103,6 @@ export const CanvasWorld = memo(function CanvasWorld({
   dragFrame: DragFrameState | null;
   showNewTeam: boolean;
   newTeamBox: CanvasBox;
-  slackChannels: SlackChannelOption[];
-  joinableChannels: { id: string; name: string }[];
   joinFrames: { id: string; name: string; canvas: CanvasBox }[];
   toWorld: (clientX: number, clientY: number) => { x: number; y: number };
   onStartDragFrame: (state: DragFrameState) => void;
@@ -540,8 +536,7 @@ export const CanvasWorld = memo(function CanvasWorld({
           ws={ws}
           box={newTeamBox}
           scale={s}
-          slackChannels={slackChannels}
-          joinableChannels={joinableChannels}
+          agents={[...agentsById.values()].filter((a) => a.kind !== 'human')}
           onResizeBox={onResizeNewTeamBox}
           onCreated={onCreatedNewTeam}
           onCancel={onCancelNewTeam}

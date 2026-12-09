@@ -25,6 +25,7 @@ import type { HubConfig } from './config.js';
 import { A2AForwarder, type Forwarder } from './hub/forward.js';
 import { CloudAgents, TASK_BUDGET_MICROS, TURN_BUDGET_MICROS, withCloudAgents } from './hub/cloudAgent.js';
 import { makeWebSearch } from './hub/webSearch.js';
+import { makeTeamTemplateEditor, makeTeamTemplateGenerator } from './hub/teamTemplate.js';
 import { Composio, verifyComposioSignature } from './hub/composio.js';
 import { GitHubApp, githubAppEnabled } from './hub/github.js';
 import { GitHubInstalls } from './hub/githubInstalls.js';
@@ -217,6 +218,8 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
       webUrl,
       hosting: config.vertex ? { sealingKey: config.credentialsKey, requireSealing: config.requireCredentialsKey } : undefined,
       webSearch,
+      editTeamTemplate: config.cloudAgents ? makeTeamTemplateEditor({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch }) : undefined,
+      generateTeamTemplate: config.cloudAgents ? makeTeamTemplateGenerator({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch }) : undefined,
       github,
       githubInstalls,
       githubInstallOAuth,
