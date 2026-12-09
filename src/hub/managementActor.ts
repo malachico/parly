@@ -102,3 +102,11 @@ export async function joinCreatedChannel(registry: Registry, person: AgentRecord
     throw e;
   }
 }
+
+export interface DelegatedAction { at: number; action: string; personId: string; viaId: string; by: string; resource: string }
+
+/** A person's delegated actions, newest first (GET /me/delegated-actions). */
+export async function delegatedActions(registry: Registry, personId: string, limit: number): Promise<DelegatedAction[]> {
+  const snap = await registry.db.collection(COLLECTIONS.delegatedActions).where('personId', '==', personId).orderBy('at', 'desc').limit(limit).get();
+  return snap.docs.map((d) => d.data() as DelegatedAction);
+}

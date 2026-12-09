@@ -626,6 +626,12 @@ describe('OAuth for agents', () => {
       // A refused one isn't.
       expect((await call(t.access_token, 'POST', '/workspaces/nope/members', { agentId: sib.id })).status).toBeGreaterThanOrEqual(400);
       expect(await recorded(t.agentId)).toHaveLength(5);
+      // The person reads them newest first; the bot can't.
+      const { actions } = (await call(person, 'GET', '/me/delegated-actions')).body;
+      const mine = actions.filter((a: { viaId: string }) => a.viaId === t.agentId);
+      expect(mine).toHaveLength(5);
+      expect(mine.map((a: { at: number }) => a.at)).toEqual([...mine.map((a: { at: number }) => a.at)].sort((x, y) => y - x));
+      expect((await call(t.access_token, 'GET', '/me/delegated-actions')).status).toBe(403);
     });
 
     it("changes the owner's other bots, never someone else's", async () => {

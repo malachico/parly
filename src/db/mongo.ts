@@ -540,6 +540,7 @@ export const MONGO_INDEXES: { collection: string; keys: Record<string, 1 | -1> }
   { collection: 'conversations', keys: { kind: 1, lastAt: 1 } },
   { collection: 'cursors', keys: { agentId: 1, updatedAt: 1 } },
   { collection: 'status_log', keys: { agentId: 1, at: -1 } },
+  { collection: 'delegated_actions', keys: { personId: 1, at: -1 } },
   { collection: 'cursors', keys: { agentId: 1, handedUntilMs: 1 } },
   { collection: 'agentUsage', keys: { period: 1, micros: -1 } },
   { collection: 'agentUsage', keys: { agentId: 1, period: 1 } },

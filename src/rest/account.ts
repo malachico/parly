@@ -9,6 +9,7 @@ import { isSuperAdmin } from '../lib/admin.js';
 import { agentView } from '../lib/present.js';
 import { isCompanyOwner } from '../billing/company.js';
 import { limitsOf } from '../lib/plans.js';
+import { delegatedActions } from '../hub/managementActor.js';
 import { MAX_LIVE_BOTS } from '../registry/registry.js';
 import type { AgentRecord } from '../registry/types.js';
 import { json, manager, myWorkspaces, str } from './helpers.js';
@@ -202,6 +203,13 @@ export function accountRoutes(router: Router, hub: HubService): void {
     if (!hub.editTeamTemplate || !(await hub.channelTemplatesEnabled())) throw new HubError('unsupported', 'Team editing is not available on this hub');
     const template = await hub.editTeamTemplate(req.body?.template, req.body?.instruction, { payer: await hub.llm.payerOf(user), agentId: user.id, personId: user.id });
     return { template };
+  }));
+
+  /** What your bots did as you (delegated management), newest first: `{actions}`. People only: a bot never reads this. */
+  router.get('/me/delegated-actions', requireAgent, json(async (req) => {
+    const user = agentOf(req)!;
+    if (user.kind !== 'human') throw new HubError('forbidden', 'Sign in as a person to see what your agents did');
+    return { actions: await delegatedActions(hub.registry, user.id, 100) };
   }));
 
   router.post('/me/vouchers/redeem', requireAgent, json(async (req) => {
