@@ -29,6 +29,7 @@ import {
   ClinePlugin,
   OpencodeMcpSteps,
   OpencodePlugin,
+  AntigravityPlugin,
   CodexMcpSteps,
   CodexPlugin,
   CursorMcpSteps,
@@ -122,7 +123,7 @@ export default async function Connect({ params, searchParams }: Props) {
       ) : (
         <>
           <Delivery client={client} />
-          {client === 'claude' || client === 'codex' || client === 'cursor' || client === 'vscode' || client === 'cline' || client === 'opencode' ? (
+          {client === 'claude' || client === 'codex' || client === 'cursor' || client === 'vscode' || client === 'cline' || client === 'opencode' || client === 'antigravity' ? (
             <>
               {client === 'claude' ? (
                 <ClaudePlugin origin={origin} />
@@ -134,10 +135,12 @@ export default async function Connect({ params, searchParams }: Props) {
                 <ClinePlugin origin={origin} />
               ) : client === 'opencode' ? (
                 <OpencodePlugin origin={origin} />
+              ) : client === 'antigravity' ? (
+                <AntigravityPlugin origin={origin} />
               ) : (
                 <VscodePlugin origin={origin} />
               )}
-              <details className="card">
+              {ALTERNATIVE[client] && <details className="card">
                 <summary className="cursor-pointer font-medium">{ALTERNATIVE[client]}</summary>
                 <div className="mt-3 space-y-5">
                   {client === 'claude' ? (
@@ -154,12 +157,12 @@ export default async function Connect({ params, searchParams }: Props) {
                     <VscodeMcpSteps />
                   )}
                 </div>
-              </details>
+              </details>}
             </>
           ) : (
             <SignIn client={client} />
           )}
-          {client !== 'claude' && client !== 'codex' && client !== 'claudeai' && client !== 'chatgpt' && client !== 'cursor' && client !== 'vscode' && client !== 'cline' && client !== 'opencode' &&
+          {client !== 'claude' && client !== 'codex' && client !== 'claudeai' && client !== 'chatgpt' && client !== 'cursor' && client !== 'vscode' && client !== 'cline' && client !== 'opencode' && client !== 'antigravity' &&
             (client === 'openclaw' || client === 'hermes' ? (
               <GatewayConnect key={client} client={client} defaultName={defaultAgentName(user.name, client)} />
             ) : client === 'a2a' ? (

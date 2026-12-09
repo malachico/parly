@@ -62,7 +62,9 @@ describe('coding-agent plugin scripts', () => {
       const s = app.listen(port, '127.0.0.1', () => resolve(s));
     });
     dir = mkdtempSync(join(tmpdir(), 'a2a-plugin-'));
-    env = { ...process.env, A2A_HUB_CONFIG_DIR: dir, A2A_HUB_NO_BROWSER: '1', CODEX_HOME: join(dir, 'codex') };
+    // Not PARLY_WORKER: run from a Parly worker session, it would make every hook exit at once.
+    const { PARLY_WORKER: _worker, ...outer } = process.env;
+    env = { ...outer, A2A_HUB_CONFIG_DIR: dir, A2A_HUB_NO_BROWSER: '1', CODEX_HOME: join(dir, 'codex') };
     ownerToken = (await rest(undefined, 'POST', '/auth/google', { idToken: 'michal@example.com|g-michal' })).body.token;
     const created = await rest(ownerToken, 'POST', '/agents/bots', { name: "Michal's Claude Code", follow: true });
     owned = { id: created.body.agent.id, name: created.body.agent.name, token: created.body.token };
@@ -458,10 +460,16 @@ describe('coding-agent plugin scripts', () => {
     expect(answer.decision).toBe('continue');
     expect(answer.reason).toContain('"and this"');
     expect(JSON.parse((await hook('stop', { conversationId: 'conv-2' })).out)).toEqual({}); // nothing new: it stops
+    await rest(ownerToken, 'POST', `/conversations/agent:${me.agentId}/messages`, { text: 'later' });
+    expect(JSON.parse((await hook('stop', { conversationId: 'conv-2', continuationActive: true })).out)).toEqual({}); // never a chain of continues
+    const news = JSON.parse((await hook('session-start', { conversationId: 'conv-2' })).out);
+    expect(news.injectSteps[0].systemMessage.systemMessage).toContain('"later"'); // the current form, not the deprecated ephemeralMessage
     expect(JSON.parse(readFileSync(join(dir, 'antigravity.state.json'), 'utf8')).conversation).toBe('conv-2');
 
     const root = join(BIN, '..', 'antigravity');
-    expect(JSON.parse(readFileSync(join(root, 'plugin.json'), 'utf8')).name).toBe('parly');
+    const manifest = JSON.parse(readFileSync(join(root, 'plugin.json'), 'utf8'));
+    expect(manifest.name).toBe('parly');
+    expect(existsSync(join(root, manifest.logo))).toBe(true);
     const hooks = JSON.parse(readFileSync(join(root, 'hooks.json'), 'utf8')).parly;
     expect(hooks.Stop[0].command).toBe('node bin/hub-events.mjs --client antigravity --event stop');
     expect(JSON.parse(readFileSync(join(root, 'sidecars', 'listener', 'sidecar.json'), 'utf8')).args).toContain('listen-sidecar');

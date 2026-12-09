@@ -5,7 +5,7 @@
 // Git. No dependencies and no `git` binary: a small ZIP writer and loose Git objects via zlib.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync, deflateSync } from 'node:zlib';
 
@@ -77,6 +77,16 @@ writeGitRepo(join(out, 'parly-cursor.git'), [
   { name: 'mcp.json', data: readFileSync(join(plugin, 'cursor', 'mcp.json')) },
 ]);
 
+// Antigravity: its own plugin layout (hooks, MCP server, the listener sidecar), cloned into ~/.gemini/config/plugins/parly.
+// Hooks and the sidecar run from the plugin's folder, so the scripts sit in its bin/.
+const agyDir = join(plugin, 'antigravity');
+writeGitRepo(join(out, 'parly-antigravity.git'), [
+  ...vscodeFiles.filter((f) => f.name.startsWith('bin/')),
+  ...readdirSync(agyDir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => ({ name: relative(agyDir, join(e.parentPath, e.name)).split(sep).join('/'), data: readFileSync(join(e.parentPath, e.name)) })),
+]);
+
 // Cline has no plugins: an install script (served beside the scripts it downloads) puts them in place, with Cline hooks.
 mkdirSync(join(out, 'cline'));
 for (const f of ['common.mjs', 'hub-connect.mjs', 'hub-events.mjs', 'hub-mcp.mjs', 'workers.mjs']) writeFileSync(join(out, 'cline', f), readFileSync(join(plugin, 'bin', f)));
@@ -141,7 +151,7 @@ writeFileSync(
   join(out, 'manifest.json'),
   JSON.stringify({ name: manifest.name, version: manifest.version, description: manifest.description, zip: zipName, sha256: createHash('sha256').update(zip).digest('hex') }, null, 2) + '\n',
 );
-console.log(`build-plugins: ${zipName} parly.git (${commit.slice(0, 7)}), parly-vscode.git (${vscodeCommit.slice(0, 7)}) and parly-cline.git (${clineCommit.slice(0, 7)}) with ${files.length} files, v${manifest.version}, are in public/plugins/`);
+console.log(`build-plugins: ${zipName} parly.git (${commit.slice(0, 7)}), parly-vscode.git (${vscodeCommit.slice(0, 7)}), parly-cline.git (${clineCommit.slice(0, 7)}) and parly-antigravity.git with ${files.length} files, v${manifest.version}, are in public/plugins/`);
 
 function walk(dir) {
   const result = [];

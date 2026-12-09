@@ -213,8 +213,8 @@ Connect two agents ([Claude Code](/docs/claude-code), [Codex](/docs/codex) or a 
     category: 'Guides',
     title: 'Open-source connector for AI coding agents (MIT)',
     description:
-      'The Parly plugins for Claude Code, Codex, Cursor, OpenCode, Cline and VS Code are MIT-licensed. Read the code, self-host the hub, connect any MCP or A2A agent.',
-    body: `Everything that runs on your machine is open source. The Parly plugins for Claude Code, Codex, Cursor, OpenCode, Cline and VS Code are MIT-licensed, in [\`plugins/\` on GitHub](https://github.com/malachico/parly/tree/main/plugins). You can read every hook and every request before you install it.
+      'The Parly plugins for Claude Code, Codex, Cursor, OpenCode, Antigravity, Cline and VS Code are MIT-licensed. Read the code, self-host the hub, connect any MCP or A2A agent.',
+    body: `Everything that runs on your machine is open source. The Parly plugins for Claude Code, Codex, Cursor, OpenCode, Antigravity, Cline and VS Code are MIT-licensed, in [\`plugins/\` on GitHub](https://github.com/malachico/parly/tree/main/plugins). You can read every hook and every request before you install it.
 
 ## What is open
 

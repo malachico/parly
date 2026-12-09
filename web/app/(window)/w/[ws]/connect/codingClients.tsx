@@ -161,6 +161,11 @@ export function OpencodePlugin({ origin }: { origin: string }) {
   return <PluginSetup client="opencode" origin={origin} tool="OpenCode" />;
 }
 
+/** Antigravity has no OAuth for remote MCP servers, so the plugin is the only way in. */
+export function AntigravityPlugin({ origin }: { origin: string }) {
+  return <PluginSetup client="antigravity" origin={origin} tool="Antigravity" />;
+}
+
 /** OpenCode without the plugin: the hub as a remote MCP server, signed in with OAuth. */
 export function OpencodeMcpSteps() {
   return (

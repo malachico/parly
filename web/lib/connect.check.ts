@@ -10,6 +10,7 @@ const ids: Record<PluginClient, [string, RegExp, RegExp]> = {
   vscode: ['vscode', /code --install-extension/, /Install Plugin From Source/],
   cline: ['cline', /cline/i, /Enable Hooks/],
   opencode: ['opencode', /opencode-install\.sh/, /start it again/],
+  antigravity: ['antigravity', /parly-antigravity\.git/, /wake the conversation you last used/],
 };
 for (const [client, [id, install, restart]] of Object.entries(ids) as [PluginClient, [string, RegExp, RegExp]][]) {
   const p = setupPrompt(client, origin, 'https://hub.parly.dev');

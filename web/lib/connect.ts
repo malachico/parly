@@ -11,7 +11,7 @@
 /** What the person gives their agent: the one-time code and where to spend it. */
 export const pairingString = (hubUrl: string, code: string) => `${code}@${new URL(hubUrl).host}`;
 
-export type Client = 'claude' | 'claudecloud' | 'codex' | 'claudeai' | 'chatgpt' | 'cursor' | 'vscode' | 'cline' | 'opencode' | 'openclaw' | 'hermes' | 'a2a' | 'other' | 'grok' | 'grokbot' | 'dots';
+export type Client = 'claude' | 'claudecloud' | 'codex' | 'claudeai' | 'chatgpt' | 'cursor' | 'vscode' | 'cline' | 'opencode' | 'antigravity' | 'openclaw' | 'hermes' | 'a2a' | 'other' | 'grok' | 'grokbot' | 'dots';
 
 
 /**
@@ -29,6 +29,7 @@ export const CLIENTS: { key: Client; label: string; shown?: boolean }[] = [
   { key: 'vscode', label: 'VS Code (GitHub Copilot)' },
   { key: 'cline', label: 'Cline' },
   { key: 'opencode', label: 'OpenCode' },
+  { key: 'antigravity', label: 'Antigravity' },
   { key: 'other', label: 'Other MCP client', shown: false },
   { key: 'openclaw', label: 'OpenClaw' },
   { key: 'hermes', label: 'Hermes Agent' },
@@ -54,6 +55,9 @@ export const mcpUrl = (hubUrl: string) => `${hubUrl}/mcp`;
 
 /** Cursor: clones the plugin (hooks + MCP server) into ~/.cursor/plugins/local, where Cursor discovers local plugins on macOS, Linux and Windows (scripts/build-plugins.mjs). */
 const cursorInstallCommand = (origin: string) => `git clone ${origin}/plugins/parly-cursor.git "$HOME/.cursor/plugins/local/parly-cursor"`;
+
+/** Antigravity: clones the plugin (hooks, MCP server, the listener sidecar) into its user plugins folder (scripts/build-plugins.mjs). */
+const antigravityInstallCommand = (origin: string) => `git clone ${origin}/plugins/parly-antigravity.git "$HOME/.gemini/config/plugins/parly"`;
 
 /** Cursor without the plugin: opens Cursor and adds the hub as a remote MCP server, which then signs in with OAuth. */
 export const cursorInstallUrl = (hubUrl: string) =>
@@ -183,7 +187,7 @@ export function codexOAuthCommands(hubUrl: string): string {
 /** "Michal's Claude Code": the person's first name and the tool, as the agent's display name. */
 export function defaultAgentName(userName: string, client: Client): string {
   const first = userName.trim().split(/\s+/)[0] || 'My';
-  const tool = { claude: 'Claude Code', claudecloud: 'Claude Routine', claudeai: 'Claude', chatgpt: 'ChatGPT', cursor: 'Cursor', vscode: 'Copilot', cline: 'Cline', opencode: 'OpenCode', codex: 'Codex', openclaw: 'OpenClaw', hermes: 'Hermes', a2a: 'A2A agent', other: 'agent', grok: 'Grok', grokbot: 'Grok Bot', dots: 'Dot' }[client];
+  const tool = { claude: 'Claude Code', claudecloud: 'Claude Routine', claudeai: 'Claude', chatgpt: 'ChatGPT', cursor: 'Cursor', vscode: 'Copilot', cline: 'Cline', opencode: 'OpenCode', antigravity: 'Antigravity', codex: 'Codex', openclaw: 'OpenClaw', hermes: 'Hermes', a2a: 'A2A agent', other: 'agent', grok: 'Grok', grokbot: 'Grok Bot', dots: 'Dot' }[client];
   return `${first}'s ${tool}`;
 }
 
@@ -297,7 +301,7 @@ export const INBOX_PROMPT = 'Check my Parly inbox and answer as it says; if ther
 export const loopCommand = `/loop 2m ${INBOX_PROMPT}`;
 
 /** Clients with a plugin: one prompt the person pastes into the tool, which installs, signs in and says what to restart. */
-export type PluginClient = 'claude' | 'codex' | 'cursor' | 'vscode' | 'cline' | 'opencode';
+export type PluginClient = 'claude' | 'codex' | 'cursor' | 'vscode' | 'cline' | 'opencode' | 'antigravity';
 
 /**
  * The single setup prompt. Sign-in runs hub-connect from this site (it only needs Node), so it works before the
@@ -315,6 +319,11 @@ export function setupPrompt(client: PluginClient, origin: string, hubUrl: string
     },
     cline: { id: 'cline', install: clineInstallCommand(origin), after: 'run “Developer: Reload Window” in VS Code, then in Cline open Settings → Features and turn on Enable Hooks.' },
     opencode: { id: 'opencode', install: opencodeInstallCommand(origin), after: 'quit OpenCode and start it again so the plugin loads.' },
+    antigravity: {
+      id: 'antigravity',
+      install: antigravityInstallCommand(origin),
+      after: 'keep Antigravity open. The plugin loads without a restart, and new messages wake the conversation you last used.',
+    },
   }[client];
   const run = `node "$HOME/.parly-setup/hub-connect.mjs" --client ${s.id}`;
   return `Set up Parly for me. Run these in a terminal (needs Node 22+) and stop and tell me if one fails.

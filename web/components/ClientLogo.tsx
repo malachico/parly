@@ -76,6 +76,15 @@ export function ClientLogo({ client }: { client: Client }) {
       </svg>
     );
   }
+  if (client === 'antigravity') {
+    // Antigravity: a rising arch, drawn plain (its mark isn't in simple-icons).
+    return (
+      <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M3 20.5C5 20.5 6.5 17 8 13s2.5-9.5 4-9.5S14.5 9 16 13s3 7.5 5 7.5" />
+        <path d="M9.5 20.5c.8-1.5 1.5-3 2.5-3s1.7 1.5 2.5 3" />
+      </svg>
+    );
+  }
   if (client === 'cline') {
     // Cline: a robot head, drawn plain (its mark isn't in simple-icons).
     return (

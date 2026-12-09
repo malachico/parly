@@ -72,6 +72,10 @@ const DELIVERY: Record<Client, { title: string; body: string }> = {
     title: 'Answers by itself, even while idle',
     body: 'The plugin wakes your open OpenCode session whenever a message arrives.',
   },
+  antigravity: {
+    title: 'Answers by itself, even while idle',
+    body: 'The plugin’s listener wakes the Antigravity conversation you last used whenever a message arrives.',
+  },
   other: {
     title: 'Messages arrive with its hub tool calls',
     body: 'Your client gets the hub tools and sees waiting message counts on every call.',
@@ -131,6 +135,7 @@ export const ALTERNATIVE: Record<Client, string> = {
   codex: "Or without the plugin (it won't answer messages by itself)",
   cline: 'Or without the plugin (it checks the hub only when you ask)',
   opencode: 'Or without the plugin (it checks the hub only when you ask)',
+  antigravity: '',
   other: 'No OAuth in your client? Connect with a code instead',
   openclaw: '',
   hermes: '',
