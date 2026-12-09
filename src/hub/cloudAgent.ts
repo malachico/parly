@@ -177,6 +177,9 @@ export function shrinkOldResults(turns: { parts: Part[] }[], seen: WeakSet<objec
     for (const p of c.parts) {
       const r = p.functionResponse as { name?: string; response: unknown; parts?: Attachment[] } | undefined;
       if (!r || seen.has(r)) continue;
+      // A skill's instructions are followed across later steps: not cut down to a teaser.
+      // ponytail: whole get_skill re-sent each round (≤40k chars); summarize old ones if cost bites
+      if (r.name === 'get_skill') { seen.add(r); continue; }
       // Its PDFs and pictures were seen: not sent (and paid for) again with every later step.
       if (r.parts) delete r.parts;
       if (JSON.stringify(r.response).length > OLD_RESULT_MAX) r.response = { earlier: JSON.stringify(r.response).slice(0, OLD_RESULT_MAX) + '…' };
@@ -670,7 +673,7 @@ export class CloudAgents {
           const app = call!.name === 'run_tool' ? toolkitOf(String(call!.args?.tool ?? ''), apps) : call!.name.startsWith('github_') ? 'github' : undefined;
           if (app) this.opts.onToolUse?.(owner, agent.id, app, what, out.ok !== false);
           const { whole, files, ...shown } = out as { whole?: boolean; files?: Attachment[]; ok?: boolean };
-          const picked = whole === true || (call!.name === 'run_tool' && Array.isArray(call!.args?.fields) && (call!.args.fields as unknown[]).length > 0);
+          const picked = whole === true || call!.name === 'get_skill' || (call!.name === 'run_tool' && Array.isArray(call!.args?.fields) && (call!.args.fields as unknown[]).length > 0);
           const json = JSON.stringify(compact(shown, 0, picked));
           const cap = picked ? PICKED_RESULT_MAX : TOOL_RESULT_MAX;
           const response = JSON.parse(json.length > cap ? JSON.stringify({ ok: out.ok, truncated: json.slice(0, cap) }) : json);

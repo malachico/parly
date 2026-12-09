@@ -2,7 +2,10 @@ import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { HubService } from '../src/hub/hubService.js';
+import { DEFAULT_WORKSPACE_SKILL_IDS } from '../src/registry/defaultSkills.js';
 import { crew, testConfig, testDb, testPerson, freePort } from './helpers.js';
+
+const DEFAULT_BUILTIN_ENTRIES = DEFAULT_WORKSPACE_SKILL_IDS.map((id) => ({ id, source: 'builtin' as const, enabled: true }));
 
 describe('skills & processes REST API', () => {
   let hubUrl: string;
@@ -200,16 +203,14 @@ describe('skills & processes REST API', () => {
     const wsList = await call(ownerToken, 'GET', `/workspaces/${workspace.id}/skills`);
     expect(wsList.status).toBe(200);
     expect(wsList.body.map((e: any) => ({ id: e.skill.id, source: e.source, enabled: e.enabled }))).toEqual([
-      { id: 'builtin:skill-writer', source: 'builtin', enabled: true },
-      { id: 'builtin:process-writer', source: 'builtin', enabled: true },
+      ...DEFAULT_BUILTIN_ENTRIES,
       { id: wsSkill.id, source: 'direct', enabled: true },
     ]);
 
     const chList = await call(ownerToken, 'GET', `/channels/${channel.id}/skills`);
     expect(chList.status).toBe(200);
     expect(chList.body.map((e: any) => ({ id: e.skill.id, source: e.source, enabled: e.enabled }))).toEqual([
-      { id: 'builtin:skill-writer', source: 'builtin', enabled: true },
-      { id: 'builtin:process-writer', source: 'builtin', enabled: true },
+      ...DEFAULT_BUILTIN_ENTRIES,
       { id: wsSkill.id, source: 'workspace', enabled: true },
       { id: chProc.id, source: 'direct', enabled: true },
     ]);
@@ -217,8 +218,7 @@ describe('skills & processes REST API', () => {
     const agList = await call(ownerToken, 'GET', `/agents/${ownerBot.id}/skills`);
     expect(agList.status).toBe(200);
     expect(agList.body.map((e: any) => ({ id: e.skill.id, source: e.source, enabled: e.enabled }))).toEqual([
-      { id: 'builtin:skill-writer', source: 'builtin', enabled: true },
-      { id: 'builtin:process-writer', source: 'builtin', enabled: true },
+      ...DEFAULT_BUILTIN_ENTRIES,
       { id: wsSkill.id, source: 'workspace', enabled: true },
       { id: chProc.id, source: 'channel', enabled: true },
       { id: botSkill.id, source: 'direct', enabled: true },

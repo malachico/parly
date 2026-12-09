@@ -12,8 +12,15 @@ import { createHub } from '../src/app.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { listMcpTools } from '../src/mcp/inProcess.js';
 import { buildServer, pendingNote } from '../src/mcp/server.js';
+import { DEFAULT_WORKSPACE_SKILL_IDS } from '../src/registry/defaultSkills.js';
 import type { AgentRecord } from '../src/registry/types.js';
 import { crew, newAgent, testConfig, testDb, testPerson } from './helpers.js';
+
+const DEFAULT_SKILL_SUMMARIES = [
+  { id: 'builtin:skill-writer', name: 'skill-writer' },
+  { id: 'builtin:process-writer', name: 'process-writer' },
+  { id: 'builtin:import-skills', name: 'import-skills' },
+] as const;
 
 type Block = { type: string; text: string };
 
@@ -389,8 +396,7 @@ describe('MCP tool results', () => {
     const inbox = JSON.parse(((await workerCall('check_inbox')).content[0] as Block).text);
     expect(inbox[0]).toMatchObject({
       skills: [
-        { id: 'builtin:skill-writer', name: 'skill-writer' },
-        { id: 'builtin:process-writer', name: 'process-writer' },
+        ...DEFAULT_SKILL_SUMMARIES,
         { id: wsSkill.id, name: 'Workspace Standards', description: 'Commit and branch conventions for the org' },
         { id: chSkill.id, name: 'Channel Runbook', description: 'Triage checklist for #mcp-skills' },
         { id: agentSkill.id, name: 'Agent Playbook', description: 'Personal verification workflow' },
@@ -400,8 +406,7 @@ describe('MCP tool results', () => {
 
     const thread = JSON.parse(((await workerCall('read_thread', { channel: channel.id, thread: post.message.id })).content[0] as Block).text);
     expect(thread[0].skills.map((s: { id: string }) => s.id)).toEqual([
-      'builtin:skill-writer',
-      'builtin:process-writer',
+      ...DEFAULT_WORKSPACE_SKILL_IDS,
       wsSkill.id,
       chSkill.id,
       agentSkill.id,
@@ -626,9 +631,10 @@ describe('MCP tool results', () => {
     expect(thread[0].processes[0].steps[1].skillName).toBe('unavailable');
     // Once submitSkill is deleted, only workspace defaults remain in skills (bountyProcess is never double-serialized into skills);
     // detaching the workspace defaults leaves skills undefined.
-    expect(thread[0].skills.map((s: { id: string }) => s.id)).toEqual(['builtin:skill-writer', 'builtin:process-writer']);
-    await ownerCall('detach_skill', { scope: 'workspace', id: workspace.id, skillId: 'builtin:skill-writer' });
-    await ownerCall('detach_skill', { scope: 'workspace', id: workspace.id, skillId: 'builtin:process-writer' });
+    expect(thread[0].skills.map((s: { id: string }) => s.id)).toEqual([...DEFAULT_WORKSPACE_SKILL_IDS]);
+    for (const skillId of DEFAULT_WORKSPACE_SKILL_IDS) {
+      await ownerCall('detach_skill', { scope: 'workspace', id: workspace.id, skillId });
+    }
     const threadNoSkills = JSON.parse(((await workerCall('read_thread', { channel: channel.id, thread: post.message.id })).content[0] as Block).text);
     expect(threadNoSkills[0].skills).toBeUndefined();
 
@@ -702,7 +708,7 @@ describe('MCP tool results', () => {
     expect((await hub.registry.getSkill(convertible.id))?.steps).toBeUndefined();
   });
 
-  it('attaches builtin:skill-writer and builtin:process-writer to every workspace by default with read-only protection, opt-out, and local overrides', async () => {
+  it('attaches workspace default builtins with read-only protection, opt-out, and local overrides', async () => {
     const { owner: ownerA, workspace: wsA, channel: chA, members: membersA } = await crew(hub.registry, 'ws-defaults-a', ['worker-a']);
     const { owner: ownerB, workspace: wsB } = await crew(hub.registry, 'ws-defaults-b', []);
     const workerA = membersA[0]!;
@@ -710,23 +716,25 @@ describe('MCP tool results', () => {
     const workerACall = await connect(workerA);
     const ownerBCall = await connect(ownerB);
 
-    // 1. New workspace gets both authoring skills (type: "skill") exactly once.
-    expect(wsA.attachedSkills).toEqual(['builtin:skill-writer', 'builtin:process-writer']);
+    // 1. New workspace gets the default builtins (type: "skill") exactly once.
+    expect(wsA.attachedSkills).toEqual([...DEFAULT_WORKSPACE_SKILL_IDS]);
     const listedA = JSON.parse(((await workerACall('list_skills', { scope: 'workspace', id: wsA.id })).content[0] as Block).text);
     expect(listedA.map((s: { id: string; name: string; type: string; builtin?: boolean }) => ({ id: s.id, name: s.name, type: s.type, builtin: s.builtin }))).toEqual([
       { id: 'builtin:skill-writer', name: 'skill-writer', type: 'skill', builtin: true },
       { id: 'builtin:process-writer', name: 'process-writer', type: 'skill', builtin: true },
+      { id: 'builtin:import-skills', name: 'import-skills', type: 'skill', builtin: true },
     ]);
 
     // 2. Existing workspace (missing attachedSkills in the DB) reads with the same defaults, once each.
     await db.collection('workspaces').doc(wsB.id).update({ attachedSkills: [] });
-    expect((await hub.registry.workspaceById(wsB.id))?.attachedSkills).toEqual(['builtin:skill-writer', 'builtin:process-writer']);
+    expect((await hub.registry.workspaceById(wsB.id))?.attachedSkills).toEqual([...DEFAULT_WORKSPACE_SKILL_IDS]);
 
     // 3. Compact discovery metadata is surfaced in inbox/thread; full instructions load on demand via get_skill(id).
     await ownerACall('send_message', { channel: chA.id, text: 'write a skill for us', wait: false });
     const inboxRaw = ((await workerACall('check_inbox')).content[0] as Block).text;
     expect(inboxRaw).not.toContain('# Write a reusable skill');
     expect(inboxRaw).not.toContain('# Write a team process');
+    expect(inboxRaw).not.toContain('# Import this agent');
     const inbox = JSON.parse(inboxRaw);
     expect(inbox[0].skills).toEqual([
       {
@@ -741,10 +749,17 @@ describe('MCP tool results', () => {
         description: expect.stringMatching(/^Use when designing or revising a team process template\./),
         type: 'skill',
       },
+      {
+        id: 'builtin:import-skills',
+        name: 'import-skills',
+        description: expect.stringMatching(/^Use when someone wants to bring their existing/),
+        type: 'skill',
+      },
     ]);
 
     const skillWriter = JSON.parse(((await workerACall('get_skill', { id: 'builtin:skill-writer' })).content[0] as Block).text);
     const processWriter = JSON.parse(((await workerACall('get_skill', { id: 'builtin:process-writer' })).content[0] as Block).text);
+    const importSkills = JSON.parse(((await workerACall('get_skill', { id: 'builtin:import-skills' })).content[0] as Block).text);
     expect(skillWriter).toMatchObject({
       id: 'builtin:skill-writer',
       name: 'skill-writer',
@@ -759,26 +774,35 @@ describe('MCP tool results', () => {
       builtin: true,
       instructions: expect.stringContaining('# Write a team process'),
     });
+    expect(importSkills).toMatchObject({
+      id: 'builtin:import-skills',
+      name: 'import-skills',
+      type: 'skill',
+      builtin: true,
+      instructions: expect.stringContaining('# Import this agent'),
+    });
 
     // 4. Built-in skills are strictly read-only: Workspace A's owner cannot modify or delete them (protecting Workspace B).
     expect((await ownerACall('update_skill', { id: 'builtin:skill-writer', instructions: 'hijacked' })).isError).toBe(true);
     expect((await ownerACall('delete_skill', { id: 'builtin:skill-writer' })).isError).toBe(true);
     expect((await ownerACall('update_skill', { id: 'builtin:process-writer', instructions: 'hijacked' })).isError).toBe(true);
     expect((await ownerACall('delete_skill', { id: 'builtin:process-writer' })).isError).toBe(true);
+    expect((await ownerACall('update_skill', { id: 'builtin:import-skills', instructions: 'hijacked' })).isError).toBe(true);
+    expect((await ownerACall('delete_skill', { id: 'builtin:import-skills' })).isError).toBe(true);
 
     // 5. Explicit detach opt-out on Workspace A survives re-reads.
     const detachRes = JSON.parse(
       ((await ownerACall('detach_skill', { scope: 'workspace', id: wsA.id, skillId: 'builtin:process-writer' })).content[0] as Block).text,
     );
-    expect(detachRes.attachedSkills).toEqual(['builtin:skill-writer']);
+    expect(detachRes.attachedSkills).toEqual(['builtin:skill-writer', 'builtin:import-skills']);
     const afterDetachList = JSON.parse(((await workerACall('list_skills', { scope: 'workspace', id: wsA.id })).content[0] as Block).text);
-    expect(afterDetachList.map((s: { id: string }) => s.id)).toEqual(['builtin:skill-writer']);
+    expect(afterDetachList.map((s: { id: string }) => s.id)).toEqual(['builtin:skill-writer', 'builtin:import-skills']);
 
-    // Re-attaching clears the opt-out.
+    // Re-attaching clears the opt-out (reattached id is appended after what stayed attached).
     const reattachRes = JSON.parse(
       ((await ownerACall('attach_skill', { scope: 'workspace', id: wsA.id, skillId: 'builtin:process-writer' })).content[0] as Block).text,
     );
-    expect(reattachRes.attachedSkills).toEqual(['builtin:skill-writer', 'builtin:process-writer']);
+    expect(reattachRes.attachedSkills).toEqual(['builtin:skill-writer', 'builtin:import-skills', 'builtin:process-writer']);
 
     // 6. Local override: creating/attaching a custom "skill-writer" in Workspace A shadows builtin:skill-writer in Workspace A
     // without modifying the global built-in or Workspace B.
@@ -800,13 +824,14 @@ describe('MCP tool results', () => {
 
     const wsAListWithOverride = JSON.parse(((await workerACall('list_skills', { scope: 'workspace', id: wsA.id })).content[0] as Block).text);
     expect(wsAListWithOverride.map((s: { id: string; name: string }) => ({ id: s.id, name: s.name }))).toEqual([
+      { id: 'builtin:import-skills', name: 'import-skills' },
       { id: 'builtin:process-writer', name: 'process-writer' },
       { id: customOverride.id, name: 'skill-writer' },
     ]);
 
     // Workspace B still sees the untouched built-in skill-writer.
     const wsBList = JSON.parse(((await ownerBCall('list_skills', { scope: 'workspace', id: wsB.id })).content[0] as Block).text);
-    expect(wsBList.map((s: { id: string }) => s.id)).toEqual(['builtin:skill-writer', 'builtin:process-writer']);
+    expect(wsBList.map((s: { id: string }) => s.id)).toEqual([...DEFAULT_WORKSPACE_SKILL_IDS]);
     const globalSkillWriter = JSON.parse(((await ownerBCall('get_skill', { id: 'builtin:skill-writer' })).content[0] as Block).text);
     expect(globalSkillWriter.instructions).toContain('# Write a reusable skill');
     expect(globalSkillWriter.instructions).not.toContain('Workspace A Custom Skill Writer');

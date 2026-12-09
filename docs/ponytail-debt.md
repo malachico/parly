@@ -177,6 +177,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - mirrors mcp/server.ts READ_ONLY (intersected with the cloud toolset) + useTool's idempotent tools; unknown tools stay mutating. Keep in sync if either list grows — a stale entry only costs a lost transparent retry, never a double-write.
 - word match over a dozen tools, no ranking; rank (or embed) if the on-demand list grows past a few dozen.
 - plain truncation, no summary call; summarize older messages if answers lose track of a long thread's start
+- whole get_skill re-sent each round (≤40k chars); summarize old ones if cost bites
 
 ## `src/hub/composio.ts`
 
@@ -279,6 +280,12 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - count then create, so two at once can land one over; harmless, the next one is refused.
 - `no-trigger` the name hint reads the viewer's whole directory, like search(); only on a miss
 - the whole directory reads every public agent plus the viewer's workspaces, channels and owned agents, unpaged; page it when public agents number thousands
+
+## `src/registry/skillImport.ts`
+
+- top-level `key: value` plus > and | block scalars only; add a yaml dependency if skills need more.
+- a blocked upload stays in the file store (Files has no delete yet).
+- full scan of the caller's skills per import; add an (ownerId, name) index if owners hold thousands.
 
 ## `src/registry/skills.ts`
 
@@ -500,7 +507,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**180 markers, 35 with no trigger.**
+**184 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

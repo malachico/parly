@@ -46,6 +46,8 @@ export interface SkillSummary {
   type?: SkillType;
   /** True for system built-in skills (`builtin:skill-writer`, `builtin:process-writer`), which are read-only. */
   builtin?: boolean;
+  /** Where an imported skill came from, e.g. "claude-code:~/.claude/skills/pdf". */
+  source?: string;
   /** Present on surfaced processes: bounded inline steps (with skillName reference, never instructions). */
   steps?: SurfacedProcessStep[];
   /** True when inline steps were truncated to fit the surfacing cap (load full via get_skill). */
@@ -56,7 +58,7 @@ export interface SkillSummary {
 export interface SkillRecord extends Omit<SkillSummary, 'steps' | 'stepsTruncated'> {
   /** Record kind: `'skill'` (default, single-agent how-to with `instructions`) or `'process'` (multi-agent workflow template with `steps`). */
   type?: SkillType;
-  /** Markdown instructions for `type: 'skill'`, loaded on demand via get_skill(id) (capped at 8,000 chars). */
+  /** Markdown instructions for `type: 'skill'`, loaded on demand via get_skill(id) (capped at 40,000 chars). */
   instructions: string;
   /** The previous instructions before the last update, so an accidental overwrite can be recovered. */
   instructionsPrev?: string;
@@ -74,6 +76,10 @@ export interface SkillRecord extends Omit<SkillSummary, 'steps' | 'stepsTruncate
   builtin?: boolean;
   /** Optional primary scope this skill/process was created for (its owners can also update/delete it). */
   scope?: { kind: SkillScope; id: string };
+  /** sha256 of the imported SKILL.md bytes + companion files; cleared when instructions are edited by hand. */
+  hash?: string;
+  /** Companion files imported with the skill (scripts, references). Stored as text, never run by Parly. */
+  files?: { path: string; content: string }[];
   createdAt: string;
   updatedAt: string;
 }

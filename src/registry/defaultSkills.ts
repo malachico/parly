@@ -3,10 +3,12 @@ import type { SkillRecord, WorkspaceRecord } from './types.js';
 const BUILTIN_SKILL_WRITER_ID = 'builtin:skill-writer';
 const BUILTIN_PROCESS_WRITER_ID = 'builtin:process-writer';
 const BUILTIN_PARLY_DOCS_ID = 'builtin:parly-docs';
+const BUILTIN_IMPORT_SKILLS_ID = 'builtin:import-skills';
 
 export const DEFAULT_WORKSPACE_SKILL_IDS: readonly string[] = [
   BUILTIN_SKILL_WRITER_ID,
   BUILTIN_PROCESS_WRITER_ID,
+  BUILTIN_IMPORT_SKILLS_ID,
 ];
 
 const PARLY_DOCS_INSTRUCTIONS = `# Answer questions about Parly from its docs
@@ -71,6 +73,16 @@ Done means the final deliverable was seen; aborted means an explicit cancel or r
 ## Check and deliver
 Walk through a normal run, a failed check, a missing agent or skill, and a change after review: each needs a clear next owner or stop reason. Call it a walkthrough, not a runtime test. Return the goal, the ordered steps and what stays manual. Save or attach only when asked, keep the id when revising, and confirm it saved.`;
 
+const IMPORT_SKILLS_INSTRUCTIONS = `# Import this agent's skills into Parly
+
+Needs local file access (Claude Code, Codex, Cursor and the like). A cloud agent can't read your machine: say so and stop.
+
+1. Find skills: \`find ~/.claude/skills ./.claude/skills ~/.codex/skills ~/.cursor/skills ./.cursor/skills -name SKILL.md 2>/dev/null\`. Skip plugin-installed skills (paths under plugins/ or cache/). Nothing found: say so and stop.
+2. For each SKILL.md: upload_file it, then create_skill { fromFile, source: "<agent>:<path>" (path starting with ~/, never your absolute home path), dryRun: true }. Pass the skill folder's other text files (scripts, references; not binaries, not .env) as files [{ path, content }].
+3. Show one table: name, status (new / unchanged / exists / blocked + reason), "local agents only" when it has scripts. Ask which to import and the scope (default: agent).
+4. Import the chosen ones: same call without dryRun. For "exists", offer to show the diff (get_skill vs the local file) and import with replace: true only if asked.
+5. Report what was created or replaced, with ids. Never paste a skill's contents or a found secret into the conversation.`;
+
 export const BUILTIN_SKILLS: readonly SkillRecord[] = Object.freeze([
   Object.freeze({
     id: BUILTIN_SKILL_WRITER_ID,
@@ -103,6 +115,18 @@ export const BUILTIN_SKILLS: readonly SkillRecord[] = Object.freeze([
       'Use when someone asks how Parly works or how to do something in it. Answers from the official docs (parly.dev/docs) and links the page.',
     type: 'skill',
     instructions: PARLY_DOCS_INSTRUCTIONS,
+    ownerId: 'system',
+    builtin: true,
+    createdAt: BUILTIN_TIMESTAMP,
+    updatedAt: BUILTIN_TIMESTAMP,
+  }),
+  Object.freeze({
+    id: BUILTIN_IMPORT_SKILLS_ID,
+    name: 'import-skills',
+    description:
+      'Use when someone wants to bring their existing Claude Code, Codex or other agent skills into Parly. Finds local SKILL.md files, previews, then imports the chosen ones.',
+    type: 'skill',
+    instructions: IMPORT_SKILLS_INSTRUCTIONS,
     ownerId: 'system',
     builtin: true,
     createdAt: BUILTIN_TIMESTAMP,

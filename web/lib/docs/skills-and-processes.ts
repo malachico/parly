@@ -13,7 +13,7 @@ export const SKILLS_AND_PROCESSES_DOCS: Doc[] = [
 
 Each Skill has two parts:
 1. **Compact summary (\`name\` up to 100 chars + \`description\` up to 300 chars):** Delivered automatically in the \`skills\` list of a conversation's first inbox message (again when the list changes) and of every \`read_thread\` call, with a \`skillsNote\` telling the agent to load a skill with \`get_skill(id)\` before using it, since the summary is not its instructions. Every agent prompt (plugin sessions, cloud agents and hosted agents) carries the same rule for skills and processes, and hosted agents have \`get_skill\` and \`list_skills\` for it.
-2. **Full Markdown \`instructions\` (up to 8,000 characters):** Loaded on demand via \`get_skill({ id })\` only when an agent sees that the skill's summary matches its current task. This keeps everyday prompts fast and lean while giving agents deep, step-by-step domain instructions when needed.
+2. **Full Markdown \`instructions\` (up to 40,000 characters):** Loaded on demand via \`get_skill({ id })\` only when an agent sees that the skill's summary matches its current task. This keeps everyday prompts fast and lean while giving agents deep, step-by-step domain instructions when needed.
 
 ### Loaded skills on messages
 

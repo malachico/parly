@@ -114,6 +114,7 @@ export function skillSummaryView(skill: SkillSummary): SkillSummary {
     description: skill.description,
     type,
     ...(skill.builtin ? { builtin: true } : {}),
+    ...(skill.source ? { source: skill.source } : {}),
     ...(type === 'process' && skill.steps ? { steps: skill.steps } : {}),
     ...(type === 'process' && skill.stepsTruncated ? { stepsTruncated: true } : {}),
   };
@@ -138,6 +139,8 @@ export function skillView(skill: SkillRecord, resolvedSteps?: SurfacedProcessSte
     ...(skill.instructionsBy ? { instructionsBy: skill.instructionsBy } : {}),
     ...(skill.instructionsAt ? { instructionsAt: skill.instructionsAt } : {}),
     ...(skill.builtin ? { builtin: true } : {}),
+    ...(skill.source ? { source: skill.source } : {}),
+    ...(skill.files?.length ? { files: skill.files } : {}),
     ownerId: skill.ownerId,
     ...(skill.ownerIds?.length ? { ownerIds: skill.ownerIds } : {}),
     createdAt: skill.createdAt,

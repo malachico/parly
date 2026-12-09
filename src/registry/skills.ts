@@ -31,6 +31,10 @@ export interface CreateSkillInput {
   steps?: Array<{ order?: number; role: string; action: string; output?: string; transition?: string; skillId?: string }>;
   scope?: SkillScope;
   id?: string;
+  /** Import metadata, set only by the import path (never from raw tool args). */
+  source?: string;
+  hash?: string;
+  files?: { path: string; content: string }[];
 }
 
 /** What `updateSkill` may change. */
@@ -40,6 +44,10 @@ export interface UpdateSkillChanges {
   type?: SkillType;
   instructions?: string;
   steps?: Array<{ order?: number; role: string; action: string; output?: string; transition?: string; skillId?: string }>;
+  /** Re-import: replaces source/hash/files together. A plain instructions edit (no hash) clears the stored hash. */
+  source?: string;
+  hash?: string;
+  files?: { path: string; content: string }[];
 }
 
 /**
@@ -106,6 +114,9 @@ export async function createSkill(
     ownerId: owner.id,
     ...(owner.ownerId ? { ownerIds: [owner.ownerId] } : {}),
     ...(resolvedScope ? { scope: resolvedScope } : {}),
+    ...(input.source ? { source: input.source } : {}),
+    ...(input.hash ? { hash: input.hash } : {}),
+    ...(input.files?.length ? { files: input.files } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -214,6 +225,26 @@ export async function updateSkill(
         record.instructionsBy = caller.name;
         record.instructionsAt = now;
       }
+    }
+
+    if (changes.hash !== undefined) {
+      patch.hash = changes.hash;
+      record.hash = changes.hash;
+      if (changes.source) {
+        patch.source = changes.source;
+        record.source = changes.source;
+      }
+      if (changes.files?.length) {
+        patch.files = changes.files;
+        record.files = changes.files;
+      } else {
+        deleteFields.push('files');
+        delete record.files;
+      }
+    } else if (changes.instructions !== undefined && skill.hash) {
+      // Hand-edited: no longer matches the imported file, so the next import reports it as changed.
+      deleteFields.push('hash');
+      delete record.hash;
     }
 
     return { record, patch, deleteFields };

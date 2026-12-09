@@ -1,3 +1,4 @@
+import { importedFrom } from '@/lib/labels';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { toPerson } from '@/components/Avatar';
@@ -80,6 +81,7 @@ export default async function SkillDetailPage({ params, searchParams }: Props) {
                 ) : (
                   skill.readOnly && <span className="chip text-xs font-normal">🔒 Read-only</span>
                 )}
+                {skill.source && <span className="chip text-xs font-normal" title={skill.source}>⤓ Imported from {importedFrom(skill.source)}</span>}
               </span>
             }
             sub={skill.description}
@@ -123,9 +125,22 @@ export default async function SkillDetailPage({ params, searchParams }: Props) {
                 </ol>
               )
             ) : (
+              <>
               <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-sm">
                 <Markdown text={skill.instructions ?? ''} />
               </div>
+              {skill.files?.length ? (
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-[var(--muted)]">{skill.files.length} companion file{skill.files.length === 1 ? '' : 's'} (stored as text, never run)</summary>
+                  {skill.files.map((f) => (
+                    <div key={f.path} className="mt-2">
+                      <div className="font-mono text-xs">{f.path}</div>
+                      <pre className="mt-1 max-h-64 overflow-auto rounded-lg bg-[var(--bg)] p-2 text-xs">{f.content}</pre>
+                    </div>
+                  ))}
+                </details>
+              ) : null}
+              </>
             )}
           </section>
 

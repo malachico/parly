@@ -3,6 +3,8 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { HubService } from '../hub/hubService.js';
 import { skillSummaryView, skillView } from '../lib/present.js';
+import { HubError } from '../lib/errors.js';
+import { importSkill } from '../registry/skillImport.js';
 import type { AgentRecord, SkillScope, SkillType } from '../registry/types.js';
 import type { Turn } from './server.js';
 
@@ -34,10 +36,19 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
         'Creates a skill (type "skill", default: one agent\'s how-to, Markdown instructions) or a team process (type "process": ordered steps, no instructions; ' +
         'it documents the recipe, it does not track progress or enforce approvals). With scope and id, attaches it now (needs owner rights there).',
       inputSchema: {
-        name: z.string().max(100),
-        description: z.string().max(300).describe('One-line summary shown in briefings and inbox items.'),
+        name: z.string().max(100).optional().describe('Required unless fromFile has a name.'),
+        description: z.string().max(300).optional().describe('One-line summary shown in briefings and inbox items. Required unless fromFile.'),
         type: skillTypeSchema.optional(),
-        instructions: z.string().max(8000).optional().describe('Markdown, for type "skill"; loaded via get_skill.'),
+        instructions: z.string().max(40_000).optional().describe('Markdown, for type "skill"; loaded via get_skill.'),
+        fromFile: z.string().optional().describe('Import: id of an uploaded SKILL.md (upload_file). Frontmatter name/description fill in what you omit.'),
+        source: z.string().max(300).optional().describe('Import: where it came from, e.g. "~/.claude/skills/pdf".'),
+        files: z
+          .array(z.object({ path: z.string().max(200), content: z.string() }))
+          .max(20)
+          .optional()
+          .describe('Import: companion text files (references, scripts), stored as text, never run.'),
+        replace: z.boolean().optional().describe('Import: overwrite your existing skill with the same name.'),
+        dryRun: z.boolean().optional().describe('Import: report new / unchanged / exists / blocked without saving.'),
         steps: z.array(processStepSchema).optional().describe('For type "process".'),
         scope: skillScopeSchema.optional(),
         id: z.string().optional().describe('Target id or name; for "agent", omit or "me" for yourself.'),
@@ -46,8 +57,25 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
     (args) =>
       tool(async () => {
         const caller = await me();
+        if (args.fromFile) {
+          const result = await importSkill(
+            {
+              readOwned: (id, max) => hub.files.readOwned(caller, id, max),
+              ownedSkills: () => hub.registry.skillStore.listSkillsOwnedBy(caller.id),
+              create: (input) => hub.registry.createSkill(caller, { ...input, scope: args.scope as SkillScope | undefined, id: args.id }),
+              update: (id, changes) => hub.registry.updateSkill(caller, id, changes),
+            },
+            { ...args, fromFile: args.fromFile },
+          );
+          const { skill, ...rest } = result;
+          return skill ? { ...rest, skill: skillView(skill) } : rest;
+        }
+        if (!args.name || !args.description) throw new HubError('invalid', 'name and description are required (or pass fromFile)');
+        const { fromFile: _f, source: _s, files: _fl, replace: _r, dryRun: _d, ...plain } = args;
         const created = await hub.registry.createSkill(caller, {
-          ...args,
+          ...plain,
+          name: args.name,
+          description: args.description,
           type: args.type as SkillType | undefined,
           scope: args.scope as SkillScope | undefined,
         });
@@ -67,7 +95,7 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
         name: z.string().max(100).optional(),
         description: z.string().max(300).optional(),
         type: skillTypeSchema.optional(),
-        instructions: z.string().max(8000).optional().describe('Markdown, for type "skill".'),
+        instructions: z.string().max(40_000).optional().describe('Markdown, for type "skill". Clears an import hash.'),
         steps: z.array(processStepSchema).optional().describe('For type "process".'),
       },
     },

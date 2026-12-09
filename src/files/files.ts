@@ -226,6 +226,14 @@ export class Files {
     return this.requireStore().read(f.key);
   }
 
+  /** Bytes of one of the caller's own finished uploads, refused above `maxBytes` before reading. */
+  async readOwned(caller: AgentRecord, id: string, maxBytes: number): Promise<Buffer> {
+    const f = await this.owned(caller, id);
+    if (f.status !== 'ready') throw new HubError('invalid', `File ${id} is not finished uploading`);
+    if (f.size > maxBytes) throw new HubError('invalid', `File ${id} is ${f.size} bytes; the limit here is ${maxBytes}`);
+    return this.requireStore().read(f.key);
+  }
+
   /** Endpoint agents have no hub token, so their copies of file parts carry a signed link instead. */
   async forEndpoint(parts: WirePart[]): Promise<WirePart[]> {
     if (!this.store || !parts.some((p) => p.metadata?.fileId)) return parts;

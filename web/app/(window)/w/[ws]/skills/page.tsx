@@ -1,3 +1,4 @@
+import { importedFrom } from '@/lib/labels';
 import Link from 'next/link';
 import { AppSearch } from '@/components/AppSearch';
 import { PendingButton } from '@/components/PendingButton';
@@ -8,6 +9,9 @@ import { hub, meOrLogin, type ScopedSkillView, type SkillSummaryView } from '@/l
 import { appsHref, skillsHref, triggersHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
 import { IconLink } from '@/components/IconButton';
+import { CopyButton } from '@/components/CopyButton';
+
+const IMPORT_PROMPT = 'Import my skills into Parly';
 
 type Props = {
   params: Promise<{ ws: string }>;
@@ -87,6 +91,14 @@ export default async function SkillsLibraryPage({ params, searchParams }: Props)
             </div>
           </PageHeader>
           <ErrorNote error={error} />
+          <details className="card p-3 text-sm" open={!inWorkspace.some((s) => !s.builtin)}>
+            <summary className="cursor-pointer font-medium">⤓ Import from your agent</summary>
+            <p className="mt-2 text-xs text-[var(--muted)]">Already have skills in Claude Code, Codex or another agent? Open that agent's DM in Parly and paste this. It lists your skills, shows what's new, and imports only the ones you pick.</p>
+            <div className="mt-2 flex items-center gap-2">
+              <code className="rounded bg-[var(--subtle)] px-2 py-1 text-xs">{IMPORT_PROMPT}</code>
+              <CopyButton value={IMPORT_PROMPT} label="Copy" />
+            </div>
+          </details>
           <div className="grid gap-2.5 sm:grid-cols-2">
             <div className="rounded-xl border border-teal-500/25 bg-teal-500/5 px-3.5 py-2.5 text-xs">
               <span className="font-semibold text-teal-700 dark:text-teal-300">📘 Skill</span>
@@ -152,6 +164,7 @@ export default async function SkillsLibraryPage({ params, searchParams }: Props)
                             ) : (
                               s.readOnly && <span className="chip text-[11px]" title="Read-only">🔒 Read-only</span>
                             )}
+                            {s.source && <span className="chip text-[11px]" title={s.source}>⤓ Imported from {importedFrom(s.source)}</span>}
                           </span>
                           <span className="mt-1 line-clamp-2 block text-[13px] text-[var(--muted)]">{s.description}</span>
                         </span>

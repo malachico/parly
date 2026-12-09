@@ -147,3 +147,9 @@ export function mentionedIn(
   );
   return [...named, ...roles].sort((a, b) => b.label.length - a.label.length);
 }
+
+/** "claude-code:~/x/SKILL.md" → "Claude Code"; unknown agents show their raw prefix. */
+export function importedFrom(source: string): string {
+  const agent = source.split(':')[0] || source;
+  return ({ 'claude-code': 'Claude Code', codex: 'Codex', cursor: 'Cursor' } as Record<string, string>)[agent] ?? agent;
+}

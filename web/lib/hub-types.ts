@@ -601,6 +601,8 @@ export interface SkillSummaryView {
   description: string;
   type: SkillType;
   builtin?: boolean;
+  /** Where an imported skill came from, e.g. claude-code. */
+  source?: string;
   readOnly: boolean;
   whereUsed: SkillWhereUsed;
   steps?: ProcessStepView[];
@@ -609,6 +611,8 @@ export interface SkillSummaryView {
 /** GET /me/skills/:id: full skill or process record with resolved step skillNames, readOnly, and whereUsed. */
 export interface SkillDetailView extends SkillSummaryView {
   instructions?: string;
+  /** Companion text files stored with an imported skill; never run. */
+  files?: Array<{ path: string; content: string }>;
   steps?: ProcessStepView[];
   createdBy: string;
   createdAt: string;

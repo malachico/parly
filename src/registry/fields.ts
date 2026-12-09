@@ -1,6 +1,6 @@
 import { HubError } from '../lib/errors.js';
 
-const SKILL_INSTRUCTIONS_MAX = 8000;
+const SKILL_INSTRUCTIONS_MAX = 40_000;
 const MAX_SKILL_DESCRIPTION = 300;
 
 /** True for ids the DB accepts as a document path segment (not throw on `.doc(id)`). */
