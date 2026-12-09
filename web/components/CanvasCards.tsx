@@ -26,8 +26,11 @@ export function CanvasCards({ ws, guest, teams, agentsById, meId, onLog, onAdd, 
   // A new team from a phone (the canvas's new-team flow, as a card): its frame goes below the others, and its conversation opens.
   const below = teams.reduce((y, t) => Math.max(y, t.canvas.y + t.canvas.h), 0);
   const newTeamBox = { x: 40, y: below ? below + 60 : 40, w: 580, h: 420 };
-  const newTeamCreated = (channelId: string) => {
+  // What the new team's template couldn't set up, kept at the top of the list until closed.
+  const [missed, setMissed] = useState('');
+  const newTeamCreated = (channelId: string, _box?: unknown, missedLine?: string) => {
     setNewTeamKey((k) => k + 1);
+    setMissed(missedLine ?? '');
     if (onCreated) onCreated(channelId);
     else router.push(channelHref(ws, channelId, { panel: 'channel' }));
   };
@@ -69,6 +72,14 @@ export function CanvasCards({ ws, guest, teams, agentsById, meId, onLog, onAdd, 
       className="absolute inset-0 z-[15] overflow-y-auto bg-[var(--bg)] px-4 pt-20 pb-10"
     >
       <ul className="mx-auto flex max-w-xl flex-col gap-3">
+        {missed && (
+          <li role="alert" className="flex items-start gap-2 rounded-[16px] border border-[var(--border)] bg-[var(--subtle)] p-3 text-sm">
+            <span className="min-w-0 flex-1 break-words">{missed}</span>
+            <button type="button" onClick={() => setMissed('')} aria-label="Dismiss" className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--border)]">
+              <Icon name="close" size={14} />
+            </button>
+          </li>
+        )}
         {onboarding && <li>{onboarding}</li>}
         {teams.map((t, i) => {
           const members = t.members.flatMap((id) => agentsById.get(id) ?? []).sort((a, b) => Number(a.kind === 'human') - Number(b.kind === 'human'));

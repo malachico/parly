@@ -593,3 +593,27 @@ export async function connectedToolkits(): Promise<string[]> {
     return [];
   }
 }
+
+/** New team dialog: the login page for one app, opened in a popup. After it, the popup lands on that app's page. */
+export async function appLoginUrl(ws: string, toolkit: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  try {
+    const { url } = await hub<{ url: string }>(`/me/tools/${encodeURIComponent(toolkit)}/connect`, {
+      method: 'POST',
+      body: { callbackUrl: `${await siteOrigin()}/apps/connected?next=${encodeURIComponent(appsHref(ws, toolkit))}` },
+    });
+    return { ok: true, url };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** New team dialog's tool picker: the popular apps, or a search across all of them. Empty if the hub can't say. */
+export async function findApps(q: string): Promise<{ slug: string; name: string; logo?: string; description?: string; connectable: boolean; keyed?: boolean }[]> {
+  const query = q.trim();
+  try {
+    const tools = await hub<MyTools>(`/me/tools${query ? `?q=${encodeURIComponent(query)}` : ''}`);
+    return ((query ? tools.results : tools.popular) ?? []).map(({ slug, name, logo, description, connectable, keyed }) => ({ slug, name, logo, description, connectable, keyed }));
+  } catch {
+    return [];
+  }
+}

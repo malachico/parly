@@ -112,7 +112,7 @@ export const CanvasWorld = memo(function CanvasWorld({
   onFlyToBox: (box: CanvasBox, scale?: number) => void;
   onOpenTeam: (channelId: string) => void;
   onOpenCreature: (agentId: string) => void;
-  onCreatedNewTeam: (channelId: string, box: CanvasBox) => void;
+  onCreatedNewTeam: (channelId: string, box: CanvasBox, missed?: string) => void;
   onCancelNewTeam: () => void;
 }) {
   return (

@@ -1,18 +1,20 @@
 'use client';
 
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
-import { appsHref, connectAppHref, wsHref } from '@/lib/routes';
+import { wsHref } from '@/lib/routes';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
 import { PeoplePicker } from '@/components/PeoplePicker';
 import {
   addMyAgentHere,
+  appLoginUrl,
   channelTemplatesEnabled,
   connectedToolkits,
   createCanvasTeam,
   createChannelFromTemplate,
   editTeamTemplate,
+  findApps,
   generateTeamTemplate,
   type TemplateFailure,
 } from '@/lib/actions';
@@ -161,6 +163,16 @@ const secondary = 'h-10 rounded-[10px] border border-[var(--border-strong)] bg-[
 const teamSize = (t: ChannelTemplate) =>
   [plural(t.roles.length, 'role', 'roles'), plural(t.skills.length, 'skill', 'skills'), plural(t.processes.length, 'process', 'processes')].join(' · ');
 
+/** One line for the toast after a team is made: which roles, skills or processes didn't take, and why. */
+function missedLine(failed: TemplateFailure[], roleName: (key: string) => string): string {
+  const what = failed.map((f) => {
+    const [kind, name] = f.key.startsWith('skill:') ? ['skill', f.key.slice(6)] : f.key.startsWith('process:') ? ['process', f.key.slice(8)] : f.key === 'context' ? ['', 'Team context'] : ['role', roleName(f.key)];
+    const why = f.code === 'no_credits' ? (kind === 'role' ? 'no credits: add an agent from the bench' : 'no credits') : f.reason;
+    return `${kind && kind !== 'role' ? `The ${name} ${kind}` : name} (${why})`;
+  });
+  return `Team made, but some of it didn't take: ${what.join('; ')}`;
+}
+
 /**
  * Screen 5 (NewTeam.dc.html): draw a frame and set up the team in up to three steps — its name, then blank, a
  * template or "Describe your team" (the hub's model drafts one), then who fills each role (a new cloud agent by default).
@@ -176,11 +188,12 @@ export function NewTeamDialog({
 }: {
   ws: string;
   box: CanvasBox;
-  /** A plain block in a card (the phone's cards), not a full-screen overlay. */
+  /** A plain block in a card (the phone's cards), not a modal. */
   inline?: boolean;
   /** The workspace's agents (not people): who can fill a template role. */
   agents: (AvatarOf & { name: string })[];
-  onCreated: (channelId: string, box: CanvasBox) => void;
+  /** `missed`: what of the template didn't take (a role with no credits, say), one line for a toast; the dialog closes either way. */
+  onCreated: (channelId: string, box: CanvasBox, missed?: string) => void;
   onCancel: () => void;
 }) {
   const [step, setStep] = useState<Step>('name');
@@ -193,12 +206,12 @@ export function NewTeamDialog({
   const [changeError, setChangeError] = useState<string | null>(null);
   const [changing, startChange] = useTransition();
   const [connected, setConnected] = useState<Set<string> | null>(null);
+  const [pickingTools, setPickingTools] = useState(false);
+  const login = useAppLogin(ws, () => void connectedToolkits().then((slugs) => setConnected(new Set(slugs))));
   /** The hub's channelTemplates flag; null until it answers (treated as off). */
   const [templatesOn, setTemplatesOn] = useState<boolean | null>(null);
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
-  /** Made, but some roles, skills or processes didn't take: say which, then open the team. */
-  const [partial, setPartial] = useState<{ channelId: string; failed: TemplateFailure[] } | null>(null);
   const [pending, startTransition] = useTransition();
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -220,10 +233,9 @@ export function NewTeamDialog({
       .replace(/^-+|-+$/g, '') || 'new-team';
 
   // Each step's heading takes focus, so a screen reader hears where it is (the name input has autoFocus on step 1).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: partial is a re-run trigger, so the failure list's heading takes focus too
   useEffect(() => {
     if (step !== 'name') heading.current?.focus();
-  }, [step, partial]);
+  }, [step]);
 
   const go = (next: Step) => {
     setError(null);
@@ -246,8 +258,7 @@ export function NewTeamDialog({
     startTransition(async () => {
       const res = await createChannelFromTemplate(ws, edited ?? template.id, name.trim(), picks, box);
       if (!res.ok) return setError(`Couldn't create the team. Nothing was saved. Try again. (${res.error})`);
-      if (res.failed.length) return setPartial({ channelId: res.channelId, failed: res.failed });
-      onCreated(res.channelId, box);
+      onCreated(res.channelId, box, res.failed.length ? missedLine(res.failed, roleName) : undefined);
     });
   };
 
@@ -290,23 +301,10 @@ export function NewTeamDialog({
 
   const roleName = (key: string) => template?.roles.find((r) => r.key === key)?.name ?? key;
   const fresh = template ? newAgentCount(template, picks) : 0;
-  const title = partial ? 'Team created' : step === 'name' ? 'Name the team' : step === 'template' ? 'Start from' : 'Who fills each role?';
+  const title = step === 'name' ? 'Name the team' : step === 'template' ? 'Start from' : 'Who fills each role?';
 
   let body: React.ReactNode;
-  if (partial) {
-    body = (
-      <>
-        <p className="m-0 text-sm text-[var(--fg-soft)]">#{slug} is ready, but some of it didn&rsquo;t take:</p>
-        <ul className="m-0 flex flex-col gap-1 pl-4 text-sm">
-          {partial.failed.map((f) => (
-            <li key={f.key}>
-              <b>{roleName(f.key)}</b>: {f.code === 'no_credits' ? 'no credits for a new cloud agent. Add one from the bench instead.' : f.reason}
-            </li>
-          ))}
-        </ul>
-      </>
-    );
-  } else if (step === 'name') {
+  if (step === 'name') {
     body = (
       <>
         <label className="flex flex-col gap-1.5 text-[13px] text-[var(--fg-soft)]">
@@ -401,6 +399,7 @@ export function NewTeamDialog({
           {edited?.id === 'custom' ? 'Drafted from your description: ' : ''}
           {teamSize(template)}. The context, skills and processes are set up with the channel.
         </p>
+        {login.note}
         <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
           {template.roles.map((r, i) => {
             const pick = picks[r.key] ?? 'new';
@@ -424,7 +423,7 @@ export function NewTeamDialog({
                   <span className="text-sm">
                     <b>{r.name}</b> <span className="text-xs text-[var(--fg-soft)]">{r.blurb}</span>
                   </span>
-                  <PeoplePicker inline
+                  <PeoplePicker
                     label={`Who fills ${r.name}`}
                     hideLabel
                     kind="agents"
@@ -446,14 +445,20 @@ export function NewTeamDialog({
                             ✓ {TOOL_LABELS[s] ?? s}
                           </span>
                         ) : (
-                          <a key={s} href={connectAppHref(ws, s)} target="_blank" rel="noopener" className="rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 underline-offset-2 hover:underline">
-                            Connect {TOOL_LABELS[s] ?? s}
-                          </a>
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => login.open(s)}
+                            disabled={login.busy === s}
+                            className="rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 underline-offset-2 hover:underline disabled:opacity-60"
+                          >
+                            {login.busy === s ? 'Signing in…' : `Connect ${TOOL_LABELS[s] ?? s}`}
+                          </button>
                         ),
                       )}
-                      <a href={appsHref(ws)} target="_blank" rel="noopener" className="px-1 py-0.5 text-[var(--accent)] underline-offset-2 hover:underline">
+                      <button type="button" onClick={() => setPickingTools(true)} className="px-1 py-0.5 text-[var(--accent)] underline-offset-2 hover:underline">
                         + Connect more tools
-                      </a>
+                      </button>
                     </span>
                   )}
                 </span>
@@ -496,6 +501,7 @@ export function NewTeamDialog({
           {fresh ? `Creates ${plural(fresh, 'new cloud agent', 'new cloud agents')}. They use credits only when they work.` : 'No new agents.'}{' '}
           Connect tools now or later from Apps.
         </p>
+        {pickingTools && <ToolPicker onClose={() => setPickingTools(false)} connected={connected} login={login} />}
       </>
     );
   }
@@ -534,12 +540,18 @@ export function NewTeamDialog({
         className={
           inline
             ? 'flex flex-col gap-3'
-            : 'canvas-pop fixed inset-0 z-[70] flex flex-col overflow-y-auto bg-[var(--surface)] px-4 py-8 md:py-12'
+            : 'fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm'
         }
       >
-        <div className={inline ? undefined : 'mx-auto w-full max-w-2xl'}>
+        <div
+          className={
+            inline
+              ? undefined
+              : 'canvas-pop max-h-[90dvh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_24px_60px_rgba(23,22,28,0.2)] sm:p-6'
+          }
+        >
         <form onSubmit={submit} className="flex flex-col gap-3">
-          {!partial && templatesOn && (
+          {templatesOn && (
             <ol aria-label="Steps" className="m-0 flex list-none gap-1.5 p-0 text-xs text-[var(--muted)]">
               {STEPS.map((s, i) => (
                 <li key={s.id} aria-current={s.id === step ? 'step' : undefined} className={s.id === step ? 'font-semibold text-[var(--fg)]' : ''}>
@@ -549,7 +561,7 @@ export function NewTeamDialog({
               ))}
             </ol>
           )}
-          <h2 id="new-team-title" ref={heading} tabIndex={-1} className={`m-0 text-base font-bold outline-none ${step === 'name' && !partial ? 'sr-only' : ''}`}>
+          <h2 id="new-team-title" ref={heading} tabIndex={-1} className={`m-0 text-base font-bold outline-none ${step === 'name' ? 'sr-only' : ''}`}>
             {title}
           </h2>
           {body}
@@ -559,26 +571,18 @@ export function NewTeamDialog({
             </p>
           )}
           <div className="flex justify-end gap-2">
-            {partial ? (
-              <button type="button" onClick={() => onCreated(partial.channelId, box)} className={primary}>
-                Open team
-              </button>
-            ) : (
-              <>
-                <button type="button" onClick={step === 'name' ? onCancel : () => go(back)} disabled={pending} className={secondary}>
-                  {step === 'name' ? 'Cancel' : 'Back'}
-                </button>
-                <button type="submit" disabled={pending || !name.trim() || templatesOn === null} className={primary}>
-                  {nextLabel}
-                </button>
-              </>
-            )}
+            <button type="button" onClick={step === 'name' ? onCancel : () => go(back)} disabled={pending} className={secondary}>
+              {step === 'name' ? 'Cancel' : 'Back'}
+            </button>
+            <button type="submit" disabled={pending || !name.trim() || templatesOn === null} className={primary}>
+              {nextLabel}
+            </button>
           </div>
         </form>
         </div>
       </div>
   );
-  // Full screen, outside the zoomed canvas: inside it the dialog shrank with the zoom.
+  // A big modal over the page, outside the zoomed canvas: inside it the dialog shrank with the zoom.
   return inline ? <section aria-label="New team">{dialog}</section> : createPortal(dialog, document.body);
 }
 
@@ -724,5 +728,154 @@ export function ConfirmTeamMemberDialog({
         </div>
       </div>
     </div>
+  );
+}
+
+type AppLogin = { open: (slug: string) => void; busy: string | null; note: ReactNode };
+
+/**
+ * Connects an app the way Apps does, without leaving the dialog: its login page in a popup.
+ * When the popup closes (or the window regains focus) `onDone` re-reads what's connected.
+ */
+function useAppLogin(ws: string, onDone: () => void): AppLogin {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ error: string } | { blocked: string } | null>(null);
+  const watch = useRef<ReturnType<typeof setInterval> | null>(null);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    const refresh = () => done.current();
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      if (watch.current) clearInterval(watch.current);
+    };
+  }, []);
+  async function open(slug: string) {
+    setProblem(null);
+    setBusy(slug);
+    // Open the window now, in the click, so the browser doesn't block it; the login URL comes after.
+    const win = window.open('', 'parly-app-login', 'popup,width=560,height=720');
+    const res = await appLoginUrl(ws, slug);
+    setBusy(null);
+    if (!res.ok) {
+      win?.close();
+      setProblem({ error: res.error });
+      return;
+    }
+    if (!win || win.closed) {
+      setProblem({ blocked: res.url });
+      return;
+    }
+    win.location.href = res.url;
+    if (watch.current) clearInterval(watch.current);
+    watch.current = setInterval(() => {
+      if (!win.closed) return;
+      if (watch.current) clearInterval(watch.current);
+      watch.current = null;
+      done.current();
+    }, 500);
+  }
+  const note = problem ? (
+    <p role="alert" className="m-0 text-xs text-[var(--bad-fg)]">
+      {'error' in problem ? (
+        `Couldn't start the login: ${problem.error}`
+      ) : (
+        <>
+          Your browser blocked the login window.{' '}
+          <a href={problem.blocked} target="_blank" rel="noopener" className="underline">
+            Open the login
+          </a>
+        </>
+      )}
+    </p>
+  ) : null;
+  return { open: (slug) => void open(slug), busy, note };
+}
+
+type FoundApp = Awaited<ReturnType<typeof findApps>>[number];
+
+/** "Connect more tools": search every app and sign in to one, over the new team dialog. */
+function ToolPicker({ onClose, connected, login }: { onClose: () => void; connected: Set<string> | null; login: AppLogin }) {
+  const [q, setQ] = useState('');
+  const [apps, setApps] = useState<FoundApp[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => void findApps(q).then((found) => live && setApps(found)), q.trim() ? 300 : 0);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [q]);
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal
+      aria-labelledby="tool-picker-title"
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') onClose();
+      }}
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/30 p-4"
+    >
+      <div className="canvas-pop flex max-h-[80dvh] w-full max-w-lg flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_24px_60px_rgba(23,22,28,0.2)]">
+        <div className="flex items-center justify-between gap-2">
+          <h3 id="tool-picker-title" className="m-0 text-base font-bold">
+            Connect tools
+          </h3>
+          <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-sm text-[var(--muted)] hover:text-[var(--fg)]">
+            Done
+          </button>
+        </div>
+        <input
+          autoFocus
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search apps…"
+          aria-label="Search apps"
+          className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-sm"
+        />
+        {login.note}
+        <ul className="m-0 flex min-h-0 list-none flex-col gap-1 overflow-y-auto p-0">
+          {apps === null ? (
+            <li className="px-1 py-2 text-sm text-[var(--muted)]">Loading…</li>
+          ) : apps.length === 0 ? (
+            <li className="px-1 py-2 text-sm text-[var(--muted)]">{q.trim() ? 'No apps match.' : 'No apps to show.'}</li>
+          ) : (
+            apps.map((a) => (
+              <li key={a.slug} className="flex items-center gap-3 rounded-lg px-1 py-1.5">
+                {a.logo ? (
+                  <img src={a.logo} alt="" width={28} height={28} className="size-7 shrink-0 rounded-md object-contain" loading="lazy" referrerPolicy="no-referrer" />
+                ) : (
+                  <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-md bg-[var(--border)] text-xs font-bold uppercase">
+                    {a.name.slice(0, 1)}
+                  </span>
+                )}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm font-semibold">{a.name}</span>
+                  {a.description && <span className="truncate text-xs text-[var(--muted)]">{a.description}</span>}
+                </span>
+                {connected?.has(a.slug) ? (
+                  <span className="text-xs text-[var(--muted)]">✓ Connected</span>
+                ) : a.connectable ? (
+                  <button
+                    type="button"
+                    onClick={() => login.open(a.slug)}
+                    disabled={login.busy === a.slug}
+                    title={a.keyed ? `Opens Composio's page, where you paste your ${a.name} key. It's kept there, never in Parly.` : undefined}
+                    className="rounded-full border border-[var(--border-strong)] px-3 py-1 text-xs font-semibold hover:bg-[var(--border)] disabled:opacity-60"
+                  >
+                    {login.busy === a.slug ? 'Signing in…' : a.keyed ? 'Add key' : 'Connect'}
+                  </button>
+                ) : null}
+              </li>
+            ))
+          )}
+        </ul>
+      </div>
+    </div>,
+    document.body,
   );
 }

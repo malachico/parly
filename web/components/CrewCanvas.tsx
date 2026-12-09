@@ -225,6 +225,8 @@ export function CrewCanvas({
   const [dropRole, setDropRole] = useState('');
   const [undoToast, setUndoToast] = useState<UndoAction | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // What a new team's template couldn't set up: stays until closed (the undo toast hides after 7s).
+  const [missedNote, setMissedNote] = useState('');
 
   // Dragging state: either panning the viewport, dragging a creature, or moving/resizing a team frame.
   const [pan, setPan] = useState<{ sx: number; sy: number; tx0: number; ty0: number } | null>(null);
@@ -968,8 +970,9 @@ export function CrewCanvas({
         onFlyToBox={flyToBox}
         onOpenTeam={(channelId) => pushPanel(channelHref(ws, channelId))}
         onOpenCreature={(agentId) => pushPanel(agentId === me.id ? agentHref(ws, agentId) : dmHref(ws, agentId))}
-        onCreatedNewTeam={(chId, createdBox) => {
+        onCreatedNewTeam={(chId, createdBox, missed) => {
           if (isFirstRun && hasAgents) setAddTo(chId);
+          setMissedNote(missed ?? '');
           setShowNewTeam(false);
           setShowBench(true);
           flyToBox(createdBox, 1.0);
@@ -1160,12 +1163,23 @@ export function CrewCanvas({
         openMessage={(h) => pushPanel(chatHref(ws, h.key, { ...(h.thread ? { thread: h.thread } : {}), at: h.message.id }))}
       />
 
-      {/* Undo toast (Canvas.dc.html) */}
+      {/* A new team's setup failures, then the undo toast (Canvas.dc.html), stacked at the bottom. */}
+      <div className="pointer-events-none absolute bottom-4 left-1/2 z-50 flex w-max max-w-[min(90vw,40rem)] -translate-x-1/2 flex-col items-center gap-2">
+      {missedNote && (
+        <div
+          role="alert"
+          onPointerDown={(e) => e.stopPropagation()}
+          className="canvas-pop pointer-events-auto flex items-start gap-3 rounded-xl bg-[var(--fg)] px-4 py-2.5 text-sm text-[var(--bg)] shadow-[0_14px_30px_rgba(23,22,28,0.25)]"
+        >
+          <span className="min-w-0 break-words">{missedNote}</span>
+          <IconButton icon="close" label="Dismiss" iconSize={16} onClick={() => setMissedNote('')} className="size-7 shrink-0 cursor-pointer rounded-lg text-[var(--bg)]" />
+        </div>
+      )}
       {undoToast && (
         <div
           role="status"
           onPointerDown={(e) => e.stopPropagation()}
-          className="canvas-pop absolute bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3.5 rounded-xl bg-[var(--fg)] px-4 py-2.5 text-sm text-[var(--bg)] shadow-[0_14px_30px_rgba(23,22,28,0.25)]"
+          className="canvas-pop pointer-events-auto flex items-center gap-3.5 rounded-xl bg-[var(--fg)] px-4 py-2.5 text-sm text-[var(--bg)] shadow-[0_14px_30px_rgba(23,22,28,0.25)]"
         >
           <span>{undoToast.text}</span>
           {(undoToast.addChannelId || undoToast.removeChannelId || undoToast.boxes) && (
@@ -1179,6 +1193,7 @@ export function CrewCanvas({
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }

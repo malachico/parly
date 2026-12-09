@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
 
 export type Person = AvatarOf & { name: string; hint?: string };
@@ -60,6 +60,12 @@ export function PeoplePicker({
   const [query, setQuery] = useState('');
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // A dropdown inside a scrolling card (the new-team modal) would open past the fold; bring it into view.
+  useEffect(() => {
+    if (open && !inline) listRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [open, inline]);
 
   // ponytail: 120ms debounce on a local filter; becomes a server search if lists outgrow memory.
   useEffect(() => {
@@ -88,6 +94,7 @@ export function PeoplePicker({
 
   const list = (
     <ul
+      ref={listRef}
       id={listId}
       role="listbox"
       aria-label={label}
