@@ -5,38 +5,23 @@ import { agentOf, requireAgent } from '../lib/auth.js';
 import { HubError } from '../lib/errors.js';
 import { BILLING, CREDIT_MICROS, TEAM_MIN_SEATS, limitsOf, type BillingRecord } from '../lib/plans.js';
 import { isCompanyOwner } from '../billing/company.js';
+import {
+  COMPANY_INVITES,
+  REMOVAL_CLAIM_MS,
+  addCompanyInvite,
+  claimMemberRemoval,
+  finishMemberRemoval,
+  joinCompany,
+  removeCompanyInvite,
+  seatLimit,
+  seatsUsed,
+  type CompanyInvite,
+} from '../billing/companyStore.js';
 import { FieldValue, isAlreadyExists } from '../db/types.js';
 import type { AgentRecord } from '../registry/types.js';
 import { json, str } from './helpers.js';
 
-/** Pending company invites, doc id `${companyId}:${email}`. Not `invites`: sign-in consumes every row there. */
-const COMPANY_INVITES = 'companyInvites';
-
-interface CompanyInvite {
-  companyId: string;
-  email: string;
-  invitedBy: string;
-  createdAt: number;
-  /** Claimed by an accept in progress (ms, and who): revoking is refused until it finishes or the claim expires. */
-  acceptingAt?: number;
-  acceptingBy?: string;
-}
-
-/** A removal or accept claim older than this is abandoned (the hub died mid-way) and can be retaken. */
-const REMOVAL_CLAIM_MS = 60_000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** Seats a company may fill (owners, members and pending invites): Team's paid seats, else none. */
-function seatLimit(rec: BillingRecord | undefined): number {
-  const plan = limitsOf(rec, 0).plan;
-  if (plan === 'team') return Math.max(TEAM_MIN_SEATS, rec?.seats ?? 0);
-  return 0;
-}
-
-/** Seats taken: each owner and member once (an owner linked as a member too counts once), plus pending invites. */
-function seatsUsed(rec: BillingRecord | undefined, memberIds: string[], pending: number): number {
-  return new Set([...(rec?.owners ?? []), ...memberIds]).size + pending;
-}
 
 /**
  * Lowers a Team's subscription to who is left (owners and members, `gone` not counted as a member, nor as an owner when
@@ -185,9 +170,6 @@ export function companiesRoutes(router: Router, hub: HubService): void {
   const active = (rec: BillingRecord | undefined) => limitsOf(rec, 0).plan === 'team';
   /** The company I own (one per owner), if any. */
   const ownedBy = async (personId: string) => (await billing.where('owners', 'array-contains', personId).limit(1).get()).docs[0]?.id;
-  /** An unpaid draft (an abandoned Team checkout): never subscribed, no balance, `me` its only owner and nobody else linked. */
-  const isDraft = (rec: BillingRecord | undefined, me: string, linked: string[]) =>
-    !!rec && !active(rec) && !rec.paddleSubscriptionId && !rec.extraMicros && rec.owners?.length === 1 && rec.owners[0] === me && linked.every((m) => m === me);
 
   /** One seat change at a time per company in this instance; recount() covers changes racing on another instance. */
   const queues = new Map<string, Promise<unknown>>();
@@ -354,18 +336,7 @@ export function companiesRoutes(router: Router, hub: HubService): void {
       const email = str((req.body ?? {}).email)?.trim().toLowerCase();
       if (!email || !EMAIL.test(email)) throw new HubError('invalid', 'A valid email is required');
       hub.registry.inviteLimiter?.hit(me.id); // re-sends count too: each one mails
-      await db.runTransaction(async (tx) => {
-        const fresh = (await tx.get(billing.doc(id))).data() as BillingRecord | undefined;
-        const old = (await tx.get(invites.doc(`${id}:${email}`))).data() as CompanyInvite | undefined;
-        if (old?.acceptingAt && Date.now() - old.acceptingAt < REMOVAL_CLAIM_MS) throw new HubError('conflict', 'This invite is being accepted right now');
-        const max = seatLimit(fresh);
-        if (!max) throw new HubError('invalid', 'Inviting people needs an active Team plan');
-        const memberDocs = (await tx.get(agents.where('billingAccountId', '==', id))).docs;
-        if (memberDocs.some((d) => (d.data() as AgentRecord).email === email)) throw new HubError('conflict', `${email} is already a member`);
-        const pending = (await tx.get(invites.where('companyId', '==', id))).docs.filter((d) => d.id !== `${id}:${email}`).length;
-        if (seatsUsed(fresh, memberDocs.map((d) => d.id), pending) + 1 > max) throw new HubError('plan_limit', `All ${max} seats are taken. Add seats, or revoke an invite or remove a member first.`);
-        tx.set(invites.doc(`${id}:${email}`), { companyId: id, email, invitedBy: me.id, createdAt: Date.now() } satisfies CompanyInvite);
-      });
+      await addCompanyInvite(db, id, email, me);
       hub.registry
         .mailInvite?.({ email, workspaceName: await companyName(id, rec), invitedByName: me.name, company: true })
         .catch((err) => console.error('company invite email failed', err));
@@ -412,51 +383,21 @@ export function companiesRoutes(router: Router, hub: HubService): void {
       const invite = invites.doc(`${id}:${email}`);
       // Checked and the invite claimed (so it can't be revoked meanwhile), then Pro cancelled, then checked again and written.
       // A failure between the two (seats filled by an earlier claim's join, or ownership changed) undoes the Pro cancel.
-      let from: string | undefined;
-      const join = (write: boolean) =>
-        db.runTransaction(async (tx) => {
-          const now = Date.now();
-          const fresh = (await tx.get(agents.doc(me.id))).data() as AgentRecord | undefined;
-          if (fresh?.billingAccountId === id) return false;
-          const drafts: string[] = [];
-          for (const d of (await tx.get(billing.where('owners', 'array-contains', me.id))).docs) {
-            if (d.id === id) continue;
-            const linked = (await tx.get(agents.where('billingAccountId', '==', d.id))).docs.map((a) => a.id);
-            if (!isDraft(d.data() as BillingRecord, me.id, linked)) throw new HubError('conflict', 'You own another company, so you can’t join this one');
-            drafts.push(d.id);
-          }
-          const inv = (await tx.get(invite)).data() as CompanyInvite | undefined;
-          if (!inv) throw new HubError('not_found', 'No invite to this company for your email');
-          if (!write && inv.acceptingBy !== me.id && inv.acceptingAt && now - inv.acceptingAt < REMOVAL_CLAIM_MS) throw new HubError('conflict', 'This invite is already being accepted');
-          const target = (await tx.get(billing.doc(id))).data() as BillingRecord | undefined;
-          const members = (await tx.get(agents.where('billingAccountId', '==', id))).docs.map((d) => d.id);
-          // My invite becomes my seat (one I already hold if I own it); other pending invites only reserve theirs.
-          if (seatsUsed(target, [...members, me.id], 0) > seatLimit(target)) throw new HubError('plan_limit', 'This company has no free seat. Ask its owner to add one.');
-          if (!write) {
-            tx.update(invite, { acceptingAt: now, acceptingBy: me.id });
-            return true;
-          }
-          for (const d of drafts) tx.delete(billing.doc(d));
-          tx.update(agents.doc(me.id), { billingAccountId: id });
-          tx.delete(invite);
-          from = drafts.includes(fresh?.billingAccountId ?? '') ? undefined : fresh?.billingAccountId;
-          return true;
-        });
       // Team covers me from now on; Paddle's update then marks my Pro cancelled at period end.
-      if (await join(false)) {
+      if ((await joinCompany(db, id, email, me, false)).joined) {
         let cancelled = false;
+        let left: string | undefined;
         // A stale undo owed from an earlier failed join must not revert the cancel made now.
         await billing.doc(me.id).update({ proRestorePending: FieldValue.delete() }).catch(() => {});
         try {
           cancelled = await hub.billing.cancelAtPeriodEnd(me.id);
-          await join(true);
+          left = (await joinCompany(db, id, email, me, true)).from;
         } catch (err) {
           // Not joined: my Pro goes on (only a cancel made here is undone). The claim goes first, or the undo would see it and re-cancel.
           await invite.update({ acceptingAt: FieldValue.delete(), acceptingBy: FieldValue.delete() }).catch(() => {});
           if (cancelled) await restorePro(hub, me.id);
           throw err;
         }
-        const left = from;
         if (left) await serial(left, () => recount(left));
       }
       return { companyId: id };
@@ -472,12 +413,7 @@ export function companiesRoutes(router: Router, hub: HubService): void {
       const id = String(req.params.id);
       const email = String(req.params.email).toLowerCase();
       if (email !== me.email && !(await company(id, me)).owner) throw new HubError('forbidden', "Only the company's owners or the invitee remove an invite");
-      await db.runTransaction(async (tx) => {
-        const ref = invites.doc(`${id}:${email}`);
-        const inv = (await tx.get(ref)).data() as CompanyInvite | undefined;
-        if (inv?.acceptingAt && Date.now() - inv.acceptingAt < REMOVAL_CLAIM_MS) throw new HubError('conflict', 'This invite is being accepted right now');
-        if (inv) tx.delete(ref);
-      });
+      await removeCompanyInvite(db, id, email);
       return { companyId: id, email };
     }),
   );
@@ -497,24 +433,7 @@ export function companiesRoutes(router: Router, hub: HubService): void {
       const self = personId === me.id;
       // Reauthorize, revalidate and claim the removal in one transaction, so a duplicate or concurrent removal of the same
       // person gets 404/409 and Paddle is called once. Paddle is called outside any transaction (callbacks may retry).
-      const now = Date.now();
-      const claim = await db.runTransaction(async (tx) => {
-        const target = (await tx.get(agents.doc(personId))).data() as AgentRecord | undefined;
-        const rec = (await tx.get(billing.doc(id))).data() as BillingRecord | undefined;
-        const owns = self && !!rec?.owners?.includes(me.id);
-        if (!self && !rec?.owners?.includes(me.id)) throw new HubError('forbidden', "Only the company's owners remove members");
-        if (owns && rec!.owners!.length === 1) {
-          const linked = (await tx.get(agents.where('billingAccountId', '==', id))).docs.map((d) => d.id);
-          if (!isDraft(rec, me.id, linked)) throw new HubError('conflict', "You're this company's only owner, so you can't leave it");
-          tx.delete(billing.doc(id));
-          if (target?.billingAccountId === id) tx.update(agents.doc(personId), { billingAccountId: FieldValue.delete() });
-          return undefined;
-        }
-        if (target?.billingAccountId !== id && !owns) throw new HubError('not_found', 'Not a member of this company');
-        if (target?.removingAt && now - Date.parse(target.removingAt) < REMOVAL_CLAIM_MS) throw new HubError('conflict', 'This member is already being removed');
-        tx.update(agents.doc(personId), { removingAt: new Date(now).toISOString() });
-        return { owns };
-      });
+      const claim = await claimMemberRemoval(db, id, personId, me, self);
       if (!claim) return { companyId: id, personId };
       await serial(id, async () => {
         let seats: number | undefined;
@@ -524,13 +443,7 @@ export function companiesRoutes(router: Router, hub: HubService): void {
           await agents.doc(personId).update({ removingAt: FieldValue.delete() });
           throw err;
         }
-        await db.runTransaction(async (tx) => {
-          const target = (await tx.get(agents.doc(personId))).data() as AgentRecord | undefined;
-          tx.update(agents.doc(personId), target?.billingAccountId === id ? { billingAccountId: FieldValue.delete(), removingAt: FieldValue.delete() } : { removingAt: FieldValue.delete() });
-          if (claim.owns) tx.update(billing.doc(id), { owners: FieldValue.arrayRemove(me.id) });
-          // Paddle's subscription.updated confirms it; the next change recounts anyway.
-          if (seats !== undefined) tx.update(billing.doc(id), { seats });
-        });
+        await finishMemberRemoval(db, id, personId, me, claim.owns, seats);
         await recount(id);
       });
       return { companyId: id, personId };

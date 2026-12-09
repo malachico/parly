@@ -2,9 +2,11 @@ import { decisionsAgentRanker, vertexAgentRanker } from './apps/appAgents.js';
 import { Computers, noDriver, type ComputerDriver } from './computers/computers.js';
 import { GkeDriver } from './computers/gkeDriver.js';
 import { SlackBridge } from './slack/bridge.js';
+import { slackRouter } from './slack/routes.js';
 import { SlackOAuth } from './slack/oauth.js';
 import { SlackStore } from './slack/store.js';
 import { TelegramBridge } from './telegram/bridge.js';
+import { telegramRouter } from './telegram/routes.js';
 import { TelegramStore } from './telegram/store.js';
 import { LlmMeter } from './llm/llm.js';
 import { graphExtractor } from './graph/extract.js';
@@ -26,11 +28,11 @@ import { A2AForwarder, type Forwarder } from './hub/forward.js';
 import { CloudAgents, TASK_BUDGET_MICROS, TURN_BUDGET_MICROS, withCloudAgents } from './hub/cloudAgent.js';
 import { makeWebSearch } from './hub/webSearch.js';
 import { makeTeamTemplateEditor, makeTeamTemplateGenerator } from './hub/teamTemplate.js';
-import { Composio, verifyComposioSignature } from './hub/composio.js';
+import { Composio } from './hub/composio.js';
 import { GitHubApp, githubAppEnabled } from './hub/github.js';
 import { GitHubInstalls } from './hub/githubInstalls.js';
 import { GitHubInstallOAuth } from './hub/githubInstallOAuth.js';
-import { verifyGitHubSignature } from './hub/triggers.js';
+import { composioWebhookRouter, githubWebhookRouter } from './hub/triggerRoutes.js';
 import { textWithFiles } from './lib/wire.js';
 import { asAttachment, FILE_BYTES_MAX } from './hub/cloudTools.js';
 import { embed } from './lib/vertex.js';
@@ -38,7 +40,8 @@ import { retryingMemo } from './lib/retryingMemo.js';
 import { parseKey } from './chat/chat.js';
 import { callMcpTool, listMcpTools } from './mcp/inProcess.js';
 import { McpEvents } from './mcp/events.js';
-import { Billing, CREDIT_MICROS, verifyPaddleSignature } from './billing/billing.js';
+import { Billing, CREDIT_MICROS } from './billing/billing.js';
+import { paddleWebhookRouter } from './billing/routes.js';
 import { AI_MARKUP } from './billing/store.js';
 import { payerName } from './billing/payer.js';
 import { HubService } from './hub/hubService.js';
@@ -356,21 +359,6 @@ function pushUrl(config: HubConfig): string {
   return `${config.publicUrl}/internal/push`;
 }
 
-/** A webhook's body as express.raw left it, untouched: signatures are checked over these exact bytes. */
-function rawBody(req: Request): Buffer {
-  return Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-}
-
-/** The signed body parsed as JSON, or undefined once a 400 has been sent. */
-function rawJson<T>(raw: Buffer, res: Response): T | undefined {
-  try {
-    return JSON.parse(raw.toString('utf8')) as T;
-  } catch {
-    res.status(400).json({ error: 'invalid json' });
-    return undefined;
-  }
-}
-
 export function createApp(deps: AppDeps): { app: express.Express; hub: HubService; oauth?: HubOAuth } {
   const oauthStore = deps.oauthStore ?? oauthStoreFor(deps.db, deps.config);
   const hub = createHub({ ...deps, oauthStore });
@@ -382,73 +370,23 @@ export function createApp(deps: AppDeps): { app: express.Express; hub: HubServic
   // MCP gets room for upload_file's base64 (5MB of bytes is ~6.7MB of base64); everything else stays small.
   // Before the JSON parser: the LLM proxy passes bodies through as they are, and they're large.
   app.use('/llm', llmRouter(hub.llm, deps.config.vertex, (id) => hub.registry.get(id), (ownerId) => void hub.computers.touch(ownerId)));
-  // Paddle signs the raw body too: its webhook sets plans and adds top-ups (billing/billing.ts).
-  if (deps.config.paddle) {
-    const secret = deps.config.paddle.webhookSecret;
-    app.post('/billing/paddle', express.raw({ type: '*/*', limit: '1mb' }), (req, res, next) => {
-      const raw = rawBody(req);
-      if (!verifyPaddleSignature(raw, req.header('paddle-signature'), secret)) return void res.status(401).json({ error: 'bad signature' });
-      const event = rawJson<Parameters<typeof hub.billing.handle>[0]>(raw, res);
-      if (event === undefined) return;
-      hub.billing
-        .handle(event)
-        .then((outcome) => res.json({ ok: true, outcome }), next);
-    });
-  }
-  // Composio signs its trigger events (a new email, …) over the raw body: they reach agents (HubService.onComposioEvent).
+  // Webhooks sign their raw bodies, so these go before the JSON parsers below.
+  // Paddle sets plans and adds top-ups (billing/billing.ts).
+  if (deps.config.paddle) app.use(paddleWebhookRouter(hub.billing, deps.config.paddle.webhookSecret));
+  // Composio trigger events (a new email, …) reach agents (HubService.onComposioEvent).
   if (deps.config.composioWebhookSecret) {
-    const secret = deps.config.composioWebhookSecret;
     hub.triggersEnabled = true;
-    app.post('/composio/events', express.raw({ type: '*/*', limit: '2mb' }), (req, res, next) => {
-      const raw = rawBody(req);
-      const ok = verifyComposioSignature(raw, { id: req.header('webhook-id'), timestamp: req.header('webhook-timestamp'), signature: req.header('webhook-signature') }, secret);
-      if (!ok) return void res.status(401).json({ error: 'bad signature' });
-      const event = rawJson<Record<string, unknown>>(raw, res);
-      if (event === undefined) return;
-      hub.triggerService.onComposioEvent(event).then((outcome) => res.json({ ok: true, outcome }), next);
-    });
+    app.use(composioWebhookRouter(hub.triggerService, deps.config.composioWebhookSecret));
   }
-  // GitHub App webhook: signed over the raw body with X-Hub-Signature-256 (GITHUB_WEBHOOK_SECRET).
+  // GitHub App webhook, X-Hub-Signature-256 (GITHUB_WEBHOOK_SECRET).
   // Fail-closed: missing/empty secret or bad/absent signature returns 401 with no side effects.
   if (deps.config.githubWebhookSecret && hub.githubInstalls) {
     hub.triggersEnabled = true;
     hub.githubTriggersEnabled = true;
   }
-  app.post('/webhooks/github', express.raw({ type: '*/*', limit: '5mb' }), (req, res, next) => {
-    const secret = deps.config.githubWebhookSecret ?? '';
-    const raw = rawBody(req);
-    if (!verifyGitHubSignature(raw, req.header('x-hub-signature-256'), secret)) return void res.status(401).json({ error: 'bad signature' });
-    const payload = rawJson<Record<string, unknown>>(raw, res);
-    if (payload === undefined) return;
-    hub.triggerService
-      .onGitHubEvent({ event: req.header('x-github-event'), deliveryId: req.header('x-github-delivery'), payload })
-      .then((outcome) => res.json({ ok: true, outcome }), next);
-  });
-  // Slack signs the raw body: it's checked before anything parses it.
-  if (hub.slack) {
-    const slack = hub.slack;
-    // Slash commands and interactions are signed the same way, over the raw form body.
-    for (const [path, handle] of [['/slack/commands', slack.command], ['/slack/interactions', slack.interaction]] as const) {
-      app.post(path, express.raw({ type: '*/*', limit: '1mb' }), (req, res, next) => {
-        handle
-          .call(slack, rawBody(req), req.header('x-slack-request-timestamp'), req.header('x-slack-signature'))
-          .then(({ status, body }) => (body === '' ? res.status(status).end() : res.status(status).json(body)), next);
-      });
-    }
-    app.post('/slack/events', express.raw({ type: '*/*', limit: '1mb' }), (req, res, next) => {
-      slack
-        .receive(rawBody(req), req.header('x-slack-request-timestamp'), req.header('x-slack-signature'))
-        .then(({ status, body }) => res.status(status).json(body), next);
-    });
-  }
-  if (hub.telegram) {
-    const telegram = hub.telegram;
-    app.post('/telegram/webhook', express.raw({ type: '*/*', limit: '1mb' }), (req, res, next) => {
-      telegram
-        .receive(rawBody(req), req.header('x-telegram-bot-api-secret-token'))
-        .then(({ status, body }) => res.status(status).json(body), next);
-    });
-  }
+  app.use(githubWebhookRouter(hub.triggerService, deps.config));
+  if (hub.slack) app.use(slackRouter(hub.slack));
+  if (hub.telegram) app.use(telegramRouter(hub.telegram));
   app.use('/mcp', express.json({ limit: '8mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(resolveClientIp(deps.config.proxySecret));
