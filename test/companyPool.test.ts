@@ -32,13 +32,13 @@ describe('pool top-up webhook', () => {
   it("ignores a billingAccountId that is a person's id: credits the buyer, never touches that person", async () => {
     const { b, topup } = billing(['ws']);
     await b.handle(topupEvent('victim') as never);
-    expect(topup).toHaveBeenCalledWith('evt', 'transaction.completed', 'buyer', 'txn', 'ctm', 10_000_000, expect.any(String), undefined);
+    expect(topup).toHaveBeenCalledWith('evt', 'transaction.completed', 'buyer', 'txn', 'ctm', 10_000_000, expect.any(String), undefined, 1);
   });
 
   it('credits a real workspace pool without setting its paddleCustomerId, naming it and owning it by the workspace creator only (not the unverified buyer, not co-owners)', async () => {
     const { b, topup } = billing(['ws']);
     await b.handle(topupEvent('ws') as never);
-    expect(topup).toHaveBeenCalledWith('evt', 'transaction.completed', 'ws', 'txn', undefined, 10_000_000, expect.any(String), { kind: 'company', name: 'Acme', owners: ['o'] });
+    expect(topup).toHaveBeenCalledWith('evt', 'transaction.completed', 'ws', 'txn', undefined, 10_000_000, expect.any(String), { kind: 'company', name: 'Acme', owners: ['o'] }, 1);
   });
 
   it('ignores billingAccountId on anything but a top-up', async () => {

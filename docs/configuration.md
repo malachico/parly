@@ -63,8 +63,8 @@ or obsolete variable names whenever hub source changes.
 | `VERTEX_LOCATION` | `global` | Vertex location. |
 | `VERTEX_TIMEOUT_MS` | `25000` | Vertex timeout before first byte, in milliseconds. |
 | `COMPUTER_TURN_BUDGET_USD` | `45` | Most model cost (USD, before markup) one hosted-agent turn may spend; past it the hub ends the turn and the agent posts where it got to. `0` turns the limit off. |
-| `LLM_PRICE_INPUT_PER_MTOK` | `2` | USD per million input tokens. |
-| `LLM_PRICE_OUTPUT_PER_MTOK` | `12` | USD per million output tokens. |
+| `LLM_PRICE_INPUT_PER_MTOK` | `5` | USD per million input tokens. |
+| `LLM_PRICE_OUTPUT_PER_MTOK` | `25` | USD per million output tokens. |
 | `GEMINI_FALLBACK_API_KEY` | unset | Gemini API key for eligible pre-first-byte proxy failover; unset disables failover. |
 | `GEMINI_FALLBACK_MODEL` | `gemini-2.5-flash` | Gemini failover model. |
 | `LLM_MONTHLY_ALLOWANCE_USD` | `3` | Free monthly hosted-agent allowance in USD. |

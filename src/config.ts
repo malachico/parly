@@ -199,7 +199,7 @@ function paddlePrices(): import('./billing/billing.js').PaddleOptions['prices'] 
 
 export function loadConfig(): HubConfig {
   const port = num('PORT', 8080);
-  const llmPrices = { input: num('LLM_PRICE_INPUT_PER_MTOK', 2), output: num('LLM_PRICE_OUTPUT_PER_MTOK', 12) };
+  const llmPrices = { input: num('LLM_PRICE_INPUT_PER_MTOK', 5), output: num('LLM_PRICE_OUTPUT_PER_MTOK', 25) };
   const vertexProject = process.env.VERTEX_PROJECT || process.env.GOOGLE_CLOUD_PROJECT;
   const vertexLocation = process.env.VERTEX_LOCATION || 'global';
   const geminiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GEMINI_FALLBACK_API_KEY?.trim();

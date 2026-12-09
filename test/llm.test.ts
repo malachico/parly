@@ -38,10 +38,10 @@ async function proxy(
 }
 
 describe('LLM proxy', () => {
-  it('prices output and thoughts as output, cached prompt tokens at a quarter', () => {
+  it('prices output and thoughts as output, cached prompt tokens at 5%', () => {
     expect(costMicros({ input: 2, output: 12 }, { promptTokenCount: 1_000_000 })).toBe(2_000_000);
     expect(costMicros({ input: 2, output: 12 }, { promptTokenCount: 3000, cachedContentTokenCount: 2000, candidatesTokenCount: 400, thoughtsTokenCount: 100 })).toBe(
-      2 * 1000 + 2 * 0.25 * 2000 + 12 * 500,
+      2 * 1000 + 2 * 0.05 * 2000 + 12 * 500,
     );
   });
 
@@ -73,7 +73,7 @@ describe('LLM proxy', () => {
       url: 'https://aiplatform.googleapis.com/v1/projects/proj/locations/global/publishers/google/models/gemini-test:streamGenerateContent?alt=sse',
       auth: 'Bearer ya29.hub',
     });
-    await expect.poll(() => meter.used('owner-stream')).toBeCloseTo(AI_MARKUP * (2 * 1000 + 2 * 0.25 * 2000 + 12 * 500) / 1_000_000);
+    await expect.poll(() => meter.used('owner-stream')).toBeCloseTo(AI_MARKUP * (2 * 1000 + 2 * 0.05 * 2000 + 12 * 500) / 1_000_000);
     p.close();
   });
 
@@ -182,7 +182,7 @@ describe('LLM proxy', () => {
     expect(await res.text()).toContain('[DONE]');
     expect(p.seen[0]!.url).toBe('https://aiplatform.googleapis.com/v1/projects/proj/locations/global/endpoints/openapi/chat/completions');
     expect(sent).toMatchObject({ model: 'google/gemini-test', stream_options: { include_usage: true } });
-    await expect.poll(() => meter.used('owner-openai')).toBeCloseTo(AI_MARKUP * (2 * (100 + 0.25 * 200) + 12 * 20) / 1_000_000);
+    await expect.poll(() => meter.used('owner-openai')).toBeCloseTo(AI_MARKUP * (2 * (100 + 0.05 * 200) + 12 * 20) / 1_000_000);
     p.close();
   });
 
@@ -205,7 +205,7 @@ describe('LLM proxy', () => {
     expect(p.seen).toHaveLength(2);
     expect(cancelled).toBe(true);
     // Billed once, from the answer that was used.
-    await expect.poll(() => meter.used('owner-hedge')).toBeCloseTo(AI_MARKUP * (2 * 1000 + 2 * 0.25 * 2000 + 12 * 500) / 1_000_000);
+    await expect.poll(() => meter.used('owner-hedge')).toBeCloseTo(AI_MARKUP * (2 * 1000 + 2 * 0.05 * 2000 + 12 * 500) / 1_000_000);
     p.close();
   });
 
@@ -344,7 +344,7 @@ describe('LLM proxy', () => {
     ]);
     expect(bodies[0]).toMatchObject({ model: 'google/gemini-test', stream_options: { include_usage: true } });
     expect(bodies[1]).toMatchObject({ model: DEFAULT_GEMINI_FALLBACK_MODEL, stream_options: { include_usage: true } });
-    const oneCallShare = AI_MARKUP * (2 * (300 + 0.25 * 100) + 12 * 50) / 1_000_000;
+    const oneCallShare = AI_MARKUP * (2 * (300 + 0.05 * 100) + 12 * 50) / 1_000_000;
     await expect.poll(() => meter.used('owner-fb'), { timeout: 15_000 }).toBeCloseTo(oneCallShare, 6);
 
     p.close();

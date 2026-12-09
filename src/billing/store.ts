@@ -245,12 +245,13 @@ export class BillingStore {
     micros: number,
     now: string,
     company?: CompanyFields,
+    scale = 1,
   ): Promise<'done' | 'seen' | 'ignored'> {
     return this.onEvent(eventId, eventType, now, async (tx, done) => {
       if (!ownerId || !micros) return done('ignored');
       const ref = this.col().doc(ownerId);
       const current = (await tx.get(ref)).data() as BillingRecord | undefined;
-      if (transactionId) tx.set(this.db.collection(EVENTS).doc(`topup_${transactionId}`), { ownerId, micros });
+      if (transactionId) tx.set(this.db.collection(EVENTS).doc(`topup_${transactionId}`), { ownerId, micros, scale });
       tx.set(
         ref,
         {
@@ -284,7 +285,7 @@ export class BillingStore {
       if (status === 'approved' && (action === 'refund' || action === 'chargeback' || !action)) {
         const topupDoc = transactionId ? this.db.collection(EVENTS).doc(`topup_${transactionId}`) : undefined;
         const topupSnap = topupDoc ? await tx.get(topupDoc) : undefined;
-        const topup = topupSnap?.data() as { micros?: number; ownerId?: string } | undefined;
+        const topup = topupSnap?.data() as { micros?: number; ownerId?: string; scale?: number } | undefined;
         const recordedMicros = topup?.micros;
         // The record the top-up credited (a person's, or a company pool's): one Paddle customer can buy for both.
         const payer = topup?.ownerId ?? ownerId;
@@ -293,7 +294,7 @@ export class BillingStore {
           const ref = this.col().doc(payer);
           const current = (await tx.get(ref)).data() as BillingRecord | undefined;
           const currentExtra = current?.extraMicros ?? 0;
-          const reversed = Math.min(refundMicros, recordedMicros);
+          const reversed = Math.min(Math.round(refundMicros * (topup?.scale ?? 1)), recordedMicros);
           const clawback = Math.min(reversed, currentExtra);
           if (adjRef) tx.create(adjRef, { type: eventType, at: now, clawback });
           if (topupDoc) tx.set(topupDoc, { micros: FieldValue.increment(-reversed) }, { merge: true });

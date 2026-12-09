@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { credits, meterColor } from '@/lib/labels';
+import { credits, meterColor, packPrice } from '@/lib/labels';
 import { useEffect, useState } from 'react';
 import { createCompany, openBillingPortal, joinProWaitlist, openPoolPortal, setPoolBudget } from '@/lib/actions';
 import type { BillingView, CompanyOwnerView } from '@/lib/hub';
@@ -178,7 +178,7 @@ export function BillingCard({
               .sort(([a], [b]) => Number(a) - Number(b))
               .map(([usd, priceId]) => (
                 <button key={priceId} type="button" disabled={!paddle} title={paddle ? undefined : PADDLE_LOADING} onClick={() => checkout(priceId, 'topup')} className="btn">
-                  {credits(Number(usd))} credits · ${usd}
+                  {credits(Number(usd))} credits · {packPrice(usd)}
                 </button>
               ))}
           </div>
@@ -315,7 +315,7 @@ export function CompanyPool({
             .sort(([a], [b]) => Number(a) - Number(b))
             .map(([usd, priceId]) => (
               <button key={priceId} type="button" disabled={!paddle} title={paddle ? undefined : PADDLE_LOADING} onClick={() => buy(company.id, priceId, 1, 'pool', company.extraUsd)} className="btn">
-                Add {credits(Number(usd))} credits · ${usd}
+                Add {credits(Number(usd))} credits · {packPrice(usd)}
               </button>
             ))}
         </div>

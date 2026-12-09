@@ -457,6 +457,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - slow hub calls in the runtime logs; a real trace (OpenTelemetry) if this stops being enough
 
+## `web/lib/labels.ts`
+
+- mirrors the Paddle prices by hand; read unit_price from Paddle if they start drifting.
+
 ## `web/lib/live.check.ts`
 
 - one runnable check for sign-out during a pending ticket (PR #839 review). Run: node --import tsx lib/live.check.ts
@@ -491,7 +495,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**177 markers, 35 with no trigger.**
+**178 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

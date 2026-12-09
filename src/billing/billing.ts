@@ -265,9 +265,12 @@ export class Billing {
       }, 0);
       if (!usd) return this.store.markEventSeen(event.event_id, event.event_type, now);
       const micros = Math.round(usd * 1_000_000);
+      // Bigger packs grant more credit than they charge, so a refund scales by granted/charged (refunds arrive as money).
+      const charged = Number(d.details?.totals?.subtotal) * CREDIT_MICROS;
+      const scale = charged > 0 ? micros / charged : 1;
       // A top-up's ownerId is unverified (anyone may top up a pool), so it never adds an owner: a new company's owner is the workspace's creator.
       const company = pool ? companyFields(pool, await this.store.workspace(pool)) : undefined;
-      return this.store.handleTopupTransaction(event.event_id, event.event_type, ownerId, d.id, pool ? undefined : d.customer_id, micros, now, company);
+      return this.store.handleTopupTransaction(event.event_id, event.event_type, ownerId, d.id, pool ? undefined : d.customer_id, micros, now, company, scale);
     }
     if (event.event_type === 'adjustment.updated' || event.event_type === 'adjustment.created') {
       // ponytail: derive refund cents from Paddle's adjustment totals.subtotal or items[].amount (before tax)

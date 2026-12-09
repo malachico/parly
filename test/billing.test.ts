@@ -6,7 +6,7 @@ import { verifyPaddleSignature, limitsOf } from '../src/billing/billing.js';
 import { httpCaller, testConfig, testDb, testPerson } from './helpers.js';
 
 const SECRET = 'pdl_ntfset_test';
-const PADDLE = { apiKey: 'pdl_sdbx_key', webhookSecret: SECRET, clientToken: 'test_tok', environment: 'sandbox' as const, prices: { pro: 'pri_pro', topups: { '10': 'pri_t10' } } };
+const PADDLE = { apiKey: 'pdl_sdbx_key', webhookSecret: SECRET, clientToken: 'test_tok', environment: 'sandbox' as const, prices: { pro: 'pri_pro', topups: { '10': 'pri_t10', '25': 'pri_t25' } } };
 const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 
 const sign = (body: string, ts = Math.floor(Date.now() / 1000)) => `ts=${ts};h1=${createHmac('sha256', SECRET).update(`${ts}:${body}`).digest('hex')}`;
@@ -377,6 +377,35 @@ describe('Paddle webhook edge cases', () => {
       expect(await (await refund('adj_two_2', 'txn_two_a', '600')).json()).toMatchObject({ outcome: 'done' });
       // Fix: second refund claws only the remaining $4 of txn_two_a -> 10_000_000. Bug clawed $6 again -> 8_000_000.
       expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('a full refund of a discounted pack claws back every credit it granted', async () => {
+    const { app, hub } = createApp({ db: testDb(), config: testConfig({ paddle: PADDLE, cloudAgents: CLOUD }) });
+    const server = app.listen(0);
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/billing/paddle`;
+    const post = (event: object) => {
+      const body = JSON.stringify(event);
+      return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'paddle-signature': sign(body) }, body });
+    };
+    try {
+      const person = await testPerson(hub.registry, 'PackRefund');
+      // 2,500 credits ($25 of credit) sold for $22.50.
+      await post({
+        event_id: 'evt_pack',
+        event_type: 'transaction.completed',
+        data: { id: 'txn_pack', customer_id: 'ctm_pack', custom_data: { ownerId: person.id }, items: [{ price: { id: 'pri_t25' }, quantity: 1 }], details: { totals: { subtotal: '2250' } } },
+      });
+      expect((await hub.llm.limits(person.id)).extraMicros).toBe(25_000_000);
+      await post({
+        event_id: 'evt_pack_refund',
+        event_type: 'adjustment.created',
+        data: { id: 'adj_pack', transaction_id: 'txn_pack', customer_id: 'ctm_pack', status: 'approved', action: 'refund', totals: { subtotal: '2250', tax: '0', total: '2250', currency_code: 'USD' } },
+      });
+      // Unscaled, this clawed back only $22.50 and left 250 credits behind.
+      expect((await hub.llm.limits(person.id)).extraMicros).toBe(0);
     } finally {
       server.close();
     }
