@@ -220,7 +220,7 @@ export function NewTeamDialog({
 
   useEffect(() => {
     let live = true;
-    void channelTemplatesEnabled().then((on) => live && setTemplatesOn(on));
+    channelTemplatesEnabled().then((on) => live && setTemplatesOn(on), () => live && setTemplatesOn(false));
     return () => {
       live = false;
     };
@@ -596,7 +596,7 @@ export function NewTeamDialog({
             <button type="button" onClick={step === 'name' ? onCancel : () => go(back)} disabled={pending} className={secondary}>
               {step === 'name' ? 'Cancel' : 'Back'}
             </button>
-            <button type="submit" disabled={pending || !name.trim() || templatesOn === null} className={primary}>
+            <button type="submit" disabled={pending || !name.trim()} className={primary}>
               {nextLabel}
             </button>
           </div>
