@@ -436,6 +436,11 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - Capped + scrolls so Save tools stays on screen with many apps/accounts.
 - /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
 
+## `web/lib/actions/workspaces.ts`
+
+- up to 9 tries, one request each; ask the hub for a free name if people stack that many teams.
+- one at a time, so plan caps count each new agent in order; parallel if a template ever grows past a handful.
+
 ## `web/lib/agentNames.ts`
 
 - copy of nextFreeName in src/registry/fields.ts (web can't import hub code); keep the two in step.
@@ -495,7 +500,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**178 markers, 35 with no trigger.**
+**180 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

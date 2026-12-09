@@ -4,8 +4,9 @@ import { OWN_AGENT } from '@/lib/roomStatus';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { channelKey, hub, HubError, myBilling, type BillingView, type Channel, type Workspace } from '../hub';
+import { channelKey, hub, HubError, myBilling, type BillingView, type CanvasBox, type Channel, type Workspace } from '../hub';
 import { chatHref, WORKSPACE_COOKIE, wsHref } from '../routes';
+import { CHANNEL_TEMPLATES, agentName } from '../channelTemplates';
 import { rememberWorkspace } from './auth';
 import { attempt, channelDetails, field, setFlash, workspaceDetails } from './helpers';
 
@@ -92,6 +93,66 @@ export async function createChannel(ws: string, form: FormData) {
   revalidatePath(wsHref(ws), 'layout');
   // Straight to the details, to add people.
   redirect(channelDetails(ws, channel.id));
+}
+
+export type TemplateFailure = { key: string; reason: string; code?: 'no_credits' };
+
+/** A channel from a template, for the new-channel modal: its context, its roles filled (`roles[key]` is an agent id, 'new' for a new cloud agent, '' to leave empty), its skills and processes. Steps after the channel itself fail soft, into `failed`. */
+export async function createChannelFromTemplate(
+  ws: string,
+  templateId: string,
+  name: string,
+  roles: Record<string, string>,
+  canvas?: CanvasBox,
+): Promise<{ ok: true; channelId: string; failed: TemplateFailure[] } | { ok: false; error: string }> {
+  const template = CHANNEL_TEMPLATES.find((t) => t.id === templateId);
+  if (!template) return { ok: false, error: 'Unknown template' };
+  let channel: Channel;
+  try {
+    channel = await hub<Channel>(`/workspaces/${encodeURIComponent(ws)}/channels`, { method: 'POST', body: { name } });
+  } catch (err) {
+    if (err instanceof HubError) return { ok: false, error: err.message };
+    throw err;
+  }
+  const id = encodeURIComponent(channel.id);
+  const failed: TemplateFailure[] = [];
+  const soft = (key: string, fn: () => Promise<unknown>) =>
+    fn().catch((err) => {
+      if (!(err instanceof HubError)) throw err;
+      // A plan cap (402 PLAN_LIMIT) is the hub's only refusal for want of paying; the modal offers the bench then.
+      failed.push({ key, reason: err.message, ...(err.status === 402 ? { code: 'no_credits' as const } : {}) });
+    });
+  if (canvas) await hub(`/channels/${id}/canvas`, { method: 'PATCH', body: canvas }).catch(() => {});
+  await soft('context', () => hub(`/channels/${id}`, { method: 'PATCH', body: { context: template.context } }));
+  // Agent names are unique per owner, so a second team from one template (or an agent already called so) takes a number.
+  // ponytail: up to 9 tries, one request each; ask the hub for a free name if people stack that many teams.
+  const newAgent = async (role: { name: string; blurb: string }): Promise<string> => {
+    for (let n = 1; ; n++) {
+      try {
+        return (await hub<{ agent: { id: string } }>('/agents/cloud', { method: 'POST', body: { name: agentName(name, role.name, n), description: role.blurb, workspaceId: ws, channelId: channel.id } })).agent.id;
+      } catch (err) {
+        if (!(err instanceof HubError && err.status === 409 && err.message.includes('already have an agent called')) || n >= 9) throw err;
+      }
+    }
+  };
+  // ponytail: one at a time, so plan caps count each new agent in order; parallel if a template ever grows past a handful.
+  for (const role of template.roles) {
+    const pick = roles[role.key] ?? 'new';
+    if (!pick) continue;
+    await soft(role.key, async () => {
+      const agentId = pick === 'new'
+        ? await newAgent(role)
+        : (await hub(`/channels/${id}/members`, { method: 'POST', body: { agentId: pick } }), pick);
+      await hub(`/channels/${id}/roles/${encodeURIComponent(agentId)}`, { method: 'PUT', body: { role: role.name } });
+    });
+  }
+  for (const s of template.skills) await soft(`skill:${s.name}`, () => hub('/me/skills', { method: 'POST', body: { ...s, type: 'skill', scope: 'channel', id: channel.id } }));
+  for (const p of template.processes) {
+    const steps = p.steps.map((step, i) => ({ order: i + 1, ...step }));
+    await soft(`process:${p.name}`, () => hub('/me/skills', { method: 'POST', body: { name: p.name, description: p.description, type: 'process', steps, scope: 'channel', id: channel.id } }));
+  }
+  revalidatePath(wsHref(ws), 'layout');
+  return { ok: true, channelId: channel.id, failed };
 }
 
 /** Adds a member of the workspace (a person or a bot) to the channel, by id, and optionally assigns their channel role. */
