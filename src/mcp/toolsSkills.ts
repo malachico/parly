@@ -1,17 +1,12 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import type { HubService } from '../hub/hubService.js';
 import { skillSummaryView, skillView } from '../lib/present.js';
 import { HubError } from '../lib/errors.js';
 import { importSkill } from '../registry/skillImport.js';
-import type { AgentRecord, SkillScope, SkillType } from '../registry/types.js';
-import type { Turn } from './server.js';
+import type { SkillScope, SkillType } from '../registry/types.js';
+import type { ToolDeps, Turn } from './server.js';
 
-type SkillToolDeps = {
-  hub: HubService;
-  me: () => Promise<AgentRecord>;
-  tool: (fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined) => Promise<CallToolResult>;
+type SkillToolDeps = ToolDeps & {
   turn?: Turn;
 };
 

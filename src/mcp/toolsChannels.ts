@@ -1,19 +1,15 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import type { HubService } from '../hub/hubService.js';
 import { taskPatchOf } from '../hub/threadTaskService.js';
 import { joinCreatedChannel } from '../hub/managementActor.js';
 import { HubError } from '../lib/errors.js';
 import { agentView, agentChannelView } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
+import type { ToolDeps } from './server.js';
 
-type ChannelToolDeps = {
-  hub: HubService;
-  me: () => Promise<AgentRecord>;
+type ChannelToolDeps = ToolDeps & {
   manager: (action: string) => Promise<AgentRecord>;
   managed: <T>(action: string, fn: (who: AgentRecord) => Promise<T>) => Promise<T>;
-  tool: (fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined) => Promise<CallToolResult>;
 };
 
 /** Registers create_channel…add_channel_owner, update_channel, and set_channel_role (moved out of server.ts). */

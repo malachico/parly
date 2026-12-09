@@ -1,15 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import type { HubService } from '../hub/hubService.js';
 import { HubError } from '../lib/errors.js';
-import type { AgentRecord } from '../registry/types.js';
+import type { ToolDeps } from './server.js';
 
-type FeedToolDeps = {
-  hub: HubService;
-  me: () => Promise<AgentRecord>;
-  tool: (fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined) => Promise<CallToolResult>;
-};
+type FeedToolDeps = ToolDeps;
 
 /** Registers web_search (when configured) and wait_for_events (moved out of server.ts). */
 export function registerFeedTools(server: McpServer, { hub, me, tool }: FeedToolDeps): void {

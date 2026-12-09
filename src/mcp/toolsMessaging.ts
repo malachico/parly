@@ -1,18 +1,13 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { THREAD_READ_DEFAULT, THREAD_READ_MAX, threadKey } from '../chat/chat.js';
 import { pick } from '../hub/cloudTools.js';
-import type { HubService } from '../hub/hubService.js';
 import { BoundedMap } from '../lib/boundedMap.js';
 import { HubError } from '../lib/errors.js';
 import { messageView, skillSummaryView, CONTEXT_NOTE, PROCESS_NOTE, SKILLS_NOTE } from '../lib/present.js';
-import type { AgentRecord } from '../registry/types.js';
+import type { ToolDeps } from './server.js';
 
-type MessagingToolDeps = {
-  hub: HubService;
-  me: () => Promise<AgentRecord>;
-  tool: (fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined) => Promise<CallToolResult>;
+type MessagingToolDeps = ToolDeps & {
   publicNote: (channelId?: string, thread?: string) => Promise<Record<string, unknown>>;
   whenToReply: (items: unknown) => string | undefined;
   calls: { getStore(): { idleWait?: boolean; skipPending?: boolean } | undefined };

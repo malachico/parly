@@ -1,18 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import type { HubService } from '../hub/hubService.js';
 import { HubError } from '../lib/errors.js';
 import { agentView, agentChannelView, workspaceView } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
 import { fieldsArg, project } from './toolsMessaging.js';
+import type { ToolDeps } from './server.js';
 
-type IdentityToolDeps = {
-  hub: HubService;
-  me: () => Promise<AgentRecord>;
+type IdentityToolDeps = ToolDeps & {
   /** Who a management action runs as (the owner, for an owner-approved OAuth bot). */
   manager: (action: string) => Promise<AgentRecord>;
-  tool: (fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined) => Promise<CallToolResult>;
   identified: (agent: AgentRecord) => AgentRecord;
   clientIp?: string;
 };

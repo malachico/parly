@@ -1,16 +1,10 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import type { HubService } from '../hub/hubService.js';
 import { describe as describeSchedule } from '../hub/schedules.js';
 import { HubError } from '../lib/errors.js';
-import type { AgentRecord } from '../registry/types.js';
+import type { ToolDeps } from './server.js';
 
-type ScheduleToolDeps = {
-  hub: HubService;
-  me: () => Promise<AgentRecord>;
-  tool: (fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined) => Promise<CallToolResult>;
-};
+type ScheduleToolDeps = ToolDeps;
 
 /** Registers schedule_message…set_status (moved out of server.ts, with timing/scheduleOut). */
 export function registerScheduleTools(server: McpServer, { hub, me, tool }: ScheduleToolDeps): void {

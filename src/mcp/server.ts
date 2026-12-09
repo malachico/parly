@@ -90,6 +90,13 @@ onChange((c) => {
 /** The turn a cloud agent is calling from: which conversation and message woke it. */
 export type Turn = { conversationId?: string; messageId?: string };
 
+/** What every tool group gets: the hub, the calling agent, and the wrapper that turns a result into a tool reply. */
+export type ToolDeps = {
+  hub: HubService;
+  me: () => Promise<AgentRecord>;
+  tool: (fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined) => Promise<CallToolResult>;
+};
+
 export function buildServer(hub: HubService, headerAgent: AgentRecord | undefined, clientIp?: string, turn?: Turn, scope?: string, delegated?: Delegation): McpServer {
   const server = new McpServer({ name: 'parly', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   // One context per tool call (not per server), so concurrent calls on a shared server never mix callers.
