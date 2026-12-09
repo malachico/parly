@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { appsHref, wsHref } from '@/lib/routes';
+import { appsHref, connectAppHref, wsHref } from '@/lib/routes';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
 import { PeoplePicker } from '@/components/PeoplePicker';
 import {
@@ -424,24 +424,22 @@ export function NewTeamDialog({
                   <span className="line-clamp-2 w-full text-center text-[11px] leading-tight font-semibold">{who?.name ?? 'Empty'}</span>
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span>
-                      <b>{r.name}</b> <span className="text-xs text-[var(--fg-soft)]">{r.blurb}</span>
-                    </span>
-                    <select
-                      value={pick}
-                      onChange={(e) => setPicks((p) => ({ ...p, [r.key]: e.target.value }))}
-                      className="h-9 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-sm"
-                    >
-                      <option value="new">New cloud agent · {agentName(name.trim(), r.name)}</option>
-                      {agents.map((a) => (
-                        <option key={a.id} value={a.id} disabled={takenElsewhere.has(a.id)}>
-                          {a.name}
-                        </option>
-                      ))}
-                      <option value="">Leave empty</option>
-                    </select>
-                  </label>
+                  <span className="text-sm">
+                    <b>{r.name}</b> <span className="text-xs text-[var(--fg-soft)]">{r.blurb}</span>
+                  </span>
+                  <PeoplePicker inline
+                    label={`Who fills ${r.name}`}
+                    hideLabel
+                    kind="agents"
+                    defaultValue={pick}
+                    emptyOption="Leave empty"
+                    placeholder="Search your agents…"
+                    options={[
+                      { id: 'new', name: `New cloud agent · ${agentName(name.trim(), r.name)}`, kind: 'agent' },
+                      ...agents.filter((a) => !takenElsewhere.has(a.id)),
+                    ]}
+                    onChange={(ids) => setPicks((p) => ({ ...p, [r.key]: ids[0] ?? '' }))}
+                  />
                   {pick !== '' && (
                     <span className="flex flex-wrap items-center gap-1.5 text-xs">
                       {r.tools.length > 0 && <span className="text-[var(--muted)]">Recommended tools:</span>}
@@ -451,7 +449,7 @@ export function NewTeamDialog({
                             ✓ {TOOL_LABELS[s] ?? s}
                           </span>
                         ) : (
-                          <a key={s} href={appsHref(ws, s)} target="_blank" rel="noopener" className="rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 underline-offset-2 hover:underline">
+                          <a key={s} href={connectAppHref(ws, s)} target="_blank" rel="noopener" className="rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 underline-offset-2 hover:underline">
                             Connect {TOOL_LABELS[s] ?? s}
                           </a>
                         ),

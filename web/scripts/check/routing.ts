@@ -3,7 +3,7 @@ import {
   threadCacheKey,
 } from '../../lib/thread-nav';
 import assert from 'node:assert/strict';
-import { conversationRevalidateTarget, isRoomChat, roomHomeHref } from '../../lib/routes';
+import { connectAppHref, conversationRevalidateTarget, isRoomChat, roomHomeHref } from '../../lib/routes';
 
 // PR-B single destination resolution from URL searchParams:
 assert.deepEqual(resolveSideDestination(''), { kind: 'none' });
@@ -35,3 +35,7 @@ const roomChats = { shared: 'c1', mySide: { corner: 'c2' } };
 for (const path of ['/w/r1/c/channel%3Ac1', '/w/r1/c/channel:c1', '/w/r1/c/channel%3Ac2']) assert.equal(isRoomChat('r1', roomChats, path), true, path);
 for (const path of ['/w/r1/c/agent%3Aa1', '/w/r1/c/channel%3Ac3', '/w/r1/agents/a1']) assert.equal(isRoomChat('r1', roomChats, path), false, path);
 assert.equal(isRoomChat('r1', { shared: 'c1' }, '/w/r1/c/channel%3Ac2'), false, 'an app room has no corner');
+
+// "Connect X" in New team: an app you haven't connected has no page of its own (404), so it opens Apps searched for it.
+assert.equal(connectAppHref('ws1', 'notion'), '/w/ws1/apps?q=notion');
+assert.equal(connectAppHref('ws 1', 'google sheets'), '/w/ws%201/apps?q=google%20sheets');

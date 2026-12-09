@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { Icon } from '@/components/Icon';
-import { appsHref } from '@/lib/routes';
+import { appsHref, connectAppHref } from '@/lib/routes';
 import { PeoplePicker } from '@/components/PeoplePicker';
-import { notFound } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import { Avatar, toPerson } from '@/components/Avatar';
 import { PendingButton } from '@/components/PendingButton';
 import { ErrorNote, PageHeader } from '@/components/ui';
@@ -24,7 +24,7 @@ export default async function AppPage({ params, searchParams }: Props) {
   await meOrLogin();
   const [{ error }, apps] = await Promise.all([searchParams, hub<MyAppView[]>('/me/apps').catch(() => [] as MyAppView[])]);
   const app = apps.find((a) => a.toolkit === toolkit);
-  if (!app) notFound();
+  if (!app) redirect(connectAppHref(ws, toolkit));
 
   const accounts = accountsOf(app);
   const anyActive = accounts.some((a) => a.status === 'ACTIVE');

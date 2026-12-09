@@ -16,6 +16,8 @@ export function timelineParamsChanged(here: URLSearchParams, next: URLSearchPara
 export const wsHref = (ws: string, params?: Record<string, string | undefined>) => withParams(`/w/${encodeURIComponent(ws)}`, params);
 /** Your apps, triggers, and skills & processes library, as a panel over a workspace's canvas: the list, or one item. */
 export const appsHref = (ws: string, toolkit?: string) => `/w/${encodeURIComponent(ws)}/apps${toolkit ? `/${encodeURIComponent(toolkit)}` : ''}`;
+/** Where "Connect X" goes: Apps searched for X, with its Connect button (an app you haven't connected has no page yet). */
+export const connectAppHref = (ws: string, toolkit: string) => `${appsHref(ws)}?q=${encodeURIComponent(toolkit)}`;
 /** A workspace's developer apps: API keys for its servers (owners only). */
 export const devAppsHref = (ws: string) => `/w/${encodeURIComponent(ws)}/developers`;
 export const triggersHref = (ws: string, id?: string) => `/w/${encodeURIComponent(ws)}/triggers${id ? `/${encodeURIComponent(id)}` : ''}`;
