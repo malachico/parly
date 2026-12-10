@@ -42,7 +42,7 @@ export class HubError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
-    readonly limit?: 'participants' | 'workspaces',
+    readonly limit?: 'participants' | 'workspaces' | 'collaborators',
     readonly count?: number,
     readonly max?: number,
     readonly plan?: string,
@@ -110,7 +110,7 @@ async function request<T>(path: string, init: HubInit): Promise<T> {
   const body = (await res.json().catch(() => ({}))) as T & {
     error?: string;
     code?: string;
-    limit?: 'participants' | 'workspaces';
+    limit?: 'participants' | 'workspaces' | 'collaborators';
     count?: number;
     max?: number;
     plan?: string;

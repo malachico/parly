@@ -84,6 +84,8 @@ export function hashToken(token: string): string {
 interface RegistryOptions {
   /** This hub sells plans, so their workspace and participant limits apply. A self-hosted hub has no plans to upgrade to. */
   plans?: boolean;
+  /** Collaborating needs Pro or a Team seat, and owning workspaces is unlimited (config.collabGate). Only with `plans`. */
+  collabGate?: boolean;
   fetchCard?: CardFetcher;
   /** Allow agent URLs on loopback/private networks (local development). Off (deny private) unless set. */
   allowPrivateUrls?: boolean;
@@ -146,6 +148,7 @@ export class Registry {
   readonly inviteLimiter?: RateLimiter;
   readonly mailInvite?: InviteMailer;
   readonly plans: boolean;
+  collabGate: boolean;
   readonly passwordLogin?: { setupSecret: string };
   /** Set after construction too: the chat that needs it is made with the registry. */
   onJoinChannel?: (agentId: string, channelId: string) => Promise<void>;
@@ -170,6 +173,7 @@ export class Registry {
     this.skillStore = new SkillStore(db);
     this.workspaceStore = new WorkspaceStore(db);
     this.plans = options.plans ?? false;
+    this.collabGate = options.collabGate ?? false;
     this.fetchCard = options.fetchCard ?? fetchAgentCard;
     this.allowPrivateUrls = options.allowPrivateUrls ?? false;
     this.sealingKey = options.sealingKey;

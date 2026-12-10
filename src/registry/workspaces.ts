@@ -87,6 +87,61 @@ async function seats(registry: Registry, ws: WorkspaceRecord, tx?: Transaction):
   return { count: members.length + invites, max: limits.maxParticipants, plan: limits.plan, members };
 }
 
+/**
+ * Whether `person` may work with other people (COLLAB_GATE): Pro, or a Team seat, which includes a workspace `workspaceId`
+ * whose company pays (billingOf). Always true with the gate off, on a hub without plans, and for a super admin.
+ * The trial PR adds an active trial here.
+ */
+export async function canCollaborate(registry: Registry, person: AgentRecord, workspaceId?: string): Promise<boolean> {
+  if (!registry.collabGate || exempt(registry, person)) return true;
+  return limitsOf(await registry.agentStore.billingOf(person.id, workspaceId), 0).plan !== 'free';
+}
+
+/**
+ * Someone other than `ws`'s owner and their own agents: another person, or another person's agent. Public (gallery) agents
+ * anyone may add aren't: using one isn't working with its owner. An invite is always for a person.
+ */
+function isCollaborator(ws: WorkspaceRecord, adding: AgentRecord | 'invite'): boolean {
+  if (adding === 'invite') return true;
+  if (adding.kind === 'human') return adding.id !== ws.ownerId;
+  return !!adding.ownerId && adding.ownerId !== ws.ownerId && !adding.public;
+}
+
+/** The person behind `agent`: itself, or a bot's owner. */
+async function personOf(registry: Registry, agent: AgentRecord): Promise<AgentRecord | undefined> {
+  if (agent.kind === 'human' || !agent.ownerId) return agent.kind === 'human' ? agent : undefined;
+  return registry.get(agent.ownerId);
+}
+
+/**
+ * COLLAB_GATE: adding another person (or their agent) to `ws` makes it shared, and everyone sharing it needs Pro or a
+ * Team seat: the owner, whoever adds, and whoever joins (a bot's owner; an invitee is checked when they accept). Each is
+ * exempt by their own standing, so a super admin adding a Free person is still refused. People already in stay; rooms
+ * and public workspaces (guests) are left alone.
+ */
+async function assertCanCollaborate(registry: Registry, ws: WorkspaceRecord, adding: AgentRecord | 'invite', actor?: AgentRecord): Promise<void> {
+  if (!registry.collabGate || !registry.plans || ws.room || isPublicWorkspace(ws) || !isCollaborator(ws, adding)) return;
+  const actorPerson = actor && (await personOf(registry, actor));
+  const owner = await registry.get(ws.ownerId);
+  const joiner = adding === 'invite' ? undefined : await personOf(registry, adding);
+  for (const person of [actorPerson, owner, joiner]) {
+    if (!person || (await canCollaborate(registry, person, ws.id))) continue;
+    const plan = limitsOf(await registry.agentStore.billingOf(person.id, ws.id), 0).plan;
+    throw new PlanLimitError('collaborators', 0, 0, plan, !!actorPerson && person.id === actorPerson.id);
+  }
+}
+
+/** Whether `person` may join `ws` now (COLLAB_GATE): they and its owner can both collaborate, or it isn't shared by them joining. */
+export async function canJoin(registry: Registry, ws: WorkspaceRecord, person: AgentRecord): Promise<boolean> {
+  try {
+    await assertCanCollaborate(registry, ws, person);
+    return true;
+  } catch (e) {
+    if (e instanceof PlanLimitError) return false;
+    throw e;
+  }
+}
+
 /** Seats taken in `ws` against its owner's plan: members (archived bots and public-workspace guests aside) plus live invites. max is null on a hub without plans, or for a super-admin `viewer`. */
 export async function workspaceUsage(registry: Registry, ws: WorkspaceRecord, viewer?: AgentRecord): Promise<Usage> {
   const { count, max, plan } = await seats(registry, ws);
@@ -94,15 +149,19 @@ export async function workspaceUsage(registry: Registry, ws: WorkspaceRecord, vi
 }
 
 /**
- * Refuses adding `adding` (an agent, an invite, or 'seat': one more seat regardless, e.g. a bot about to be made or a guest made co-owner) to a full workspace.
+ * Refuses adding `adding` (an agent, an invite, or 'seat': one more seat regardless, e.g. a bot about to be made or a guest made co-owner) to a full workspace,
+ * or (COLLAB_GATE) to one it would share with someone who isn't on Pro.
  * Over-cap workspaces keep everyone; they just can't grow. In `tx` it re-reads `ws` and its seats there, so a concurrent add conflicts and retries against the new count.
  */
 export async function assertParticipantRoom(registry: Registry, ws: WorkspaceRecord, adding: AgentRecord | 'invite' | 'seat', actor?: AgentRecord, tx?: Transaction): Promise<void> {
-  if (exempt(registry, actor)) return;
+  if (!registry.plans) return;
+  if (exempt(registry, actor) && !registry.collabGate) return;
   if (tx) ws = (await registry.workspaceStore.workspaceIn(tx, ws.id)) ?? ws;
   if (adding === 'invite' ? isPublicWorkspace(ws) : adding !== 'seat' && !takesSeat(ws, adding)) return;
   const { count, max, plan, members } = await seats(registry, ws, tx);
   if (typeof adding === 'object' && members.some((m) => m.id === adding.id)) return;
+  if (adding !== 'seat') await assertCanCollaborate(registry, ws, adding, actor);
+  if (exempt(registry, actor)) return;
   const who = actor ?? (typeof adding === 'object' ? adding : undefined);
   const byOwner = !who || who.id === ws.ownerId || who.ownerId === ws.ownerId;
   if (max !== null && count >= max) throw new PlanLimitError('participants', count, max, plan, byOwner);
@@ -111,7 +170,8 @@ export async function assertParticipantRoom(registry: Registry, ws: WorkspaceRec
 /**
  * Checks room for `adding` in each of `workspaces` and runs `write` in one Mongo transaction. The check reads lock the
  * agents/invites/workspaces collections, so two adds racing for the last seat (on any instance) write-conflict: one
- * commits, the other retries, sees the new count and gets PLAN_LIMIT. Exempt callers just write.
+ * commits, the other retries, sees the new count and gets PLAN_LIMIT. Exempt callers just write (unless COLLAB_GATE:
+ * who joins is checked whoever adds them).
  */
 export async function addWithRoom(
   registry: Registry,
@@ -120,7 +180,7 @@ export async function addWithRoom(
   actor: AgentRecord | undefined,
   write: (tx?: Transaction) => Promise<void>,
 ): Promise<void> {
-  if (exempt(registry, actor)) return write();
+  if (!registry.plans || (exempt(registry, actor) && !registry.collabGate)) return write();
   await registry.db.runTransaction(async (tx) => {
     for (const ws of workspaces) await assertParticipantRoom(registry, ws, adding, actor, tx);
     await write(tx);
@@ -134,8 +194,12 @@ export async function addWithRoom(
 export async function ownedWorkspaceUsage(registry: Registry, owner: AgentRecord, viewer?: AgentRecord, tx?: Transaction): Promise<Usage> {
   const limits = limitsOf(await registry.agentStore.billingOf(owner.id), 0);
   const owned = (await registry.workspaceStore.getWorkspaces(owner.workspaces ?? [], tx)).filter((w) => !w.archived && !w.room && w.ownerId === owner.id);
-  return { count: owned.length, max: exempt(registry, viewer) ? null : limits.maxWorkspaces, plan: limits.plan };
+  // COLLAB_GATE: owning workspaces has no plan cap (only fair use, withWorkspaceRoom); sharing them is what Pro buys.
+  return { count: owned.length, max: exempt(registry, viewer) || registry.collabGate ? null : limits.maxWorkspaces, plan: limits.plan };
 }
+
+/** COLLAB_GATE: the most active workspaces one person may own, on any plan. Abuse protection, not pricing: never shown as a plan limit. */
+export const MAX_OWNED_WORKSPACES = 100;
 
 /**
  * Runs `write` (one more active workspace for `owner`) after checking their workspace cap, in one transaction that
@@ -147,7 +211,11 @@ async function withWorkspaceRoom(registry: Registry, owner: AgentRecord | undefi
   await registry.db.runTransaction(async (tx) => {
     const fresh = (await registry.workspaceStore.agentIn(tx, owner.id)) ?? owner;
     const { count, max, plan } = await ownedWorkspaceUsage(registry, fresh, undefined, tx);
-    if (max !== null && count >= max) throw new PlanLimitError('workspaces', count, max, plan);
+    if (registry.collabGate) {
+      // COLLAB_GATE: no plan cap on owning, only a fair-use one like MAX_LIVE_BOTS (an admin's higher maxWorkspaces wins).
+      const cap = Math.max(MAX_OWNED_WORKSPACES, (await registry.agentStore.billingOf(owner.id))?.maxWorkspaces ?? 0);
+      if (count >= cap) throw new HubError('conflict', `You own ${count} workspaces, the most one person can have. Archive one you don't use, or ask us for more.`);
+    } else if (max !== null && count >= max) throw new PlanLimitError('workspaces', count, max, plan);
     await write(tx);
   });
 }

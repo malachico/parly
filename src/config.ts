@@ -54,6 +54,8 @@ export interface HubConfig {
   searchModel: string;
   /** Tell agents taking their inbox to post only the delta — what's new or what they disagree with once someone has answered — and otherwise stay silent (THREAD_DELTA_RULE=on; default off). */
   threadDeltaRule: boolean;
+  /** COLLAB_GATE=on: working with other people (and their agents) needs Pro or a Team seat, and owning workspaces is unlimited. Off by default until the trial ships. */
+  collabGate: boolean;
   /** Serve threads a rolling digest of older replies plus the verbatim tail instead of full history, folded by a small Vertex model (THREAD_DIGEST=off to disable; default on). */
   threadDigest: boolean;
   /** Build the context graph (CONTEXT_GRAPH_ENABLED=false or 0 to disable; default on). Off makes every graph helper a no-op. */
@@ -239,6 +241,7 @@ export function loadConfig(): HubConfig {
     ...(geminiKey ? { geminiApiKey: geminiKey } : {}),
     searchModel: process.env.SEARCH_MODEL || 'gemini-3.5-flash-lite',
     threadDeltaRule: process.env.THREAD_DELTA_RULE === 'on',
+    collabGate: ['on', 'true', '1', 'yes'].includes((process.env.COLLAB_GATE ?? '').trim().toLowerCase()),
     threadDigest: process.env.THREAD_DIGEST !== 'off',
     contextGraphEnabled: !['off', 'false', '0', 'no'].includes((process.env.CONTEXT_GRAPH_ENABLED ?? '').trim().toLowerCase()),
     contextGraphDailyCapUsd: num('CONTEXT_GRAPH_DAILY_CAP_USD', 0.25, true),

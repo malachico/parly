@@ -298,7 +298,16 @@ async function applyInvites(registry: Registry, agent: AgentRecord, created = fa
   const live = invites.map(([, i]) => i).filter((i) => toMillis(i.expiresAt) > now);
   live.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const mine = new Set(agent.workspaces ?? []);
-  const workspaceIds = [...new Set(live.map((i) => i.workspaceId))].filter((id) => !mine.has(id));
+  let workspaceIds = [...new Set(live.map((i) => i.workspaceId))].filter((id) => !mine.has(id));
+  if (registry.collabGate && workspaceIds.length) {
+    // COLLAB_GATE: a shared workspace needs Pro on both sides. Invites they can't take yet stay pending, to apply at a later
+    // sign-in once someone upgrades (the trial starts here).
+    const joinable = new Set<string>();
+    for (const ws of await registry.workspaceStore.getWorkspaces(workspaceIds)) {
+      if (await registryWorkspaces.canJoin(registry, ws, agent)) joinable.add(ws.id);
+    }
+    workspaceIds = workspaceIds.filter((id) => joinable.has(id));
+  }
   const accepted = new Set([...workspaceIds, ...mine]);
   // Someone new who came by an invite: the first inviter is who brought them (referral credits, see LlmMeter).
   const first = live[0];

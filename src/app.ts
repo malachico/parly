@@ -110,6 +110,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
   const graph = new GraphStore(db, meter, { enabled: config.contextGraphEnabled, dailyCapMicros: Math.round(config.contextGraphDailyCapUsd * 1_000_000) });
   const registry = new Registry(db, {
     plans: Boolean(config.cloudAgents || config.paddle),
+    collabGate: config.collabGate,
     fetchCard,
     allowPrivateUrls: config.allowPrivateAgentUrls,
     sealingKey: config.credentialsKey,
