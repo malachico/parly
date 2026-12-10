@@ -102,7 +102,8 @@ export function limitsOf(rec: BillingRecord | undefined, freeAllowanceMicros: nu
   // Cancelled at period end and the period is over: Free, even if Paddle's final webhook never arrives.
   const lapsed = (rec?.plan === 'pro' || rec?.plan === 'team') && rec.cancelAtPeriodEnd === true && !!rec.periodEnd && Date.parse(rec.periodEnd) <= now;
   const plan = lapsed ? 'free' : (rec?.plan ?? 'free');
-  const base = PLAN_LIMITS[plan];
+  // ponytail: a workspace payer's doc (plan 'paid', PR2) shares this collection; it gets Free person limits. PR5 decides what a paid workspace pool grants.
+  const base = PLAN_LIMITS[plan] ?? PLAN_LIMITS.free;
   const allowanceUsd = lapsed ? base.allowanceUsd : (rec?.allowanceUsd ?? (plan === 'team' ? Math.max(TEAM_MIN_SEATS, rec?.seats ?? 0) * TEAM_SEAT_USD : base.allowanceUsd));
   return {
     plan,

@@ -128,6 +128,8 @@ interface ChatOptions {
   sendLimiter?: RateLimiter;
   /** A mailbox bot has something new (HubService wakes its Routine). */
   onMailbox?: (agent: AgentRecord, fromName: string) => void;
+  /** A member posted in a workspace (COLLAB_GATE seats). */
+  onActive?: (from: AgentRecord, workspace: WorkspaceRecord | undefined) => Promise<void>;
   /** How often a wait re-reads the store with no change heard on this instance (a post on another instance). */
   pollMs?: number;
 }
@@ -234,6 +236,7 @@ export class ChatService {
     if (workspace?.archived) throw new HubError('invalid', "This channel's workspace is archived; an owner can restore it");
     // COLLAB_GATE: in a shared workspace, a sender whose trial ended can't post, and agents of people whose trial ended aren't woken.
     const ended = input.meta?.system || input.meta?.webhook ? new Set<string>() : await this.registry.sharedPostCheck(workspace ?? undefined, from);
+    await this.active(from, input, workspace ?? undefined);
     if (this.rooms) input = await this.rooms.prepare(from, channel, workspace ?? undefined, input, target.thread);
     // Never rejects (it logs and shows none); started now so it overlaps the router.
     const skills = this.showableSkills(from, input, channel, workspace);
@@ -406,6 +409,11 @@ export class ChatService {
     return role ? agents.find((a) => channel.roles?.[a.id] === role) : undefined;
   }
 
+  /** Seat Hook 1, shared by channel posts and DMs so they can't drift. */
+  private async active(from: AgentRecord, input: PostInput, ws: WorkspaceRecord | undefined): Promise<void> {
+    if (!input.meta?.system && !input.meta?.webhook) await this.opts.onActive?.(from, ws);
+  }
+
   private async postDm(from: AgentRecord, withId: string, input: PostInput): Promise<Posted> {
     const key = dmKey(from.id, withId);
     const existing = await this.store.conversation(key);
@@ -415,6 +423,8 @@ export class ChatService {
     if (other.id === from.id) throw new HubError('invalid', "You can't message yourself");
     await this.refusePrivate(from, other);
     if (other.webhookChannel) throw new HubError('invalid', `${other.name} is an incoming webhook: it posts into a channel and can't read messages`);
+    // ponytail: only a DM PR5 tagged with billingWsId (a hosted agent's) takes a seat; plain DMs bill no workspace.
+    await this.active(from, input, existing?.billingWsId ? await this.registry.workspaceById(existing.billingWsId) : undefined);
     const quote = await this.quote(input.replyTo, key);
     const stored = await this.store.append({ id: key, kind: 'dm', participants: [from.id, other.id], names: { [from.id]: from.name, [other.id]: other.name } }, this.newMessage(from, input, [], undefined, quote), [], await this.showableSkills(from, input));
     if (stored.created) {

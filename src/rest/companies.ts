@@ -156,6 +156,15 @@ export async function retryBilling(hub: HubService): Promise<number> {
   }
 }
 
+/** The /tick and per-instance sweep for seat charges (behind the collab gate). Never throws. */
+export async function chargeSeats(hub: HubService): Promise<number> {
+  if (!(hub.registry.collabGate && hub.registry.plans)) return 0;
+  return hub.billing.chargeSeats().catch((err) => {
+    console.error('seat charges failed', err);
+    return 0;
+  });
+}
+
 /**
  * Companies (a workspace-keyed billing record with `name` and `owners`): owners invite people by email, an invitee accepts
  * (which sets their billingAccountId, moving them from any other company), and anyone leaves or is removed.

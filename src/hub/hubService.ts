@@ -35,7 +35,7 @@ import type { TeamTemplateEditor, TeamTemplateGenerator } from './teamTemplate.j
 import type { Billing } from '../billing/billing.js';
 import { isSuperAdmin } from '../lib/admin.js';
 import { TRIAL_INCLUDES_COMPUTER } from '../lib/plans.js';
-import { collabStanding } from '../registry/workspaces.js';
+import { collabStanding, takesSeat } from '../registry/workspaces.js';
 import type { Computers } from '../computers/computers.js';
 import type { LlmMeter, LlmPrices } from '../llm/llm.js';
 import { seal } from '../lib/sealing.js';
@@ -43,7 +43,7 @@ import { avatarOf, inboxItemView, messageView } from '../lib/present.js';
 import type { RateLimiter } from '../lib/rateLimit.js';
 import { buildParts, type WirePart } from '../lib/wire.js';
 import { isListening, isShowcaseGuest, type Registry } from '../registry/registry.js';
-import { isDoneThread, isPublicThread, isPublicWorkspace, type AgentRecord, type ChannelRecord } from '../registry/types.js';
+import { isDoneThread, isPublicThread, isPublicWorkspace, type AgentRecord, type ChannelRecord, type WorkspaceRecord } from '../registry/types.js';
 import { renderBriefing, Rooms } from '../rooms/rooms.js';
 import { RoomTalks } from '../rooms/roomTalks.js';
 import type { Forwarder } from './forward.js';
@@ -271,7 +271,7 @@ export class HubService {
     this.toolUsage = new ToolUsage(db);
     this.mcpEvents = deps.mcpEvents ?? new McpEvents(db);
     this.wakeService = new WakeService(this, queue, waker, wakeTiming);
-    this.chat = new ChatService(new ChatStore(db), registry, queue, { maxWaitMs, sendLimiter, onMailbox: (agent, from) => this.wakeService.wakeLater(agent, from) });
+    this.chat = new ChatService(new ChatStore(db), registry, queue, { maxWaitMs, sendLimiter, onMailbox: (agent, from) => this.wakeService.wakeLater(agent, from), onActive: (agent, ws) => this.seatActive(agent, ws) });
     this.talks = new RoomTalks(this.rooms, registry, this.chat);
     this.chat.rooms = this.talks;
     this.chat.activity = new Activity(db);
@@ -288,6 +288,26 @@ export class HubService {
     registry.onJoinChannel = (agentId, channelId) => this.chat.joined(agentId, channelId);
     registry.onUnjoinChannel = (agentId, channelId) => this.chat.unjoined(agentId, channelId);
   }
+  /** COLLAB_GATE (pricing §4): a member did something billable in `ws`, so it takes its seat for the period. Never throws. */
+  async seatActive(member: AgentRecord, ws: WorkspaceRecord | undefined): Promise<void> {
+    if (!(this.registry.collabGate && this.registry.plans) || !ws || !member.workspaces?.includes(ws.id) || !takesSeat(ws, member)) return;
+    await this.llm.store.activateSeat(ws.id, member.id, member.kind === 'human' ? 'person' : 'agent').catch((err) => console.error('seat not activated', ws.id, member.id, err));
+  }
+
+  /** An MCP write by `caller`: its seat in the workspace the arguments name (workspace, room, channel, or a skill's scope). */
+  async activeIn(caller: AgentRecord, args: unknown): Promise<void> {
+    if (!(this.registry.collabGate && this.registry.plans)) return;
+    const a = (args ?? {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+    const channelId = str(a.channel) ?? (a.scope === 'channel' ? str(a.id) : undefined);
+    const wsId =
+      str(a.workspace) ?? str(a.room) ?? (a.scope === 'workspace' ? str(a.id) : undefined) ??
+      (channelId ? (await this.registry.channelsById([channelId])).get(channelId)?.workspaceId : undefined) ??
+      // ponytail: a write naming no workspace (an upload, a schedule or skill by id) counts only for a one-workspace member; resolve the record's workspace if multi-workspace members dodge seats.
+      (caller.workspaces?.length === 1 ? caller.workspaces[0] : undefined);
+    if (wsId) await this.seatActive(caller, (await this.registry.workspaceById(wsId)) ?? undefined);
+  }
+
   /** The channelTemplates flag: "Add channel" offers templates and a described team. */
   channelTemplatesEnabled(): Promise<boolean> {
     return this.store.channelTemplatesEnabled();

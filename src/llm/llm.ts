@@ -276,7 +276,7 @@ export class LlmMeter {
     const micros = markedUpMicros(cost);
     const at = new Date();
     await Promise.all([
-      micros > 0 ? this.store.spendWs(wsId, micros, at) : undefined,
+      micros > 0 ? this.store.spendWs(wsId, micros, at, undefined, agent.id) : undefined,
       this.store.recordAgentUsage(agent.id, wsId, periodOf(at), micros, cost, agent.usage, at.toISOString()),
     ]);
   }

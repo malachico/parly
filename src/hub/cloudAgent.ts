@@ -424,7 +424,7 @@ export class CloudAgents {
       hasCredits: (ownerId) => (roundHasCredits ??= wsId ? this.opts.meter.store.wsBlocked(wsId).then((b) => !b) : this.opts.meter.hasCredits(ownerId)),
       charge: async (ownerId, credits) => {
         roundHasCredits = undefined;
-        if (wsId) await this.opts.meter.store.spendWs(wsId, Math.round(credits * CREDIT_MICROS));
+        if (wsId) await this.opts.meter.store.spendWs(wsId, Math.round(credits * CREDIT_MICROS), undefined, undefined, agent.id);
         else await this.opts.meter.charge(ownerId, credits);
       },
     };

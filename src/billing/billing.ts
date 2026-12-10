@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Database } from '../db/types.js';
 import { HubError } from '../lib/errors.js';
 import { companyFields, isCompanyOwner } from './company.js';
-import { BillingStore } from './store.js';
+import { BillingStore, SEAT_PRICE_CENTS, type SeatKind } from './store.js';
 
 /**
  * Plans and payments. Paddle is the merchant of record: people pay it (checkout in the web app, Paddle.js), and its
@@ -198,6 +198,63 @@ export class Billing {
     return quantity;
   }
 
+  /**
+   * Bills each paid workspace's last period of seats, in arrears on its anniversary: one Paddle charge per period on the $0
+   * card-holder subscription. A sweep that crashed after sending looks its batch up first, so a retry never charges twice.
+   * Then turns lapsed workspaces free. Never throws; returns how many batches it sent.
+   */
+  async chargeSeats(now = new Date()): Promise<number> {
+    const n = await this.sendSeatBatches(now);
+    await this.store.lapseWorkspaces(now).catch((err) => console.error('workspace lapse failed', err));
+    return n;
+  }
+
+  private async sendSeatBatches(now: Date): Promise<number> {
+    if (!this.paddle) return 0;
+    let n = 0;
+    for (const { wsId, period, subscriptionId } of await this.store.seatBatchesDue(now)) {
+      try {
+        const batch = await this.store.claimSeatBatch(wsId, period, now);
+        if (!batch) continue;
+        const custom_data = { kind: 'seats', wsId, period, batchId: batch.batchId };
+        const items = (['person', 'agent'] as SeatKind[]).filter((k) => batch.counts[k] > 0).map((k) => ({
+          quantity: batch.counts[k],
+          price: {
+            description: `${k} seat, ${period}`,
+            product: { name: k === 'person' ? 'Person seat' : 'Agent seat', tax_category: 'standard' },
+            unit_price: { amount: String(SEAT_PRICE_CENTS[k]), currency_code: 'USD' },
+            custom_data,
+          },
+        }));
+        if (items.length && !(await this.seatBatchCharged(subscriptionId, batch.batchId))) {
+          const res = await this.fetchImpl(`${this.apiBase()}/subscriptions/${encodeURIComponent(subscriptionId)}/charge`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${this.paddle.apiKey}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ effective_from: 'immediately', items, on_payment_failure: 'apply_change' }),
+            signal: AbortSignal.timeout(60_000),
+          });
+          if (!res.ok) throw new HubError('unavailable', `Paddle answered HTTP ${res.status}`);
+        }
+        await this.store.markSeatBatchSent(wsId, period);
+        n++;
+      } catch (err) {
+        console.error('seat charge failed', wsId, period, err);
+      }
+    }
+    return n;
+  }
+
+  /** Whether Paddle already has a transaction for this batch (a sweep crashed between charging and marking it sent). */
+  private async seatBatchCharged(subscriptionId: string, batchId: string): Promise<boolean> {
+    // ponytail: checks the newest page of the subscription's transactions only. Page with `after` if a crashed batch can sit behind 50 newer ones.
+    const res = await this.fetchImpl(`${this.apiBase()}/transactions?subscription_id=${encodeURIComponent(subscriptionId)}&order_by=created_at[DESC]&per_page=50`, {
+      headers: { authorization: `Bearer ${this.paddle!.apiKey}` },
+    });
+    if (!res.ok) throw new HubError('unavailable', `Paddle answered HTTP ${res.status}`);
+    const txns = ((await res.json()) as { data?: { items?: { price?: { custom_data?: { batchId?: string } } }[] }[] }).data ?? [];
+    return txns.some((t) => (t.items ?? []).some((i) => i.price?.custom_data?.batchId === batchId));
+  }
+
   private apiBase(): string {
     return this.paddle?.environment === 'production' ? 'https://api.paddle.com' : 'https://sandbox-api.paddle.com';
   }
@@ -229,6 +286,8 @@ export class Billing {
 
     if (isSub) {
       const known = d.id ? await this.store.ownerOfSubscription(d.id) : undefined;
+      if (known && ((await this.store.getBilling(known)) as { kind?: string } | undefined)?.kind === 'workspace')
+        return this.store.handleWsSubscriptionEvent(event.event_id, event.event_type, known, d, now);
       const knownPool = known && (await this.store.isCompany(known)) ? known : undefined;
       const toPool = knownPool ?? pool;
       const person = toPool || teamItem ? undefined : (d.custom_data?.ownerId ?? known);
@@ -248,6 +307,13 @@ export class Billing {
         for (const o of (await this.store.getBilling(toPool))?.owners ?? []) await this.cancelAtPeriodEnd(o);
       }
       return outcome;
+    }
+    // A seat batch's charge (chargeSeats): only its workspace's own subscription counts, whatever the custom_data says.
+    const seats = (d.items ?? []).map((i: { price?: { custom_data?: Record<string, string> } }) => i.price?.custom_data).find((c: { kind?: string } | undefined) => c?.kind === 'seats');
+    const seatOutcome = ({ 'transaction.completed': 'completed', 'transaction.payment_failed': 'failed', 'transaction.past_due': 'failed' } as const)[event.event_type as 'transaction.completed'];
+    if (seats && seatOutcome) {
+      if (!d.subscription_id || (await this.store.ownerOfSubscription(d.subscription_id)) !== seats.wsId) return this.store.markEventSeen(event.event_id, event.event_type, now);
+      return this.store.handleSeatEvent(event.event_id, event.event_type, seats.wsId, seats.period, seats.batchId, seatOutcome, d.id, now);
     }
     const ownerId: string | undefined =
       pool ??

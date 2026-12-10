@@ -2,7 +2,7 @@ import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { followMongo } from './chat/notifier.js';
 import { createMongoDb } from './db/mongo.js';
-import { retryBilling } from './rest/companies.js';
+import { chargeSeats, retryBilling } from './rest/companies.js';
 import { remindTrials } from './registry/workspaces.js';
 import { makeShutdown } from './shutdown.js';
 
@@ -27,6 +27,8 @@ const sweep = setInterval(() => {
   void hub.scheduleService.runSchedules().catch((err) => console.error('scheduled messages failed', err));
   // Seat recounts and Pro cancel undos that Paddle refused (retryBilling logs its own errors).
   void retryBilling(hub);
+  // COLLAB_GATE: last period's seats, charged on each paid workspace's anniversary (logs its own errors).
+  void chargeSeats(hub);
   // COLLAB_GATE: the email 3 days before a collaboration trial ends (remindTrials logs its own errors).
   void remindTrials(hub.registry);
 }, config.wakeSweepMs);

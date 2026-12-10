@@ -495,8 +495,7 @@ export class TriggerService {
           meta: { webhook: { id: l.id, name: triggerName(source) } },
         });
         // 0.1 credit per event delivered (filtered ones cost nothing); retries of it, nothing more.
-        // ponytail: under the gate a retried webhook is charged again (spendWs has no once-key); add one if retries show up.
-        if (wsId) await this.llm.store.spendWs(wsId, Math.round(0.1 * CREDIT_MICROS));
+        if (wsId) await this.llm.store.spendWs(wsId, Math.round(0.1 * CREDIT_MICROS), undefined, id, agent?.id);
         else await (id ? this.llm.chargeOnce(payer, 0.1, id) : this.llm.charge(payer, 0.1));
         // ponytail: a retried event counts twice here (the message itself is stored once).
         await this.triggers.delivered(l.id, now);

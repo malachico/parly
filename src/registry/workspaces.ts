@@ -69,7 +69,7 @@ export async function createWorkspace(registry: Registry, owner: AgentRecord, na
 type Usage = { count: number; max: number | null; plan: Plan };
 
 /** A workspace owner's (or co-owner's) membership: in a public workspace only they and bots take a seat. */
-function takesSeat(ws: WorkspaceRecord, agent: AgentRecord): boolean {
+export function takesSeat(ws: WorkspaceRecord, agent: AgentRecord): boolean {
   if (agent.kind === 'human' && isPublicWorkspace(ws)) return ws.ownerId === agent.id || (ws.ownerIds ?? []).includes(agent.id);
   return !agent.archived;
 }

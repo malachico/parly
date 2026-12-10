@@ -150,6 +150,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
       const result = await calls.run(ctx, fn);
       const id = (result as { id?: unknown } | undefined)?.id;
       await record(typeof id === 'string' ? `-> ${id}` : undefined);
+      if (ctx.caller && !ctx.readOnly && !SEAT_FREE.has(ctx.name ?? '')) await hub.activeIn(ctx.caller, ctx.args);
       if (ctx.caller?.wake?.type === 'computer' && ctx.caller.ownerId && !ctx.idleWait) {
         await hub.computers.touch(ctx.caller.ownerId);
       }
@@ -209,6 +210,8 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
       : {};
   };
 
+  /** Pricing §4: writes that don't take a seat (reads, leaving, removals, archiving, your own registration and token, as REST /agents). Everything else does; manage_agent bills, as its create can name a team. */
+  const SEAT_FREE = new Set(['register_agent', 'rotate_token', 'send_message', 'reply', 'check_inbox', 'wait_for_message', 'find_triggers', 'watching', 'list_skills', 'get_skill', 'find_tools', 'leave_workspace', 'leave_channel', 'remove_from_channel', 'archive_workspace', 'archive_agent', 'manage_members']);
   const READ_ONLY = new Set(['whoami', 'list_agents', 'wait_for_reply', 'read_thread', 'list_conversations', 'get_file', 'wait_for_events', 'room_document', 'list_schedules', 'find_decisions', 'related']);
   const register = server.registerTool.bind(server);
   server.registerTool = ((name: string, config: { annotations?: object }, cb: (...a: unknown[]) => unknown) =>

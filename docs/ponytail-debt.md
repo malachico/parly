@@ -80,6 +80,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/billing/billing.ts`
 
+- checks the newest page of the subscription's transactions only. Page with `after` if a crashed batch can sit behind 50 newer ones.
 - `no-trigger` derive refund cents from Paddle's adjustment totals.subtotal or items[].amount (before tax)
 
 ## `src/billing/store.ts`
@@ -89,7 +90,12 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - a Team pool keeps the buyer's paddleCustomerId (its portal needs it), so ownerOfCustomer's limit(1) may pick the pool or the buyer's own doc for a customer-only event; only adjustments without custom_data hit that fallback.
 - one doc per workspace per day that never expires; add a TTL index or a cleanup sweep if they pile up.
 - one row per agent and payer, so an agent whose payer changed mid-month shows twice (once per payer); merge per agent if admin wants one line.
+- only the last period is billed; a sweep down for a whole period skips one. Walk back to the last sent batch if that happens.
 - expiresAt is for a TTL index like llm_turns'; without one, old turns just sit there (never accepted past exp).
+- a partial refund leaves the seats charged (and their members' next provisional credit); per-seat refunds would need per-seat amounts.
+- the period's unbilled seats stay pending, never charged; §5's standalone transaction to the saved customer would bill them.
+- the Paddle subscription is left as is; after a failure, dunning may still charge it. Cancel it here if that happens.
+- readOnly over 5 members is PR5.
 
 ## `src/chat/activity.ts`
 
@@ -100,6 +106,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - 2.5s, not 1.5s. Every read is indexed, but an idle web stream costs 5-6 of them per tick (changed conversations, channel docs, channel threads, the newest conversation's tail, activity, read cursors), so each open tab is ~2 queries/s here and would be ~4/s at 1.5s. Ceiling: a few hundred open streams. Kept at 2.5s since read cursors aren't streamed; raise it once they are.
 - an agent's thread reply the router can't place wakes the thread's agents only while fewer than this many agents' messages in a row precede it, so a router outage can't bounce two agents off each other; tune if real threads need longer guessed chains.
+- only a DM PR5 tagged with billingWsId (a hosted agent's) takes a seat; plain DMs bill no workspace.
 - the newest 50 mentions, and 50 messages after each; a per-person "waiting" doc if that falls short.
 - `no-trigger` take() must not drain a thread/DM the agent never joined — channel membership (canRead) isn't enough; missing participants fails closed.
 - `no-trigger` the newest 50 channel messages after it; a reply buried under more than that is missed
@@ -201,6 +208,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - refused while its maker is out of the channel (rejoining turns it back on); delete it on leave if that surprises people.
 - one settings read per call (each /me); cache it if /me gets hot
 - a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s too; billingWsId later.
+- a write naming no workspace (an upload, a schedule or skill by id) counts only for a one-workspace member; resolve the record's workspace if multi-workspace members dodge seats.
 
 ## `src/hub/schedules.ts`
 
@@ -222,7 +230,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - `no-trigger` a quiet cap of 100 listeners against scripts or a runaway agent
 - a retried event counts twice here (the message itself is stored once).
-- under the gate a retried webhook is charged again (spendWs has no once-key); add one if retries show up.
 
 ## `src/hub/wake.ts`
 
@@ -239,6 +246,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/lib/bridge.ts`
 
 - exponential backoff from 30s, at most an hour between tries
+
+## `src/lib/plans.ts`
+
+- a workspace payer's doc (plan 'paid', PR2) shares this collection; it gets Free person limits. PR5 decides what a paid workspace pool grants.
 
 ## `src/lib/rateLimit.ts`
 
@@ -538,7 +549,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**194 markers, 35 with no trigger.**
+**202 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 
