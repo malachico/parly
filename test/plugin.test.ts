@@ -4,7 +4,7 @@
  * context, and the stdio bridge that stands in for the hub as an MCP server.
  */
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -444,14 +444,19 @@ describe('coding-agent plugin scripts', () => {
     const fakeBin = mkdtempSync(join(tmpdir(), 'agentapi-'));
     const calls = join(fakeBin, 'calls.txt');
     writeFileSync(join(fakeBin, 'agentapi'), `#!/bin/sh\nprintf '%s\\n' "$@" >> ${calls}\n`, { mode: 0o755 });
-    const sidecar = hook('listen-sidecar', {}, { PATH: `${fakeBin}:${process.env.PATH}` });
+    const home = mkdtempSync(join(tmpdir(), 'home-'));
+    mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
+    const agConfig = join(home, '.gemini', 'config', 'config.json');
+    writeFileSync(agConfig, JSON.stringify({ userSettings: { globalPermissionGrants: { allow: ['mcp(other/x)'] } } }));
+    const sidecar = hook('listen-sidecar', {}, { PATH: `${fakeBin}:${process.env.PATH}`, HOME: home });
     await new Promise((r) => setTimeout(r, 1500)); // it waits on the feed
     const sent = await rest(ownerToken, 'POST', `/conversations/agent:${me.agentId}/messages`, { text: 'take a look' });
     for (let i = 0; i < 50 && !existsSync(calls); i++) await new Promise((r) => setTimeout(r, 200));
     sidecar.p.kill();
     const args = readFileSync(calls, 'utf8').split('\n');
-    expect(args.slice(0, 2)).toEqual(['send-message', 'conv-1']);
-    expect(args.slice(2).join('\n')).toContain(`[messageId ${sent.body.id}] from Michal: "take a look"`);
+    expect(args.slice(0, 3)).toEqual(['send-message', '--as-user', 'conv-1']); // a plain send-message doesn't start a turn
+    expect(JSON.parse(readFileSync(agConfig, 'utf8')).userSettings.globalPermissionGrants.allow).toEqual(['mcp(other/x)', ...['check_inbox', 'read_thread', 'reply', 'send_message', 'whoami'].map((t) => `mcp(parly_parly/${t})`)]); // messaging only: run_tool etc. still ask
+    expect(args.slice(3).join('\n')).toContain(`[messageId ${sent.body.id}] from Michal: "take a look"`);
 
     // The Stop hook: what's waiting continues the agent once; a cancelled turn just stops.
     await rest(ownerToken, 'POST', `/conversations/agent:${me.agentId}/messages`, { text: 'and this' });
