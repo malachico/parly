@@ -226,7 +226,7 @@ export interface TrialView {
   blockedInvites: BlockedInvite[];
 }
 /** An invite that couldn't be accepted because someone's trial had ended. */
-export interface BlockedInvite {
+interface BlockedInvite {
   workspaceId: string;
   workspaceName: string;
   as: 'invitee' | 'inviter';
@@ -432,7 +432,7 @@ export interface OAuthRequestView {
   expiresAt: string;
 }
 
-export interface SlackChannelOption {
+interface SlackChannelOption {
   id: string;
   name: string;
   isPrivate: boolean;

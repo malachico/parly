@@ -3,10 +3,10 @@
  * connected, as Composio toolkit slugs), and the skills and processes attached to the channel.
  * A process step's `role` is one of the template's role names.
  */
-export type TemplateRole = { key: string; name: string; blurb: string; tools: string[] };
+type TemplateRole = { key: string; name: string; blurb: string; tools: string[] };
 /** `roles`: the names of the roles that use it; on create it's attached to their agents (to the channel when none is filled). */
-export type TemplateSkill = { name: string; description: string; instructions: string; roles: string[] };
-export type TemplateProcess = { name: string; description: string; steps: { role: string; action: string; output?: string }[] };
+type TemplateSkill = { name: string; description: string; instructions: string; roles: string[] };
+type TemplateProcess = { name: string; description: string; steps: { role: string; action: string; output?: string }[] };
 export type ChannelTemplate = {
   id: string;
   label: string;

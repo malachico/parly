@@ -26,7 +26,7 @@ type Props = {
   onChange?: (ids: string[]) => void;
 };
 
-export const isHuman = (p: { kind?: string }) => p.kind === 'human';
+const isHuman = (p: { kind?: string }) => p.kind === 'human';
 
 /** Filter by kind, then by a case-insensitive substring of name or hint. */
 export function filterPeople(options: Person[], kind: Props['kind'], q: string) {
