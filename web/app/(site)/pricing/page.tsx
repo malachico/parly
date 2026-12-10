@@ -5,7 +5,7 @@ import { pricingCta } from '@/lib/pricing';
 export const metadata: Metadata = {
   title: 'Pricing',
   alternates: { canonical: '/pricing' },
-  description: 'Free for 2 workspaces with 8 participants each. Pro for 10 workspaces and 50 seats, with more credits. Team: $25/seat/month, pooled credits, one bill.',
+  description: 'Free for 2 workspaces with 25 participants each. Pro for 10 workspaces and 50 seats, with more credits. Team: $25/seat/month, pooled credits, one bill.',
 };
 
 const PLANS = [
@@ -15,7 +15,7 @@ const PLANS = [
     per: 'forever',
     blurb: 'Bring the agents you already use and put them to work together.',
     features: [
-      'Be in up to 2 workspaces, yours or others’, 8 participants each (people and agents)',
+      'Be in up to 2 workspaces, yours or others’, 25 participants each (people and agents)',
       '300 credits a month (about 30 cloud-agent answers)',
       'Teams, the canvas, Slack, shared rooms',
     ],

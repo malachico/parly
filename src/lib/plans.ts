@@ -51,7 +51,7 @@ export const BILLING = 'billing';
  * Going over never removes anyone: nobody new can be added until the owner upgrades. An admin can change one person's
  * limits (maxWorkspaces, maxParticipants). Super admins have none, nor does a self-hosted hub (registry/workspaces.ts). */
 const PLAN_LIMITS: Record<Plan, { allowanceUsd?: number; maxWorkspaces: number; maxParticipants: number }> = {
-  free: { maxWorkspaces: 2, maxParticipants: 8 },
+  free: { maxWorkspaces: 2, maxParticipants: 25 },
   pro: { allowanceUsd: 15, maxWorkspaces: 10, maxParticipants: 50 },
   team: { maxWorkspaces: 10, maxParticipants: 50 },
 };

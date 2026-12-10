@@ -43,7 +43,7 @@ describe('plans', () => {
     };
     try {
       const person = await testPerson(hub.registry, 'Payer');
-      expect(await hub.llm.limits(person.id)).toMatchObject({ plan: 'free', monthlyMicros: 2_000_000, maxWorkspaces: 2, maxParticipants: 8 });
+      expect(await hub.llm.limits(person.id)).toMatchObject({ plan: 'free', monthlyMicros: 2_000_000, maxWorkspaces: 2, maxParticipants: 25 });
 
       // An admin's override changes one person's limits, and null clears it.
       await hub.billing.setPlan(person.id, { plan: 'free', maxWorkspaces: 4 });
