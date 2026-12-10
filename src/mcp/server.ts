@@ -23,6 +23,7 @@ import { registerChannelTools } from './toolsChannels.js';
 import { registerScheduleTools } from './toolsSchedules.js';
 import { registerRoomTools } from './toolsRooms.js';
 import { registerIdentityTools } from './toolsIdentity.js';
+import { registerAgentTools } from './toolsAgents.js';
 import { registerFeedTools } from './toolsFeed.js';
 import { registerGraphTools } from './toolsGraph.js';
 
@@ -213,6 +214,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
     )) as typeof server.registerTool;
 
   registerIdentityTools(server, { hub, me, manager, tool, identified, clientIp });
+  registerAgentTools(server, { hub, me, manager, tool, clientIp });
 
   registerMessagingTools(server, { hub, me, tool, publicNote, whenToReply, calls, scope });
 

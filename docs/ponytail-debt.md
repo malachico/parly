@@ -254,6 +254,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - per-instance cache of the post-tool pending count, dropped when a post here touches the agent; a post on another Cloud Run instance shows up within PENDING_TTL_MS. A shared unread counter if that lag matters.
 - `no-trigger` whoami stays read-only though its `routine` code attaches a Routine to the caller: a one-time, owner-checked write, and asking first would stall the woken session.
 
+## `src/mcp/toolsAgents.ts`
+
+- up to 9 name tries, as the web does; ask for a free name if people stack that many teams.
+
 ## `src/mcp/toolsGraph.ts`
 
 - the first 5 cited messages; page them if agents need the rest.
@@ -507,7 +511,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**184 markers, 35 with no trigger.**
+**185 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 
