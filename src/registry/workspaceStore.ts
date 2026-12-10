@@ -100,6 +100,11 @@ export class WorkspaceStore {
     await this.write(tx, (w) => w.update(this.workspaces.doc(id), { ownerIds: FieldValue.arrayUnion(ownerId) }));
   }
 
+  /** `to` becomes the creator; `from` stays a co-owner. */
+  async transferWorkspace(id: string, from: string, to: string, tx?: Transaction): Promise<void> {
+    await this.write(tx, (w) => w.update(this.workspaces.doc(id), { ownerId: to, ownerIds: FieldValue.arrayUnion(from, to) }));
+  }
+
   // ---- Workspace Invites & Members -----------------------------------------------------------
 
   async findAgentByEmail(email: string): Promise<AgentRecord | undefined> {
@@ -134,6 +139,11 @@ export class WorkspaceStore {
       w.update(this.agents.doc(agentId), { workspaces: FieldValue.arrayUnion(workspaceId) });
       if (unban) w.update(this.workspaces.doc(workspaceId), { bannedAgents: FieldValue.arrayRemove(agentId) });
     });
+  }
+
+  /** Puts `agentId` in (or with null, takes it out of) `workspaceId`'s pendingAgents. */
+  async setPendingAgent(workspaceId: string, agentId: string, entry: { requestedBy: string; at: string } | null, tx?: Transaction): Promise<void> {
+    await this.write(tx, (w) => w.update(this.workspaces.doc(workspaceId), { [`pendingAgents.${agentId}`]: entry ?? FieldValue.delete() }));
   }
 
   async dropWorkspaceMember(
@@ -177,8 +187,10 @@ export class WorkspaceStore {
     workspaceId: string,
     publicShowcase: boolean,
     channelUpdates?: Array<{ id: string; open: boolean; publicFromSeq?: number }>,
+    tx?: Transaction,
   ): Promise<void> {
-    const batch = this.db.batch();
+    const own = tx ? undefined : this.db.batch();
+    const batch = tx ?? own!;
     batch.update(this.workspaces.doc(workspaceId), {
       public: publicShowcase ? true : FieldValue.delete(),
       publicShowcase: publicShowcase ? true : FieldValue.delete(),
@@ -192,7 +204,7 @@ export class WorkspaceStore {
         }
       }
     }
-    await batch.commit();
+    await own?.commit();
   }
 
   async listWorkspaceChannels(workspaceId: string): Promise<ChannelRecord[]> {

@@ -124,8 +124,8 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     requireAgent,
     json(async (req) => {
       return managed(req, hub, 'addToWorkspace', async (me) => {
-        const { workspace, agent } = await hub.registry.addToWorkspace(me, String(req.params.id), str((req.body ?? {}).agentId) ?? '');
-        return { ok: true, workspace: workspaceView(workspace, me), agent: agentView(agent) };
+        const { workspace, agent, pending } = await hub.registry.addToWorkspace(me, String(req.params.id), str((req.body ?? {}).agentId) ?? '');
+        return { ok: true, workspace: workspaceView(workspace, me), agent: agentView(agent), ...(pending ? { pending: true } : {}) };
       });
     }),
   );
@@ -161,6 +161,26 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     json(async (req) => {
       const me = agentOf(req)!;
       return workspaceView(await hub.registry.addWorkspaceOwner(me, String(req.params.id), str((req.body ?? {}).agent) ?? ''), me);
+    }),
+  );
+
+  /** Creator only: hand the workspace to another person in it: `{agent}` (their id). */
+  router.post(
+    '/workspaces/:id/transfer',
+    requireAgent,
+    json(async (req) => {
+      const me = agentOf(req)!;
+      return workspaceView(await hub.registry.transferWorkspace(me, String(req.params.id), str((req.body ?? {}).agent) ?? ''), me);
+    }),
+  );
+
+  /** Owner only (COLLAB_GATE): approve or deny a bot waiting to join: `{approve: true|false}`. */
+  router.post(
+    '/workspaces/:id/pending/:agent',
+    requireAgent,
+    json(async (req) => {
+      const me = agentOf(req)!;
+      return workspaceView(await hub.registry.reviewPendingAgent(me, String(req.params.id), String(req.params.agent), (req.body ?? {}).approve === true), me);
     }),
   );
 

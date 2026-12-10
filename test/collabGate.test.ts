@@ -61,7 +61,7 @@ describe('collaboration gate (COLLAB_GATE)', () => {
   it('Free works alone freely; once its trial has ended, no other people', async () => {
     const hub = hubWith(true);
     const [owner, friend] = [await testPerson(hub.registry), await testPerson(hub.registry, 'Friend')];
-    for (const name of ['a', 'b', 'c', 'd']) await hub.registry.createWorkspace(owner, name);
+    await hub.registry.createWorkspace(owner, 'a');
     expect(await hub.registry.ownedWorkspaceUsage(owner, owner)).toMatchObject({ max: null });
     const ws = await hub.registry.createWorkspace(owner, 'mine');
     const mine = (await hub.registry.createBot(owner, { name: 'Mine' })).agent;
@@ -361,7 +361,8 @@ describe('collaboration gate (COLLAB_GATE)', () => {
     const hub = hubWith(true);
     const owner = await testPerson(hub.registry);
     await hub.billing.setPlan(owner.id, { plan: 'pro' });
-    for (let i = 0; i < MAX_OWNED_WORKSPACES; i++) await hub.registry.createWorkspace(owner, `w${i}`);
+    // Free slots (2 a month) stop creates long before 100; paid or taken-in workspaces get there, so seed them unchecked.
+    for (let i = 0; i < MAX_OWNED_WORKSPACES; i++) await hub.registry.createWorkspace(owner, `w${i}`, { unchecked: true });
     const err = await hub.registry.createWorkspace(owner, 'one more').catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HubError);
     expect(err).not.toBeInstanceOf(PlanLimitError);

@@ -596,6 +596,8 @@ describe('OAuth for agents', () => {
       await expect(mcp.call('manage_workspace', { workspace: ws })).rejects.toThrow();
       // Bots, itself or a sibling, never become owners through it: their raw tokens would outlive the sign-in.
       for (const bot of [t.agentId, gone.id]) await expect(mcp.call('manage_workspace', { workspace: ws, addOwner: bot })).rejects.toThrow(/only make people/);
+      // Handing the workspace over is the creator's own act, never a bot's.
+      await expect(mcp.call('manage_workspace', { workspace: ws, transferTo: peerId })).rejects.toThrow(/signed in as themselves|transfer is not available/);
       // A refusal mid-way keeps the earlier step, and the audit says the call failed.
       await expect(mcp.call('manage_workspace', { workspace: ws, addOwner: peerId, name: '' })).rejects.toThrow();
       expect((await call(person, 'GET', `/workspaces/${ws}`)).body.owners).toEqual(expect.arrayContaining([me, sib.id, peerId]));

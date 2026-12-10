@@ -300,6 +300,7 @@ export function workspaceView(workspace: WorkspaceRecord, viewer: AgentRecord, e
     ...(pub ? { public: true, publicShowcase: true } : {}),
     ...(workspace.attachedSkills?.length ? { attachedSkills: workspace.attachedSkills } : {}),
     ...(owner ? { domains: workspace.domains ?? [] } : {}),
+    ...(owner && workspace.pendingAgents && Object.keys(workspace.pendingAgents).length ? { pendingAgents: workspace.pendingAgents } : {}),
     ...(extra.memberCount !== undefined ? { memberCount: extra.memberCount } : {}),
     ...(extra.channels ? { channels: extra.channels } : {}),
     ...(extra.participants ? { participants: extra.participants } : {}),

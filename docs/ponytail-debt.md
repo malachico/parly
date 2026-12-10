@@ -306,7 +306,9 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - 10k entries, then the oldest goes; a hit still costs 1 doc read (caching the record would make it 0 but serve stale workspaces/channels).
 - two first-time sign-ins racing for one email could create two agents; add a unique `emails` doc if that ever matters
+- skipped silently, no notice; the pre-gate invites drain within 30 days.
 - `no-trigger` one owner read per matching workspace; few workspaces share a domain.
+- the dedupe marker reuses the claims collection and is never released, so a failed mail isn't retried.
 
 ## `src/registry/channels.ts`
 
@@ -332,7 +334,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/registry/workspaces.ts`
 
 - the newest 100 (Mongo index: room.appId + createdAt); add a cursor when an app needs more.
-- the creator can't leave, so a workspace always has an owner; co-owners can. Add transfer/delete when needed
+- a paid workspace reports plan 'team' (the closest Plan); PR5 renames plans for workspace billing.
+- the account page doesn't show slots yet; return freeSlotsHeld here when it should.
+- an email to the owners stands in for the approve/deny card; the web card is a later PR (spec §13)
+- the creator can't leave, so a workspace always has an owner; co-owners can. They transfer it first (transferWorkspace)
 
 ## `src/rest/account.ts`
 
@@ -549,7 +554,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**202 markers, 35 with no trigger.**
+**207 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

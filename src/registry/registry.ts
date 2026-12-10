@@ -1111,7 +1111,9 @@ export class Registry {
     if (!archived && target.archived && target.ownerId && !isSuperAdmin(caller)) {
       const owner = await this.get(target.ownerId);
       if (owner) await this.checkBotCap(owner);
-      await registryWorkspaces.addWithRoom(this, await this.workspacesOf(target), { ...target, archived: false }, caller, (tx) => this.agentStore.update(target.id, { archived }, tx));
+      // COLLAB_GATE: one whose owner lost their seat while it was archived goes back to pending there, not straight in.
+      const inside = await registryWorkspaces.keepInsideAgent(this, target, caller, await this.workspacesOf(target));
+      await registryWorkspaces.addWithRoom(this, inside, { ...target, archived: false }, caller, (tx) => this.agentStore.update(target.id, { archived }, tx));
     } else {
       await this.agentStore.update(target.id, { archived });
     }
@@ -1237,8 +1239,14 @@ export class Registry {
    * share) to a workspace, by id. People are invited by email instead, so nobody is pulled into a
    * workspace without signing in.
    */
-  async addToWorkspace(adder: AgentRecord, workspaceIdOrName: string, agentId: string): Promise<{ workspace: WorkspaceRecord; agent: AgentRecord }> {
+  /** `pending` (COLLAB_GATE): an outside bot is waiting for an owner's approval instead of joining. */
+  async addToWorkspace(adder: AgentRecord, workspaceIdOrName: string, agentId: string): Promise<{ workspace: WorkspaceRecord; agent: AgentRecord; pending?: boolean }> {
     return registryWorkspaces.addToWorkspace(this, adder, workspaceIdOrName, agentId);
+  }
+
+  /** Owner only (COLLAB_GATE): approve or deny a bot waiting in pendingAgents. */
+  async reviewPendingAgent(owner: AgentRecord, workspaceId: string, agentId: string, approve: boolean): Promise<WorkspaceRecord> {
+    return registryWorkspaces.reviewPendingAgent(this, owner, workspaceId, agentId, approve);
   }
 
   /** Pending invites for a workspace the caller belongs to. */
@@ -1295,6 +1303,11 @@ export class Registry {
   /** Owner only. Makes `member` (an agent id in the workspace) a co-owner. */
   async addWorkspaceOwner(owner: AgentRecord, workspaceId: string, member: string): Promise<WorkspaceRecord> {
     return registryWorkspaces.addWorkspaceOwner(this, owner, workspaceId, member);
+  }
+
+  /** Creator only: hands the workspace to another person in it (spec §7). */
+  async transferWorkspace(owner: AgentRecord, workspaceId: string, to: string): Promise<WorkspaceRecord> {
+    return registryWorkspaces.transferWorkspace(this, owner, workspaceId, to);
   }
 
   /** A person in zero active workspaces gets a fresh workspace so they are never orphaned. */

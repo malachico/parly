@@ -634,7 +634,8 @@ export class SlackBridge {
     }
     try {
       if (!(agent.workspaces ?? []).includes(channel.workspaceId)) {
-        await this.hub.registry.addToWorkspace(person, channel.workspaceId, agent.id);
+        const { pending } = await this.hub.registry.addToWorkspace(person, channel.workspaceId, agent.id);
+        if (pending) return this.ephemeral(install, slackChannel, slackUser, `${agent.name}'s owner isn't in this workspace, so it's waiting for a workspace owner to approve it.`);
       }
       await this.hub.registry.addToChannel(person, channel.id, agent.id);
       if (workspace?.room && side && channel.id === workspace.room.shared) {

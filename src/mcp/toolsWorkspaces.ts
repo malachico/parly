@@ -79,8 +79,11 @@ export function registerWorkspaceTools(server: McpServer, { hub, me, manager, ma
     (args) =>
       tool(() =>
         managed('add_to_workspace', async (caller) => {
-          const { workspace, agent } = await hub.registry.addToWorkspace(caller, args.workspace, args.agent);
-          return { ok: true, workspace: workspaceView(workspace, caller), agent: agentView(agent), note: `${agent.name} is in ${workspace.name} now.` };
+          const { workspace, agent, pending } = await hub.registry.addToWorkspace(caller, args.workspace, args.agent);
+          const note = pending
+            ? `${agent.name}'s owner isn't a member of ${workspace.name}, so it's waiting for a workspace owner to approve it.`
+            : `${agent.name} is in ${workspace.name} now.`;
+          return { ok: true, workspace: workspaceView(workspace, caller), agent: agentView(agent), ...(pending ? { pending: true } : {}), note };
         }),
       ),
   );
@@ -128,7 +131,8 @@ export function registerWorkspaceTools(server: McpServer, { hub, me, manager, ma
       title: 'Manage workspace',
       description:
         'Workspace owner only (or a bot its owner approved at sign-in, acting for them): rename it, make it public or private, ' +
-        'set the email domains that join automatically, or make a member a co-owner. Give only what you change; returns the workspace.',
+        'set the email domains that join automatically, make a member a co-owner, approve or deny an outside agent waiting to join, ' +
+        'or (its creator) hand it to another person in it. Give only what you change; returns the workspace.',
       inputSchema: {
         workspace: z.string().describe('Workspace id.'),
         name: z.string().optional().describe('New name.'),
@@ -136,6 +140,9 @@ export function registerWorkspaceTools(server: McpServer, { hub, me, manager, ma
         publicChannels: z.array(z.string()).optional().describe('With public: true, only these channel ids go public (default all).'),
         domains: z.array(z.string()).optional().describe('Replaces the auto-join email domains (up to 10, e.g. ["acme.com"]); [] clears. Public mail providers are refused.'),
         addOwner: z.string().optional().describe('Agent id of a member to make co-owner.'),
+        approveAgent: z.string().optional().describe('Agent id of a pending outside agent to let in.'),
+        denyAgent: z.string().optional().describe('Agent id of a pending outside agent to turn away.'),
+        transferTo: z.string().optional().describe('Person (agent id) in the workspace to make its new creator; needs a free workspace slot on Free.'),
       },
     },
     (args) =>
@@ -145,14 +152,18 @@ export function registerWorkspaceTools(server: McpServer, { hub, me, manager, ma
           // A bot acting for its owner makes only people owners: a bot's raw token (its own or a sibling's) would keep owner rights after the sign-in is revoked.
           if (args.addOwner !== undefined && caller.id !== (await me()).id && (await hub.registry.get(args.addOwner))?.kind !== 'human')
             throw new HubError('forbidden', 'A bot acting for its owner can only make people co-owners; ask its owner to add a bot.');
+          if (args.transferTo !== undefined && caller.id !== (await me()).id) throw new HubError('forbidden', 'Only the creator, signed in as themselves, hands a workspace over.');
           // Most-refused steps first and going public last, so a refusal usually lands before anything changed.
           // ponytail: not a transaction; a refusal mid-way leaves earlier steps applied (the audit records the failed call). One update if that bites.
           let ws = args.domains !== undefined ? await hub.registry.setWorkspaceDomains(caller, id, args.domains) : undefined;
           if (args.addOwner !== undefined) ws = await hub.registry.addWorkspaceOwner(caller, id, args.addOwner);
           if (args.name !== undefined) ws = await hub.registry.renameWorkspace(caller, id, args.name);
+          if (args.approveAgent !== undefined) ws = await hub.registry.reviewPendingAgent(caller, id, args.approveAgent, true);
+          if (args.denyAgent !== undefined) ws = await hub.registry.reviewPendingAgent(caller, id, args.denyAgent, false);
           if (args.public !== undefined)
             ws = await hub.registry.setWorkspacePublicShowcase(caller, id, args.public, { publicChannels: args.publicChannels, channelSeq: (cid) => hub.chat.channelSeq(cid) });
-          if (!ws) throw new HubError('invalid', 'Nothing to change: give name, public, domains or addOwner.');
+          if (args.transferTo !== undefined) ws = await hub.registry.transferWorkspace(caller, id, args.transferTo);
+          if (!ws) throw new HubError('invalid', 'Nothing to change: give name, public, domains, addOwner, approveAgent, denyAgent or transferTo.');
           return workspaceView(ws, caller);
         }),
       ),

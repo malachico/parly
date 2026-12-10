@@ -309,6 +309,11 @@ async function applyInvites(registry: Registry, agent: AgentRecord, created = fa
       const entry = invites.find(([, i]) => i.workspaceId === ws.id && toMillis(i.expiresAt) > now);
       const inviter = entry?.[1].invitedBy ? await registry.get(entry[1].invitedBy) : undefined;
       const check = await registryWorkspaces.joinCheck(registry, ws, agent, inviter);
+      // The invite already holds its seat, so accepting is net zero; only an over-full workspace (old 30-day invites from
+      // before the gate) keeps it pending.
+      // ponytail: skipped silently, no notice; the pre-gate invites drain within 30 days.
+      const usage = check.ok ? await registryWorkspaces.workspaceUsage(registry, ws) : undefined;
+      if (check.ok && usage && usage.max !== null && usage.count > usage.max) continue;
       if (check.ok) {
         joinable.add(ws.id);
         check.trials.forEach((id) => trials.add(id));
@@ -383,6 +388,22 @@ async function notifyBlockedInvite(
   if (failed) await registry.authStore.releaseInviteBlocked(inviteId).catch((err) => console.error('blocked-invite release failed', err));
 }
 
+/** COLLAB_GATE: tells `ws`'s owners once that `person` couldn't domain-join because the workspace is full. */
+async function notifyDomainFull(registry: Registry, ws: WorkspaceRecord, person: AgentRecord, max: number): Promise<void> {
+  // ponytail: the dedupe marker reuses the claims collection and is never released, so a failed mail isn't retried.
+  try {
+    await registry.authStore.createClaim(`domainFull:${ws.id}|${person.id}`, { at: new Date().toISOString() });
+  } catch (e) {
+    if (isAlreadyExists(e)) return;
+    throw e;
+  }
+  const owners = (await Promise.all([ws.ownerId, ...(ws.ownerIds ?? [])].filter((id, i, a) => a.indexOf(id) === i).map((id) => registry.get(id)))).flatMap((o) => (o?.email ? [o.email] : []));
+  if (!owners.length || !registry.mailNotice) return;
+  await registry
+    .mailNotice(owners, `${person.name} couldn't join ${ws.name}`, `${person.name} (${person.email}) signed in with your workspace's domain but couldn't join ${ws.name}: it is full (${max} members, people and agents together). Upgrade the workspace or free a seat.\n\nUpgrade: ${registry.webUrl ?? ''}/billing`)
+    .catch((err) => console.error('domain-full email failed', err));
+}
+
 /** Joins every workspace that takes the agent's email domain (never a public mail provider). Idempotent; runs on every sign-in. */
 async function applyDomainJoins(registry: Registry, agent: AgentRecord, created = false): Promise<void> {
   if (!agent.email || !agent.googleSub) return;
@@ -402,8 +423,9 @@ async function applyDomainJoins(registry: Registry, agent: AgentRecord, created 
         if (refer.referredBy) await registry.agentStore.update(agent.id, refer, tx);
       });
     } catch (e) {
-      if (e instanceof PlanLimitError) continue; // A full workspace is skipped silently.
-      throw e;
+      if (!(e instanceof PlanLimitError)) throw e;
+      if (registry.collabGate && e.info.limit === 'participants') await notifyDomainFull(registry, ws, agent, e.info.max);
+      continue; // A full workspace is skipped (with the gate on, its owners hear about it once).
     }
     if (refer.referredBy) agent.referredBy = refer.referredBy;
     agent.workspaces = [...(agent.workspaces ?? []), ws.id];
@@ -414,5 +436,9 @@ async function applyDomainJoins(registry: Registry, agent: AgentRecord, created 
 export async function ensureHomeWorkspace(registry: Registry, agent: AgentRecord): Promise<void> {
   const active = (await registry.workspacesOf(agent)).filter((w) => !w.archived && !w.room);
   if (active.length > 0) return;
-  await registry.createWorkspace(agent, registryWorkspaces.homeWorkspaceName(agent.name), { unchecked: true });
+  // COLLAB_GATE: the home workspace takes a free slot; with none left this month (all given away) there is no home.
+  if (!registry.collabGate) return void (await registry.createWorkspace(agent, registryWorkspaces.homeWorkspaceName(agent.name), { unchecked: true }));
+  await registry.createWorkspace(agent, registryWorkspaces.homeWorkspaceName(agent.name)).catch((e) => {
+    if (!(e instanceof PlanLimitError)) throw e;
+  });
 }

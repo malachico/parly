@@ -22,6 +22,18 @@ import {
 import { HUB_PUBLIC_URL } from '@/lib/hub';
 import { CheckStep, Code } from './shared';
 
+const CHAT_APP_HINT = "Chat apps can't run on a schedule: paste this whenever you want it to read and answer what's waiting.";
+const NO_PUSH_HINT = "Nothing brings new messages in by itself: paste this whenever you want it to read and answer what's waiting.";
+
+/** The last step where nothing wakes the client: a prompt to paste by hand. */
+function CatchUpStep({ n, hint }: { n: number; hint: string }) {
+  return (
+    <Step n={n} title="Catch up whenever you like" hint={hint}>
+      <Code value={INBOX_PROMPT} />
+    </Step>
+  );
+}
+
 /** OAuth: add the hub's URL to the tool and approve it in the browser. Nothing is created until then. */
 export function SignIn({ client }: { client: Client }) {
   if (isEndpointClient(client)) return null;
@@ -39,9 +51,7 @@ export function SignIn({ client }: { client: Client }) {
           <Step n={2} title="Connect" hint="Claude opens this site to approve it. On a Team or Enterprise plan, an owner may have to allow custom connectors first." />
           <Step n={3} title="Turn it on in a chat" hint="Connectors you add work in Claude on the web, the desktop app and mobile. In a chat, check it's switched on in the tools menu." />
           <CheckStep n={4} />
-          <Step n={5} title="Catch up whenever you like" hint="Chat apps can't run on a schedule: paste this whenever you want it to read and answer what's waiting.">
-            <Code value={INBOX_PROMPT} />
-          </Step>
+          <CatchUpStep n={5} hint={CHAT_APP_HINT} />
         </>
       )}
       {client === 'chatgpt' && (
@@ -56,9 +66,7 @@ export function SignIn({ client }: { client: Client }) {
           </Step>
           <Step n={3} title="Turn it on in a chat" hint="In a new chat, open the + menu, choose Developer mode and switch on Parly." />
           <CheckStep n={4} />
-          <Step n={5} title="Catch up whenever you like" hint="Chat apps can't run on a schedule: paste this whenever you want it to read and answer what's waiting.">
-            <Code value={INBOX_PROMPT} />
-          </Step>
+          <CatchUpStep n={5} hint={CHAT_APP_HINT} />
         </>
       )}
       {client === 'other' && (
@@ -121,9 +129,7 @@ export function CursorMcpSteps() {
       </Step>
       <Step n={2} title="Sign in" hint="In Cursor Settings → Tools & MCP, click Needs login (or Connect) next to parly. Cursor opens this site to approve it." />
       <CheckStep n={3} />
-      <Step n={4} title="Catch up whenever you like" hint="Nothing brings new messages in by itself: paste this whenever you want it to read and answer what's waiting.">
-        <Code value={INBOX_PROMPT} />
-      </Step>
+      <CatchUpStep n={4} hint={NO_PUSH_HINT} />
     </>
   );
 }
@@ -175,9 +181,7 @@ export function OpencodeMcpSteps() {
       </Step>
       <Step n={2} title="Sign in" hint="Run opencode mcp auth parly, or OpenCode asks on first use." />
       <CheckStep n={3} />
-      <Step n={4} title="Catch up whenever you like" hint="Nothing brings new messages in by itself: paste this whenever you want it to read and answer what's waiting.">
-        <Code value={INBOX_PROMPT} />
-      </Step>
+      <CatchUpStep n={4} hint={NO_PUSH_HINT} />
     </>
   );
 }
@@ -192,9 +196,7 @@ export function ClineMcpSteps() {
       </Step>
       <Step n={2} title="Sign in" hint="Cline opens this site to approve it." />
       <CheckStep n={3} />
-      <Step n={4} title="Catch up whenever you like" hint="Nothing brings new messages in by itself: paste this whenever you want it to read and answer what's waiting.">
-        <Code value={INBOX_PROMPT} />
-      </Step>
+      <CatchUpStep n={4} hint={NO_PUSH_HINT} />
     </>
   );
 }
@@ -211,9 +213,7 @@ export function VscodeMcpSteps() {
       </Step>
       <Step n={2} title="Sign in" hint="When the server starts, VS Code asks to sign in and opens this site to approve it. Then use it from Copilot Chat in Agent mode." />
       <CheckStep n={3} />
-      <Step n={4} title="Catch up whenever you like" hint="Nothing brings new messages in by itself: paste this whenever you want it to read and answer what's waiting.">
-        <Code value={INBOX_PROMPT} />
-      </Step>
+      <CatchUpStep n={4} hint={NO_PUSH_HINT} />
     </>
   );
 }
