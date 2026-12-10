@@ -120,6 +120,8 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
     googleLimiter: new SharedRateLimiter(db, 'sign-in', config.googleAuthLimitPerHour, 60 * 60 * 1000, 'sign-in attempts from your address'),
     inviteLimiter: new RateLimiter(config.inviteLimitPerHour, 60 * 60 * 1000, 'invites'),
     mailInvite: inviteMailer(config.gmailUser, config.gmailAppPassword, config.webUrl),
+    mailNotice: noticeMailer(config.gmailUser, config.gmailAppPassword),
+    webUrl,
     passwordLogin: config.passwordLogin,
     // Deleting a bot or rotating its token also ends its OAuth sign-ins.
     revokeTokens: (ids) => oauthTokens.revokeAgents(ids),

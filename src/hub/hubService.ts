@@ -34,6 +34,8 @@ import type { WebSearch } from './webSearch.js';
 import type { TeamTemplateEditor, TeamTemplateGenerator } from './teamTemplate.js';
 import type { Billing } from '../billing/billing.js';
 import { isSuperAdmin } from '../lib/admin.js';
+import { TRIAL_INCLUDES_COMPUTER } from '../lib/plans.js';
+import { collabStanding } from '../registry/workspaces.js';
 import type { Computers } from '../computers/computers.js';
 import type { LlmMeter, LlmPrices } from '../llm/llm.js';
 import { seal } from '../lib/sealing.js';
@@ -645,9 +647,16 @@ export class HubService {
     if (workspaceId && isShowcaseGuest(await this.registry.workspaceById(workspaceId), person)) {
       throw new HubError('forbidden', 'Only a workspace owner can add bots to a public showcase workspace');
     }
-    // An agent with its own computer is part of Pro.
-    if (!isSuperAdmin(person) && (await this.llm.limits(person.id)).plan === 'free')
-      throw new HubError('forbidden', 'Agents with their own computer are part of Pro. Upgrade in Account → Billing.');
+    // An agent with its own computer is part of Pro, or (TRIAL_INCLUDES_COMPUTER) the trial, which hiring one starts.
+    let startsTrial = false;
+    if (!isSuperAdmin(person) && (await this.llm.limits(person.id)).plan === 'free') {
+      const standing = TRIAL_INCLUDES_COMPUTER && this.registry.collabGate ? await collabStanding(this.registry, person) : 'ended';
+      if (standing === 'ended')
+        throw new HubError('forbidden', TRIAL_INCLUDES_COMPUTER && this.registry.collabGate
+          ? 'Your 14-day trial has ended. Agents with their own computer are part of Pro. Upgrade in Account → Billing.'
+          : 'Agents with their own computer are part of Pro. Upgrade in Account → Billing.');
+      startsTrial = standing === 'eligible';
+    }
 
     // An agent this person already hired under the name joins `workspaceId` if it isn't there yet; undefined when there is nothing to add.
     const addMissingWorkspace = async (existing: AgentRecord): Promise<AgentRecord | undefined> => {
@@ -678,6 +687,8 @@ export class HubService {
       const hosted = hosting.sealingKey ? { sealed: seal(secrets, hosting.sealingKey) } : { secrets };
       await this.registry.markHosted(agent.id, hosted);
       const joined = workspaceId ? await this.joinNewBot(person, workspaceId, agent, () => this.llm.revoke(agent.id)) : agent;
+      // Only once the agent exists and joined: a hire that fails doesn't use up the trial.
+      if (startsTrial) await this.registry.agentStore.startTrials([person.id]);
       const hired: AgentRecord = { ...joined, hosted, wake: { type: 'computer' } };
       await this.send(hired, { to: person.id }, [
         {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
 import { IconButton } from '@/components/IconButton';
@@ -156,6 +157,8 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
   const onSentRef = useRef(onSent);
   onSentRef.current = onSent;
   const [error, setError] = useState<string | null>(null);
+  // The last send was refused for a plan: the error links to billing.
+  const [upgrade, setUpgrade] = useState(false);
   const [failedPayload, setFailedPayload] = useState<{ body: string; attachments: Attachment[]; quote?: Quote } | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -328,6 +331,7 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
     const display = body || sentAttachments.map((a) => `📎 ${a.name}`).join('\n');
 
     setError(null);
+    setUpgrade(false);
     setFailedPayload(null);
     setOptimistic((cur) => [...cur.filter((o) => o.clientId !== clientId), { clientId, draftKey, display, audio: cur.find((o) => o.clientId === clientId)?.audio, replyTo: sentQuote, rawText: trimmed, files, baselineSeq, sending: true }]);
     // Clear the input and ready attachments immediately so typing is never blocked on the server round-trip.
@@ -360,6 +364,7 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
         const res = await sendInConversation({ workspaceId, to, channelId, text: body, thread, files, replyTo: sentQuote?.id });
         if (!res.ok) {
           failed(res.error);
+          setUpgrade(!!res.upgrade);
           return;
         }
         sentAttachments.forEach(forget);
@@ -475,6 +480,11 @@ export function Composer({ draftKey, workspaceId, to, channelId, thread, placeho
       {error && (
         <p role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--bad-bg)] px-3 py-2 text-sm text-[var(--bad-fg)]">
           {failedPayload ? `Not sent: ${error}` : error}
+          {upgrade && (
+            <Link href="/billing" className="font-medium underline">
+              Upgrade
+            </Link>
+          )}
           {failedPayload ? (
             <IconButton icon="refresh" label="Retry" iconSize={16} className="min-h-7 px-1" onClick={() => send(failedPayload)} />
           ) : (

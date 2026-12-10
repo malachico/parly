@@ -8,7 +8,9 @@ import { connectedAccounts } from '../hub/hubApps.js';
 import { isSuperAdmin } from '../lib/admin.js';
 import { agentView } from '../lib/present.js';
 import { isCompanyOwner } from '../billing/company.js';
-import { CREDIT_MICROS, limitsOf } from '../lib/plans.js';
+import { CREDIT_MICROS, limitsOf, trialEndsAt } from '../lib/plans.js';
+import { toMillis } from '../db/types.js';
+import { collabStanding } from '../registry/workspaces.js';
 import { delegatedActions } from '../hub/managementActor.js';
 import { MAX_LIVE_BOTS } from '../registry/registry.js';
 import type { AgentRecord } from '../registry/types.js';
@@ -122,10 +124,11 @@ export function accountRoutes(router: Router, hub: HubService): void {
     json(async (req) => {
       const me = agentOf(req)!;
       // `pending` reads every conversation of yours; `?pending=0` (the web app, on every page) skips it.
-      const [workspaces, pending, hire] = await Promise.all([
+      const [workspaces, pending, hire, trial] = await Promise.all([
         myWorkspaces(hub, me),
         req.query.pending === '0' ? undefined : hub.chat.newFor(me).then((n) => n.length),
         me.kind === 'human' ? hub.canHire(me) : false,
+        trialOf(hub, me),
       ]);
       return {
         ...agentView(me, me),
@@ -140,6 +143,8 @@ export function accountRoutes(router: Router, hub: HubService): void {
         ...(hire ? { hire: true } : {}),
         /** It can make cloud agents here (Connect an agent → Cloud agent). */
         ...(me.kind === 'human' && hub.cloudAgents ? { cloud: true } : {}),
+        /** COLLAB_GATE, a Free person: their collaboration trial (the web app's banner) and invites it held up. */
+        ...(trial ? { trial } : {}),
         /** The knowledge graph is on (CONTEXT_GRAPH_ENABLED): the web app shows Knowledge. */
         ...(hub.graph ? { graph: true } : {}),
       };
@@ -384,4 +389,51 @@ export function accountRoutes(router: Router, hub: HubService): void {
       return { tools: agent.tools };
     }),
   );
+}
+
+/** An invite that couldn't be accepted because someone's trial had ended (InviteRecord.blocked), as the web app shows it. */
+interface BlockedInviteView {
+  workspaceId: string;
+  workspaceName: string;
+  /** I was invited ('invitee') or I sent it ('inviter'). */
+  as: 'invitee' | 'inviter';
+  /** Who I invited (inviter only). */
+  email?: string;
+  /** Who sent it (invitee only). */
+  invitedByName?: string;
+  /** Whose trial ended: mine (I'm the one to upgrade) or someone else's. */
+  mine: boolean;
+  blockedName: string;
+}
+
+/**
+ * COLLAB_GATE: a Free person's trial (unused, running or ended, and when it ends) and the invites it holds up, for the
+ * banner; undefined with the gate off, on Pro or a Team seat, and for a bot.
+ */
+async function trialOf(hub: HubService, me: AgentRecord): Promise<{ state: 'eligible' | 'trial' | 'ended'; endsAt?: string; blockedInvites: BlockedInviteView[] } | undefined> {
+  if (me.kind !== 'human' || !hub.registry.collabGate) return undefined;
+  const standing = await collabStanding(hub.registry, me);
+  if (standing === 'paid') return undefined;
+  const rec = await hub.registry.agentStore.billingOf(me.id);
+  const now = Date.now();
+  const received = me.email ? (await hub.registry.authStore.invitesFor(me.email)).filter(([, i]) => i.blocked && toMillis(i.expiresAt) > now) : [];
+  const sent = await hub.registry.authStore.blockedInvitesBy(me.id);
+  const names = new Map<string, string>();
+  for (const [, i] of [...received, ...sent]) {
+    if (!names.has(i.workspaceId)) names.set(i.workspaceId, (await hub.registry.workspaceById(i.workspaceId))?.name ?? 'a workspace');
+  }
+  const view = (i: (typeof received)[number][1], as: 'invitee' | 'inviter'): BlockedInviteView => ({
+    workspaceId: i.workspaceId,
+    workspaceName: names.get(i.workspaceId)!,
+    as,
+    ...(as === 'inviter' ? { email: i.email } : { invitedByName: i.invitedByName }),
+    mine: i.blocked!.personId === me.id,
+    blockedName: i.blocked!.name,
+  });
+  const endsAt = trialEndsAt(rec);
+  return {
+    state: standing,
+    ...(endsAt ? { endsAt } : {}),
+    blockedInvites: [...received.map(([, i]) => view(i, 'invitee')), ...sent.map(([, i]) => view(i, 'inviter'))],
+  };
 }

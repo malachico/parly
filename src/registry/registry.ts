@@ -5,7 +5,7 @@ import { BoundedMap } from '../lib/boundedMap.js';
 import { HubError } from '../lib/errors.js';
 import type { Plan } from '../lib/plans.js';
 import type { HitLimiter, RateLimiter } from '../lib/rateLimit.js';
-import type { InviteMailer } from '../lib/mail.js';
+import type { InviteMailer, NoticeMailer } from '../lib/mail.js';
 import { isPublicWorkspace, type RoomInfo, type AgentKind, type AgentStatus, type AgentTelegramBot, type CanvasBox, type AgentRecord, type AgentSkillInfo, type ChannelRecord, type InviteRecord, type RoutineSetup, type SkillRecord, type SkillScope, type SkillSummary, type SkillType, type SurfacedProcessStep, type WakeRecord, type WorkspaceRecord } from './types.js';
 import type { GoogleProfile, GoogleVerifier } from './google.js';
 import { cleanName, nextFreeName, validDocId } from './fields.js';
@@ -103,6 +103,10 @@ interface RegistryOptions {
   inviteLimiter?: RateLimiter;
   /** Emails the invitee. Without it, invites are only applied on sign-in. */
   mailInvite?: InviteMailer;
+  /** Plain emails to a person (COLLAB_GATE: a blocked invite, the trial ending soon). Without it, they only see it in the app. */
+  mailNotice?: NoticeMailer;
+  /** The web app's origin, for links in those emails. */
+  webUrl?: string;
   /** Ends every OAuth sign-in acting as these agents (they were deleted, or their token rotated). */
   revokeTokens?: (agentIds: string[]) => Promise<void>;
   /**
@@ -147,6 +151,8 @@ export class Registry {
   readonly googleLimiter?: HitLimiter;
   readonly inviteLimiter?: RateLimiter;
   readonly mailInvite?: InviteMailer;
+  readonly mailNotice?: NoticeMailer;
+  readonly webUrl?: string;
   readonly plans: boolean;
   collabGate: boolean;
   readonly passwordLogin?: { setupSecret: string };
@@ -183,6 +189,8 @@ export class Registry {
     this.googleLimiter = options.googleLimiter;
     this.inviteLimiter = options.inviteLimiter;
     this.mailInvite = options.mailInvite;
+    this.mailNotice = options.mailNotice;
+    this.webUrl = options.webUrl;
     this.passwordLogin = options.passwordLogin;
     this.revokeTokens = options.revokeTokens;
     const purge = options.purgeGraph;
@@ -1174,6 +1182,11 @@ export class Registry {
   /** Refuses adding `adding` to a full `ws` (402 PLAN_LIMIT). `actor` is who asks: a super admin is never refused. */
   async assertParticipantRoom(ws: WorkspaceRecord, adding: AgentRecord | 'invite' | 'seat', actor?: AgentRecord): Promise<void> {
     return registryWorkspaces.assertParticipantRoom(this, ws, adding, actor);
+  }
+
+  /** COLLAB_GATE for a post in `ws`: refuses a sender whose trial ended, starts an unused one; returns people whose trial ended. */
+  async sharedPostCheck(ws: WorkspaceRecord | undefined, sender: AgentRecord): Promise<Set<string>> {
+    return registryWorkspaces.sharedPostCheck(this, ws, sender);
   }
 
   /** Active non-room workspaces `owner` owns, and their cap (null: no plans or a super-admin viewer). */

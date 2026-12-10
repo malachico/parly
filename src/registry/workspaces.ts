@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { HubError, PlanLimitError } from '../lib/errors.js';
-import { limitsOf, type Plan } from '../lib/plans.js';
+import { limitsOf, trialEndsAt, trialState, TRIAL_DAYS, TRIAL_REMINDER_DAYS, type Plan } from '../lib/plans.js';
 import { isOwner, isSuperAdmin } from '../lib/admin.js';
 import { cleanGroupName, cleanName } from './fields.js';
 import { domainOf, normalizeDomain } from '../lib/domains.js';
@@ -88,13 +88,22 @@ async function seats(registry: Registry, ws: WorkspaceRecord, tx?: Transaction):
 }
 
 /**
- * Whether `person` may work with other people (COLLAB_GATE): Pro, or a Team seat, which includes a workspace `workspaceId`
- * whose company pays (billingOf). Always true with the gate off, on a hub without plans, and for a super admin.
- * The trial PR adds an active trial here.
+ * Where `person` stands on working with other people (COLLAB_GATE): 'paid' (Pro, or a Team seat, which includes a
+ * workspace `workspaceId` whose company pays, see billingOf), or on Free: 'eligible' (their one 14-day trial is unused and
+ * starts the first time they actually collaborate), 'trial' (running) or 'ended'. Always 'paid' with the gate off, on a
+ * hub without plans, and for a super admin.
  */
+export async function collabStanding(registry: Registry, person: AgentRecord, workspaceId?: string): Promise<'paid' | 'trial' | 'eligible' | 'ended'> {
+  if (!registry.collabGate || exempt(registry, person)) return 'paid';
+  const rec = await registry.agentStore.billingOf(person.id, workspaceId, person);
+  if (limitsOf(rec, 0).plan !== 'free') return 'paid';
+  const trial = trialState(rec);
+  return trial === 'unused' ? 'eligible' : trial === 'active' ? 'trial' : 'ended';
+}
+
+/** Whether `person` may work with other people (COLLAB_GATE): anyone but a Free person whose trial has ended. */
 export async function canCollaborate(registry: Registry, person: AgentRecord, workspaceId?: string): Promise<boolean> {
-  if (!registry.collabGate || exempt(registry, person)) return true;
-  return limitsOf(await registry.agentStore.billingOf(person.id, workspaceId), 0).plan !== 'free';
+  return (await collabStanding(registry, person, workspaceId)) !== 'ended';
 }
 
 /**
@@ -108,38 +117,91 @@ function isCollaborator(ws: WorkspaceRecord, adding: AgentRecord | 'invite'): bo
 }
 
 /** The person behind `agent`: itself, or a bot's owner. */
-async function personOf(registry: Registry, agent: AgentRecord): Promise<AgentRecord | undefined> {
+export async function personOf(registry: Registry, agent: AgentRecord): Promise<AgentRecord | undefined> {
   if (agent.kind === 'human' || !agent.ownerId) return agent.kind === 'human' ? agent : undefined;
   return registry.get(agent.ownerId);
 }
 
 /**
- * COLLAB_GATE: adding another person (or their agent) to `ws` makes it shared, and everyone sharing it needs Pro or a
- * Team seat: the owner, whoever adds, and whoever joins (a bot's owner; an invitee is checked when they accept). Each is
- * exempt by their own standing, so a super admin adding a Free person is still refused. People already in stay; rooms
- * and public workspaces (guests) are left alone.
+ * COLLAB_GATE: adding another person (or their agent) to `ws` makes it shared, and everyone sharing it needs Pro, a Team
+ * seat or their trial: the owner, whoever adds, and whoever joins (a bot's owner; an invitee is checked when they accept,
+ * with the inviter as `actor`). Each is judged by their own standing, so a super admin adding a Free person whose trial
+ * ended is still refused. If anyone's trial has ended it throws before anything starts, so nobody's trial is spent on an
+ * add that didn't happen. Returns the people whose trial this add would start (the caller starts them once it commits).
+ * People already in stay; rooms and public workspaces (guests) are left alone.
  */
-async function assertCanCollaborate(registry: Registry, ws: WorkspaceRecord, adding: AgentRecord | 'invite', actor?: AgentRecord): Promise<void> {
-  if (!registry.collabGate || !registry.plans || ws.room || isPublicWorkspace(ws) || !isCollaborator(ws, adding)) return;
+async function assertCanCollaborate(registry: Registry, ws: WorkspaceRecord, adding: AgentRecord | 'invite', actor?: AgentRecord): Promise<string[]> {
+  if (!registry.collabGate || !registry.plans || ws.room || isPublicWorkspace(ws) || !isCollaborator(ws, adding)) return [];
   const actorPerson = actor && (await personOf(registry, actor));
   const owner = await registry.get(ws.ownerId);
   const joiner = adding === 'invite' ? undefined : await personOf(registry, adding);
+  const starting: string[] = [];
   for (const person of [actorPerson, owner, joiner]) {
-    if (!person || (await canCollaborate(registry, person, ws.id))) continue;
-    const plan = limitsOf(await registry.agentStore.billingOf(person.id, ws.id), 0).plan;
-    throw new PlanLimitError('collaborators', 0, 0, plan, !!actorPerson && person.id === actorPerson.id);
+    if (!person) continue;
+    const standing = await collabStanding(registry, person, ws.id);
+    if (standing === 'eligible') starting.push(person.id);
+    if (standing !== 'ended') continue;
+    const byActor = !!actorPerson && person.id === actorPerson.id;
+    // A Free member adding their own agent to someone else's shared workspace gets told why that counts as collaborating.
+    const ownAgent = byActor && typeof adding === 'object' && adding.kind !== 'human' && adding.ownerId === person.id;
+    const error = new PlanLimitError('collaborators', 0, 0, 'free', byActor, ownAgent ? 'own_agent' : undefined);
+    error.personId = person.id;
+    throw error;
   }
+  return [...new Set(starting)];
+}
+
+/**
+ * Whether `person` may join `ws` now (COLLAB_GATE), invited by `inviter` if given: none of them (nor the owner) has used
+ * up their trial. Throws nothing and starts nothing; on true, `trials` lists whose trial joining would start.
+ */
+export async function joinCheck(registry: Registry, ws: WorkspaceRecord, person: AgentRecord, inviter?: AgentRecord): Promise<{ ok: true; trials: string[] } | { ok: false; error: PlanLimitError }> {
+  try {
+    return { ok: true, trials: await assertCanCollaborate(registry, ws, person, inviter) };
+  } catch (e) {
+    if (e instanceof PlanLimitError) return { ok: false, error: e };
+    throw e;
+  }
+}
+
+/**
+ * COLLAB_GATE for a post by `sender` in `ws`: in a workspace shared by two or more people (public agents and rooms
+ * aside), a sender whose trial has ended is refused ('shared_post'; history stays readable), and everyone here who hasn't used
+ * theirs starts it. Returns the people here whose trial has ended: their agents aren't woken. Empty when not shared.
+ */
+export async function sharedPostCheck(registry: Registry, ws: WorkspaceRecord | undefined, sender: AgentRecord): Promise<Set<string>> {
+  const ended = new Set<string>();
+  if (!registry.collabGate || !registry.plans || !ws || ws.room || isPublicWorkspace(ws)) return ended;
+  const members = (await registry.workspaceStore.listWorkspaceMembers(ws.id)).filter((a) => !a.archived);
+  const people = new Set(members.map((a) => (a.kind === 'human' ? a.id : a.public ? undefined : a.ownerId)).filter((id): id is string => !!id));
+  if (people.size < 2) return ended;
+  const senderPerson = await personOf(registry, sender);
+  const starting: string[] = [];
+  // Each person in parallel: the wait stays a few round trips however many people share the workspace.
+  const standings = await Promise.all(
+    [...people].map(async (id) => {
+      const person = id === senderPerson?.id ? senderPerson : await registry.get(id);
+      return [id, person && (await collabStanding(registry, person, ws.id))] as const;
+    }),
+  );
+  for (const [id, standing] of standings) {
+    if (standing === 'ended') ended.add(id);
+    else if (standing === 'eligible') starting.push(id);
+  }
+  if (senderPerson && ended.has(senderPerson.id)) {
+    const error = new PlanLimitError('collaborators', 0, 0, 'free', true, 'shared_post');
+    error.personId = senderPerson.id;
+    throw error;
+  }
+  // Everyone here who hasn't started theirs is now working with others, so it starts for all of them, not just the
+  // sender. This also covers a join whose trial write failed after the membership was written.
+  if (starting.length) await registry.agentStore.startTrials(starting);
+  return ended;
 }
 
 /** Whether `person` may join `ws` now (COLLAB_GATE): they and its owner can both collaborate, or it isn't shared by them joining. */
 export async function canJoin(registry: Registry, ws: WorkspaceRecord, person: AgentRecord): Promise<boolean> {
-  try {
-    await assertCanCollaborate(registry, ws, person);
-    return true;
-  } catch (e) {
-    if (e instanceof PlanLimitError) return false;
-    throw e;
-  }
+  return (await joinCheck(registry, ws, person)).ok;
 }
 
 /** Seats taken in `ws` against its owner's plan: members (archived bots and public-workspace guests aside) plus live invites. max is null on a hub without plans, or for a super-admin `viewer`. */
@@ -150,7 +212,8 @@ export async function workspaceUsage(registry: Registry, ws: WorkspaceRecord, vi
 
 /**
  * Refuses adding `adding` (an agent, an invite, or 'seat': one more seat regardless, e.g. a bot about to be made or a guest made co-owner) to a full workspace,
- * or (COLLAB_GATE) to one it would share with someone who isn't on Pro.
+ * or (COLLAB_GATE) to one it would share with someone whose trial has ended. Adding another person or their agent
+ * starts the trial of each Free person sharing it who hasn't used theirs.
  * Over-cap workspaces keep everyone; they just can't grow. In `tx` it re-reads `ws` and its seats there, so a concurrent add conflicts and retries against the new count.
  */
 export async function assertParticipantRoom(registry: Registry, ws: WorkspaceRecord, adding: AgentRecord | 'invite' | 'seat', actor?: AgentRecord, tx?: Transaction): Promise<void> {
@@ -160,11 +223,15 @@ export async function assertParticipantRoom(registry: Registry, ws: WorkspaceRec
   if (adding === 'invite' ? isPublicWorkspace(ws) : adding !== 'seat' && !takesSeat(ws, adding)) return;
   const { count, max, plan, members } = await seats(registry, ws, tx);
   if (typeof adding === 'object' && members.some((m) => m.id === adding.id)) return;
-  if (adding !== 'seat') await assertCanCollaborate(registry, ws, adding, actor);
-  if (exempt(registry, actor)) return;
-  const who = actor ?? (typeof adding === 'object' ? adding : undefined);
-  const byOwner = !who || who.id === ws.ownerId || who.ownerId === ws.ownerId;
-  if (max !== null && count >= max) throw new PlanLimitError('participants', count, max, plan, byOwner);
+  const trials = adding !== 'seat' ? await assertCanCollaborate(registry, ws, adding, actor) : [];
+  if (!exempt(registry, actor)) {
+    const who = actor ?? (typeof adding === 'object' ? adding : undefined);
+    const byOwner = !who || who.id === ws.ownerId || who.ownerId === ws.ownerId;
+    if (max !== null && count >= max) throw new PlanLimitError('participants', count, max, plan, byOwner);
+  }
+  // Someone actually joining starts the trial for every Free person sharing it (an invite starts nothing until accepted).
+  // In `tx`, so it commits with the add; without one the add isn't atomic anyway and this runs first.
+  if (adding !== 'invite' && trials.length) await registry.agentStore.startTrials(trials, tx);
 }
 
 /**
@@ -565,4 +632,47 @@ export async function joinPublicWorkspace(registry: Registry, agent: AgentRecord
     }
   }
   return { workspace, channels: allowedChannels };
+}
+
+/**
+ * COLLAB_GATE: emails each person whose trial ends within TRIAL_REMINDER_DAYS (once; skipped if they've upgraded since).
+ * Runs on the hub's sweep; returns how many were reminded. Errors only logged.
+ */
+export async function remindTrials(registry: Registry, now = Date.now()): Promise<number> {
+  if (!registry.collabGate || !registry.mailNotice) return 0;
+  const day = 24 * 60 * 60 * 1000;
+  const from = new Date(now - TRIAL_DAYS * day).toISOString();
+  const to = new Date(now - (TRIAL_DAYS - TRIAL_REMINDER_DAYS) * day).toISOString();
+  let sent = 0;
+  let due: Awaited<ReturnType<typeof registry.agentStore.trialsToRemind>>;
+  try {
+    due = await registry.agentStore.trialsToRemind(from, to);
+  } catch (err) {
+    console.error('trial reminders failed', err);
+    return 0;
+  }
+  for (const rec of due) {
+    // Each person on their own: one failed email doesn't stop the rest. Claimed before sending, so two hub instances
+    // never both send it; a failed send gives the claim back for the next run.
+    let claimed = false;
+    try {
+      if (!(await registry.agentStore.claimTrialReminder(rec.ownerId))) continue;
+      const person = await registry.get(rec.ownerId);
+      // Upgraded, gone or without an email: nothing to send, and the claim stays so it isn't fetched again.
+      if (!person?.email || (await collabStanding(registry, person)) !== 'trial') continue;
+      claimed = true;
+      const end = trialEndsAt(rec)!;
+      const days = Math.max(1, Math.ceil((Date.parse(end) - now) / day));
+      await registry.mailNotice(
+        [person.email],
+        `Your Parly trial ends in ${days} day${days === 1 ? '' : 's'}`,
+        `Your ${TRIAL_DAYS}-day trial of working with others on Parly ends on ${end.slice(0, 10)}. After that, you can't send messages or run agents in workspaces you share with others until you upgrade to Pro. Your history, members and invites are kept, and your own workspaces aren't affected.\n\nUpgrade: ${registry.webUrl ?? ''}/billing`,
+      );
+      sent++;
+    } catch (err) {
+      console.error('trial reminder failed', rec.ownerId, err);
+      if (claimed) await registry.agentStore.releaseTrialReminder(rec.ownerId).catch(() => {});
+    }
+  }
+  return sent;
 }

@@ -2,7 +2,8 @@
 
 import { agentKey, channelKey, hub, HubError, me, type Agent, type MessageView } from '../hub';
 
-type SendResult = { ok: true; key: string; message?: MessageView } | { ok: false; error: string };
+/** `upgrade`: refused for a plan (an ended trial in a shared workspace): the composer links to billing. */
+type SendResult = { ok: true; key: string; message?: MessageView } | { ok: false; error: string; upgrade?: boolean };
 
 /**
  * Says something in a conversation, from the composer or the agent picker: to an agent (`to`), in a channel
@@ -32,7 +33,7 @@ export async function sendInConversation(input: {
     const message = await hub<MessageView>(`/conversations/${encodeURIComponent(target)}/messages`, { method: 'POST', body: { text, files, replyTo: input.replyTo } });
     return { ok: true, key, message };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
+    if (err instanceof HubError) return { ok: false, error: err.message, ...(err.status === 402 ? { upgrade: true } : {}) };
     throw err;
   }
 }

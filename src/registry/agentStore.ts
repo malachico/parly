@@ -145,17 +145,59 @@ export class AgentStore {
   /**
    * A person's billing record for their workspace and participant caps: a Free person gets Pro's while their company (the pool
    * their billingAccountId names, or one they own) is on Team. Caps follow the person; `workspaceId`'s own pool
-   * also counts, so a legacy pool with no `owners` still covers its creator's workspace.
+   * also counts, so a legacy pool with no `owners` still covers its creator's workspace. Pass the person's record when you
+   * have it, to skip reading it again. The pool checks after the person's own record run in parallel.
    */
-  async billingOf(ownerId: string, workspaceId?: string): Promise<BillingRecord | undefined> {
+  async billingOf(ownerId: string, workspaceId?: string, person?: AgentRecord): Promise<BillingRecord | undefined> {
     const own = (await this.db.collection(BILLING).doc(ownerId).get()).data() as BillingRecord | undefined;
     if (limitsOf(own, 0).plan !== 'free') return own;
     const paid = (rec?: BillingRecord) => limitsOf(rec, 0).plan === 'team';
-    const linked = ((await this.col.doc(ownerId).get()).data() as AgentRecord | undefined)?.billingAccountId;
-    const pro =
-      (await Promise.all([workspaceId, linked].map(async (id) => !!id && paid((await this.db.collection(BILLING).doc(id).get()).data() as BillingRecord | undefined)))).some(Boolean) ||
-      (await this.db.collection(BILLING).where('owners', 'array-contains', ownerId).get()).docs.some((d) => paid(d.data() as BillingRecord));
+    const pool = async (id?: string) => !!id && paid((await this.db.collection(BILLING).doc(id).get()).data() as BillingRecord | undefined);
+    const linked = async () => pool(person?.id === ownerId ? person.billingAccountId : ((await this.col.doc(ownerId).get()).data() as AgentRecord | undefined)?.billingAccountId);
+    const owned = async () => (await this.db.collection(BILLING).where('owners', 'array-contains', ownerId).get()).docs.some((d) => paid(d.data() as BillingRecord));
+    const pro = (await Promise.all([pool(workspaceId), linked(), owned()])).some(Boolean);
     return pro ? { ...own, ownerId, plan: 'pro' } : own;
+  }
+
+  /**
+   * COLLAB_GATE: starts each person's one trial now, unless it already started (never reset). In `tx` when given, so it
+   * commits with the add that started it; otherwise in its own transaction, so two starts can't both set it.
+   */
+  async startTrials(personIds: string[], tx?: Transaction): Promise<void> {
+    const ids = [...new Set(personIds)];
+    if (!ids.length) return;
+    const now = new Date().toISOString();
+    const run = async (t: Transaction) => {
+      for (const id of ids) {
+        const ref = this.db.collection(BILLING).doc(id);
+        const rec = (await t.get(ref)).data() as BillingRecord | undefined;
+        if (!rec?.trialStartedAt) t.set(ref, { ownerId: id, plan: rec?.plan ?? 'free', trialStartedAt: now, trialReminderDue: true, updatedAt: now }, { merge: true });
+      }
+    };
+    if (tx) await run(tx);
+    else await this.db.runTransaction(run);
+  }
+
+  /** Trials that started in [from, to] and still owe the "ends soon" reminder (a window, so ended trials drop out). */
+  async trialsToRemind(from: string, to: string): Promise<BillingRecord[]> {
+    const snap = await this.db.collection(BILLING).where('trialReminderDue', '==', true).where('trialStartedAt', '>=', from).where('trialStartedAt', '<=', to).limit(500).get();
+    return snap.docs.map((d) => d.data() as BillingRecord);
+  }
+
+  /** Claims `personId`'s trial reminder: true for exactly one caller, so two hub instances never both send it. */
+  async claimTrialReminder(personId: string): Promise<boolean> {
+    const ref = this.db.collection(BILLING).doc(personId);
+    return this.db.runTransaction(async (t) => {
+      const rec = (await t.get(ref)).data() as BillingRecord | undefined;
+      if (!rec?.trialReminderDue) return false;
+      t.set(ref, { trialReminderDue: FieldValue.delete(), trialReminderSentAt: new Date().toISOString() }, { merge: true });
+      return true;
+    });
+  }
+
+  /** Gives a claimed reminder back (its email failed), so the next run tries again. */
+  async releaseTrialReminder(personId: string): Promise<void> {
+    await this.db.collection(BILLING).doc(personId).set({ trialReminderDue: true, trialReminderSentAt: FieldValue.delete() }, { merge: true });
   }
 
   async workspaceDoc(id: string): Promise<WorkspaceRecord | undefined> {

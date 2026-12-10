@@ -216,6 +216,25 @@ export interface Me extends Omit<Agent, 'workspaces'> {
   cloud?: boolean;
   /** The hub's knowledge graph is on: show Knowledge. */
   graph?: boolean;
+  /** A Free person while collaboration needs a plan: their trial and the invites it held up (TrialBanner). */
+  trial?: TrialView;
+}
+/** A Free person's 14-day trial of working with others: not started, running, or over. */
+export interface TrialView {
+  state: 'eligible' | 'trial' | 'ended';
+  endsAt?: string;
+  blockedInvites: BlockedInvite[];
+}
+/** An invite that couldn't be accepted because someone's trial had ended. */
+export interface BlockedInvite {
+  workspaceId: string;
+  workspaceName: string;
+  as: 'invitee' | 'inviter';
+  email?: string;
+  invitedByName?: string;
+  /** My trial ended (I'm the one to upgrade). */
+  mine: boolean;
+  blockedName: string;
 }
 export interface Invite {
   email: string;

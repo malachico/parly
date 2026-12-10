@@ -39,7 +39,36 @@ export interface BillingRecord {
   referrals?: number;
   /** `occurred_at` of the last subscription event applied: an older one arriving late is ignored. */
   subscriptionEventAt?: string;
+  /** COLLAB_GATE: when this person's one collaboration trial started (TRIAL_DAYS long; never reset). */
+  trialStartedAt?: string;
+  /** When the "trial ends soon" reminder went out, so the sweep sends it once. */
+  trialReminderSentAt?: string;
+  /** Set when the trial starts; claimed (removed) by the one reminder run that sends the "ends soon" email. */
+  trialReminderDue?: boolean;
   updatedAt?: string;
+}
+
+/** COLLAB_GATE: a Free person's one trial of working with others: 14 days, no card, collaboration only (credits stay Free's). */
+export const TRIAL_DAYS = 14;
+/** The reminder goes out this many days before the trial ends. */
+export const TRIAL_REMINDER_DAYS = 3;
+/**
+ * COLLAB_GATE: whether the trial also covers an agent with its own computer (hire): a Free person who hasn't used up their
+ * trial may hire one, and doing so starts it. Set false to make computers Pro-only again.
+ */
+export const TRIAL_INCLUDES_COMPUTER = true;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** When `rec`'s trial ends (ISO), if it started. */
+export function trialEndsAt(rec: BillingRecord | undefined): string | undefined {
+  const start = rec?.trialStartedAt ? Date.parse(rec.trialStartedAt) : NaN;
+  return Number.isNaN(start) ? undefined : new Date(start + TRIAL_DAYS * DAY_MS).toISOString();
+}
+
+/** A person's trial: not started yet, running, or over (it never comes back). */
+export function trialState(rec: BillingRecord | undefined, now = Date.now()): 'unused' | 'active' | 'ended' {
+  const end = trialEndsAt(rec);
+  return !end ? 'unused' : Date.parse(end) > now ? 'active' : 'ended';
 }
 
 /** One credit is one cent of internal usage allowance. */

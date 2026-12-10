@@ -269,6 +269,11 @@ export interface InviteRecord {
   createdAt: string;
   /** A TTL index deletes unused invites after this. */
   expiresAt: Date;
+  /**
+   * COLLAB_GATE: set when accepting was refused because someone's trial had ended (the invite stays pending for when they
+   * upgrade): whose, and when the invitee and inviter were emailed about it (once).
+   */
+  blocked?: { personId: string; name: string; at: string };
 }
 
 /** Something with a creator and co-owners: a workspace or a channel. See `isOwner`. */
