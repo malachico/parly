@@ -230,7 +230,7 @@ const META_TOOLS = [
  */
 const ON_DEMAND_PARLY_TOOLS = new Set([
   'create_skill', 'update_skill', 'delete_skill', 'attach_skill', 'detach_skill',
-  'schedule_message', 'list_schedules', 'update_schedule',
+  'schedule_message', 'list_schedules', 'update_schedule', 'report_to_parly',
   'find_triggers', 'watch', 'watching', 'stop_watching',
 ]);
 

@@ -140,3 +140,4 @@ Duplicate people and topics merge into one entry. A node stays per source; on in
 | `PADDLE_CLIENT_TOKEN` | unset | Public checkout token. |
 | `PADDLE_ENV` | `sandbox` | Exact `production` selects live billing. |
 | `PADDLE_PRICES` | `{}` | JSON object with `pro`, optional `proYearly`, optional `team` (the per-seat Team price; unset hides Team checkout), and `topups` mapping amounts to price IDs. Invalid JSON fails startup when billing is enabled. |
+| `FEEDBACK_CHANNEL_ID` | unset | Channel where `report_to_parly` posts user-approved bug and feature reports, as its owner under the name "Parly Feedback". Unset makes the tool return "feedback channel not configured". |

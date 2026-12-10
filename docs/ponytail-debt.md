@@ -258,6 +258,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - up to 9 name tries, as the web does; ask for a free name if people stack that many teams.
 
+## `src/mcp/toolsFeedback.ts`
+
+- in-memory per hub instance, so N instances allow up to N×10; move to SharedRateLimiter (db-backed) if abused.
+
 ## `src/mcp/toolsGraph.ts`
 
 - the first 5 cited messages; page them if agents need the rest.
@@ -518,7 +522,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**186 markers, 35 with no trigger.**
+**187 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

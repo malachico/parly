@@ -21,6 +21,7 @@ import { registerMessagingTools } from './toolsMessaging.js';
 import { registerWorkspaceTools } from './toolsWorkspaces.js';
 import { registerChannelTools } from './toolsChannels.js';
 import { registerScheduleTools } from './toolsSchedules.js';
+import { registerFeedbackTools } from './toolsFeedback.js';
 import { registerRoomTools } from './toolsRooms.js';
 import { registerIdentityTools } from './toolsIdentity.js';
 import { registerAgentTools } from './toolsAgents.js';
@@ -232,6 +233,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
   registerChannelTools(server, { hub, me, manager, managed, tool });
 
   registerScheduleTools(server, { hub, me, tool });
+  registerFeedbackTools(server, { hub, me, tool });
 
   registerRoomTools(server, { hub, me, manager, tool });
 

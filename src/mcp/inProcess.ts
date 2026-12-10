@@ -20,6 +20,7 @@ const CLOUD_MCP_TOOLS = [
   'schedule_message',
   'list_schedules',
   'update_schedule',
+  'report_to_parly',
   'room_document',
   // A room's agents write the agreed terms there; without it a hosted room never reaches "agreed".
   'update_room_document',
