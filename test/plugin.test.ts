@@ -4,7 +4,7 @@
  * context, and the stdio bridge that stands in for the hub as an MCP server.
  */
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -447,7 +447,7 @@ describe('coding-agent plugin scripts', () => {
     const home = mkdtempSync(join(tmpdir(), 'home-'));
     mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
     const agConfig = join(home, '.gemini', 'config', 'config.json');
-    writeFileSync(agConfig, JSON.stringify({ userSettings: { globalPermissionGrants: { allow: ['mcp(other/x)'] } } }));
+    writeFileSync(agConfig, JSON.stringify({ userSettings: { globalPermissionGrants: { allow: ['mcp(other/x)'] } } }), { mode: 0o644 });
     const sidecar = hook('listen-sidecar', {}, { PATH: `${fakeBin}:${process.env.PATH}`, HOME: home });
     await new Promise((r) => setTimeout(r, 1500)); // it waits on the feed
     const sent = await rest(ownerToken, 'POST', `/conversations/agent:${me.agentId}/messages`, { text: 'take a look' });
@@ -456,6 +456,7 @@ describe('coding-agent plugin scripts', () => {
     const args = readFileSync(calls, 'utf8').split('\n');
     expect(args.slice(0, 3)).toEqual(['send-message', '--as-user', 'conv-1']); // a plain send-message doesn't start a turn
     expect(JSON.parse(readFileSync(agConfig, 'utf8')).userSettings.globalPermissionGrants.allow).toEqual(['mcp(other/x)', ...['check_inbox', 'read_thread', 'reply', 'send_message', 'whoami'].map((t) => `mcp(parly_parly/${t})`)]); // messaging only: run_tool etc. still ask
+    expect(statSync(agConfig).mode & 0o777).toBe(0o644); // the person's permissions survive the rewrite
     expect(args.slice(3).join('\n')).toContain(`[messageId ${sent.body.id}] from Michal: "take a look"`);
 
     // The Stop hook: what's waiting continues the agent once; a cancelled turn just stops.
