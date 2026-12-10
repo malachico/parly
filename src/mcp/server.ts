@@ -76,7 +76,7 @@ interface CallContext {
 }
 
 /** The identifying arguments of a delegated tool call, never its free text. */
-const ATTRIBUTION_KEYS = ['workspace', 'channel', 'agent', 'member', 'email', 'role', 'name'];
+const ATTRIBUTION_KEYS = ['workspace', 'channel', 'agent', 'member', 'email', 'role', 'name', 'remove', 'revokeInvite', 'addOwner', 'room', 'invite', 'public', 'domains'];
 
 /** How long a caller's pending count is reused after a read-only tool call. */
 const PENDING_TTL_MS = 3000;
@@ -138,15 +138,17 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
   async function tool(fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined): Promise<CallToolResult> {
     const outer = calls.getStore();
     const ctx: CallContext = { readOnly: outer?.readOnly, name: outer?.name, args: outer?.args };
+    const record = async (tail?: string) => {
+      if (!ctx.delegated) return;
+      const args = (ctx.args ?? {}) as Record<string, unknown>;
+      const what = ATTRIBUTION_KEYS.filter((k) => ['string', 'boolean'].includes(typeof args[k]) || Array.isArray(args[k])).map((k) => `${k}=${args[k]}`);
+      if (tail) what.push(tail);
+      await recordDelegated(hub.registry, ctx.delegated.action, ctx.delegated.person, ctx.delegated.via, [ctx.name ?? ctx.delegated.action, ...what].join(' '));
+    };
     try {
       const result = await calls.run(ctx, fn);
-      if (ctx.delegated) {
-        const args = (ctx.args ?? {}) as Record<string, unknown>;
-        const what = ATTRIBUTION_KEYS.filter((k) => typeof args[k] === 'string').map((k) => `${k}=${args[k]}`);
-        const id = (result as { id?: unknown } | undefined)?.id;
-        if (typeof id === 'string') what.push(`-> ${id}`);
-        await recordDelegated(hub.registry, ctx.delegated.action, ctx.delegated.person, ctx.delegated.via, [ctx.name ?? ctx.delegated.action, ...what].join(' '));
-      }
+      const id = (result as { id?: unknown } | undefined)?.id;
+      await record(typeof id === 'string' ? `-> ${id}` : undefined);
       if (ctx.caller?.wake?.type === 'computer' && ctx.caller.ownerId && !ctx.idleWait) {
         await hub.computers.touch(ctx.caller.ownerId);
       }
@@ -160,6 +162,8 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
       if (waiting > 0) content.push({ type: 'text', text: pendingNote(waiting) });
       return { content };
     } catch (err) {
+      // A call that failed as the owner may have applied some steps first (manage_workspace): record the attempt.
+      await record(`(failed: ${err instanceof HubError ? err.code : 'error'})`).catch(() => {});
       if (ctx.caller?.wake?.type === 'computer' && ctx.caller.ownerId && !ctx.idleWait) {
         await hub.computers.touch(ctx.caller.ownerId);
       }
@@ -229,7 +233,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
 
   registerScheduleTools(server, { hub, me, tool });
 
-  registerRoomTools(server, { hub, me, tool });
+  registerRoomTools(server, { hub, me, manager, tool });
 
   registerSkillTools(server, { hub, me, tool, turn });
 

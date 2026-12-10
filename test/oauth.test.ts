@@ -567,13 +567,6 @@ describe('OAuth for agents', () => {
       expect((await call(b.access_token, 'POST', '/workspaces', { name: 'nope' })).status).toBe(401);
     });
 
-    it('never lets it approve a room document for its owner', async () => {
-      const t = await delegatedBot();
-      const room = await call(person, 'POST', '/rooms', { goal: 'Agree a price', invite: 'buyer@example.com', side: 'Seller' });
-      expect(room.status).toBe(201);
-      expect((await call(t.access_token, 'POST', `/rooms/${room.body.id}/approve`, { version: 1 })).status).toBe(403);
-    });
-
     /** Another person's session token, and the person's own bot made on the Connect page (its raw token carries no delegation). */
     const signIn = async (who: string) => (await call(undefined, 'POST', '/auth/google', { idToken: `${who}@example.com|g-${who}` })).body.token as string;
     const sibling = async (name: string) => {
@@ -581,6 +574,53 @@ describe('OAuth for agents', () => {
       return { id: b.agent.id as string, token: b.token as string };
     };
     const recorded = async (viaId: string) => (await db.collection(COLLECTIONS.delegatedActions).where('viaId', '==', viaId).get()).docs.map((d) => d.data());
+
+    it('manages a workspace, its members and rooms over MCP as its owner, never approves; a raw bot token is refused', async () => {
+      const t = await delegatedBot();
+      const me = (await call(person, 'GET', '/me')).body.id;
+      const sib = await sibling('Co-owner');
+      const gone = await sibling('Leaving');
+      const ws = (await call(person, 'POST', '/workspaces', { name: 'Managed' })).body.id as string;
+      expect((await call(person, 'POST', `/workspaces/${ws}/invites`, { email: 'coowner@example.com' })).status).toBe(200);
+      const peerId = (await call(await signIn('coowner'), 'GET', '/me')).body.id as string; // signing in takes the invite
+      for (const id of [sib.id, gone.id, t.agentId]) expect((await call(person, 'POST', `/workspaces/${ws}/members`, { agentId: id })).status).toBe(200);
+      expect((await call(person, 'POST', `/workspaces/${ws}/owners`, { agent: sib.id })).status).toBe(200);
+      expect((await call(person, 'POST', `/workspaces/${ws}/invites`, { email: 'pending@example.com' })).status).toBe(200);
+
+      const mcp = await connectHub(hubUrl, t.access_token);
+      const out = await mcp.call<{ name: string; owners: string[]; domains?: string[] }>('manage_workspace', {
+        workspace: ws, name: 'Renamed by bot', domains: ['example.com'], public: false,
+      });
+      expect(out.name).toBe('Renamed by bot');
+      expect(out.domains).toEqual(['example.com']);
+      await expect(mcp.call('manage_workspace', { workspace: ws })).rejects.toThrow();
+      // Bots, itself or a sibling, never become owners through it: their raw tokens would outlive the sign-in.
+      for (const bot of [t.agentId, gone.id]) await expect(mcp.call('manage_workspace', { workspace: ws, addOwner: bot })).rejects.toThrow(/only make people/);
+      // A refusal mid-way keeps the earlier step, and the audit says the call failed.
+      await expect(mcp.call('manage_workspace', { workspace: ws, addOwner: peerId, name: '' })).rejects.toThrow();
+      expect((await call(person, 'GET', `/workspaces/${ws}`)).body.owners).toEqual(expect.arrayContaining([me, sib.id, peerId]));
+      const rows = (await recorded(t.agentId)).map((r) => r.resource as string);
+      expect(rows.find((r) => r.includes(`addOwner=${peerId}`))).toMatch(/failed: invalid/);
+      expect(rows.find((r) => r.includes('domains='))).toContain('public=false');
+      expect(await mcp.call('manage_members', { workspace: ws, remove: gone.id, revokeInvite: 'pending@example.com' })).toEqual({ ok: true });
+      expect((await recorded(t.agentId)).map((r) => r.resource).join()).toContain(`remove=${gone.id}`);
+      const after = (await call(person, 'GET', `/workspaces/${ws}`)).body;
+      expect(JSON.stringify(after)).not.toContain(gone.id);
+      expect(JSON.stringify(after)).not.toContain('pending@example.com');
+      const room = await mcp.call<{ id: string; owners: string[] }>('open_room', { goal: 'Agree a price', invite: 'buyer2@example.com', side: 'Seller' });
+      expect(room.owners).toContain(me);
+      await mcp.close();
+      // It opens rooms for its owner but never approves their document. (Shares this test's token: /token allows 50 per 15 min per IP.)
+      expect((await call(t.access_token, 'POST', `/rooms/${room.id}/approve`, { version: 1 })).status).toBe(403);
+
+      // The person's own bots, with raw tokens: no delegation, so no owner powers (sib is a co-owner now, so a non-owner is tried for manage_workspace).
+      const raw = await connectHub(hubUrl, sib.token);
+      await expect(raw.call('open_room', { goal: 'x', invite: 'buyer3@example.com', side: 'Seller' })).rejects.toThrow();
+      await raw.close();
+      const removed = await connectHub(hubUrl, gone.token);
+      await expect(removed.call('manage_workspace', { workspace: ws, name: 'nope' })).rejects.toThrow();
+      await removed.close();
+    });
 
     it('creates and fills a workspace with only the bot token, over REST and MCP, and records each as the person via the bot', async () => {
       const t = await delegatedBot();

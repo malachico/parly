@@ -267,6 +267,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - per-instance memory of which conversations an agent was already shown the channel context, skills and processes in (by check_inbox, wait_for_message or read_thread); another Cloud Run instance, an eviction or SEEN_TTL_MS just sends them again, a skills change alone does not within SEEN_TTL_MS, and any fresh session of the agent (a restarted worker, a memoryless `claude -p` loop) goes up to SEEN_TTL_MS without them. A per-session key if that matters (the MCP transport is stateless, so there is no session id yet).
 - the boilerplate counts as shown even if `fields` dropped it; the agent asked for less.
 
+## `src/mcp/toolsWorkspaces.ts`
+
+- not a transaction; a refusal mid-way leaves earlier steps applied (the audit records the failed call). One update if that bites.
+
 ## `src/registry/auth.ts`
 
 - 10k entries, then the oldest goes; a hit still costs 1 doc read (caching the record would make it 0 but serve stale workspaces/channels).
@@ -510,7 +514,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**184 markers, 35 with no trigger.**
+**185 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

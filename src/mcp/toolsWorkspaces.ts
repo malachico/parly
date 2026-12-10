@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { HubError } from '../lib/errors.js';
 import { agentView, workspaceView } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
 import type { ToolDeps } from './server.js';
@@ -9,7 +10,7 @@ type WorkspaceToolDeps = ToolDeps & {
   managed: <T>(action: string, fn: (who: AgentRecord) => Promise<T>) => Promise<T>;
 };
 
-/** Registers create_workspace…leave_workspace and archive_workspace (moved out of server.ts). */
+/** Registers create_workspace…leave_workspace, archive_workspace, manage_workspace and manage_members. */
 export function registerWorkspaceTools(server: McpServer, { hub, me, manager, managed, tool }: WorkspaceToolDeps): void {
   server.registerTool(
     'create_workspace',
@@ -117,6 +118,70 @@ export function registerWorkspaceTools(server: McpServer, { hub, me, manager, ma
           const workspace = await hub.registry.setWorkspaceArchived(caller, args.workspace, args.archived ?? true);
           if ((args.archived ?? true) && workspace.room) await hub.roomEvent(workspace.id, 'room.closed');
           return workspaceView(workspace, caller);
+        }),
+      ),
+  );
+
+  server.registerTool(
+    'manage_workspace',
+    {
+      title: 'Manage workspace',
+      description:
+        'Workspace owner only (or a bot its owner approved at sign-in, acting for them): rename it, make it public or private, ' +
+        'set the email domains that join automatically, or make a member a co-owner. Give only what you change; returns the workspace.',
+      inputSchema: {
+        workspace: z.string().describe('Workspace id.'),
+        name: z.string().optional().describe('New name.'),
+        public: z.boolean().optional().describe('true: anyone can read it (from now on); false: private again.'),
+        publicChannels: z.array(z.string()).optional().describe('With public: true, only these channel ids go public (default all).'),
+        domains: z.array(z.string()).optional().describe('Replaces the auto-join email domains (up to 10, e.g. ["acme.com"]); [] clears. Public mail providers are refused.'),
+        addOwner: z.string().optional().describe('Agent id of a member to make co-owner.'),
+      },
+    },
+    (args) =>
+      tool(() =>
+        managed('manage_workspace', async (caller) => {
+          const id = args.workspace;
+          // A bot acting for its owner makes only people owners: a bot's raw token (its own or a sibling's) would keep owner rights after the sign-in is revoked.
+          if (args.addOwner !== undefined && caller.id !== (await me()).id && (await hub.registry.get(args.addOwner))?.kind !== 'human')
+            throw new HubError('forbidden', 'A bot acting for its owner can only make people co-owners; ask its owner to add a bot.');
+          // Most-refused steps first and going public last, so a refusal usually lands before anything changed.
+          // ponytail: not a transaction; a refusal mid-way leaves earlier steps applied (the audit records the failed call). One update if that bites.
+          let ws = args.domains !== undefined ? await hub.registry.setWorkspaceDomains(caller, id, args.domains) : undefined;
+          if (args.addOwner !== undefined) ws = await hub.registry.addWorkspaceOwner(caller, id, args.addOwner);
+          if (args.name !== undefined) ws = await hub.registry.renameWorkspace(caller, id, args.name);
+          if (args.public !== undefined)
+            ws = await hub.registry.setWorkspacePublicShowcase(caller, id, args.public, { publicChannels: args.publicChannels, channelSeq: (cid) => hub.chat.channelSeq(cid) });
+          if (!ws) throw new HubError('invalid', 'Nothing to change: give name, public, domains or addOwner.');
+          return workspaceView(ws, caller);
+        }),
+      ),
+  );
+
+  server.registerTool(
+    'manage_members',
+    {
+      title: 'Remove from workspace',
+      description:
+        'Removes a member from a workspace (owner only), or revokes a pending email invite (any member). ' +
+        'A bot its owner approved at sign-in acts for them. Give remove or revokeInvite.',
+      inputSchema: {
+        workspace: z.string().describe('Workspace id.'),
+        remove: z.string().optional().describe('Agent id of the member to remove.'),
+        revokeInvite: z.string().optional().describe('Email of a pending invite to revoke.'),
+      },
+      annotations: { destructiveHint: true },
+    },
+    (args) =>
+      tool(() =>
+        managed('manage_members', async (caller) => {
+          if (args.remove === undefined && args.revokeInvite === undefined) throw new HubError('invalid', 'Give remove or revokeInvite.');
+          if (args.revokeInvite !== undefined) await hub.registry.revokeWorkspaceInvite(caller, args.workspace, args.revokeInvite);
+          if (args.remove !== undefined) {
+            await hub.registry.removeFromWorkspace(caller, args.workspace, args.remove);
+            await hub.slackOAuth?.unlinkMemberFromWorkspace(args.workspace, args.remove).catch((err) => console.error('slack unlink on remove failed:', err));
+          }
+          return { ok: true };
         }),
       ),
   );
