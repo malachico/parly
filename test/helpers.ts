@@ -18,18 +18,31 @@ let kept = 0; // slots[0..kept) belong to beforeAll/module scope
 let used = 0;
 let inTest = false;
 beforeEach(() => { inTest = true; });
-async function empty(dbs: Database[]) {
-  await Promise.all(dbs.map(async (db) => {
-    const mdb = (db as unknown as { mongoDb: Db }).mongoDb;
-    const cols = await mdb.listCollections({}, { nameOnly: true }).toArray();
-    await Promise.all(cols.filter((c) => !c.name.startsWith('system.')).map((c) => mdb.collection(c.name).deleteMany({})));
-  }));
+async function empty(db: Database) {
+  const mdb = (db as unknown as { mongoDb: Db }).mongoDb;
+  const cols = await mdb.listCollections({}, { nameOnly: true }).toArray();
+  await Promise.all(cols.filter((c) => !c.name.startsWith('system.')).map((c) => mdb.collection(c.name).deleteMany({})));
 }
+const fresh = (tag: string) => createMongoDb(process.env.TEST_MONGODB_URI!, `test_${runId}_w${process.env.VITEST_POOL_ID ?? 0}_${tag}${randomUUID().slice(0, 8)}`);
+// Emptying a slot occasionally hangs on CI until the 30 s hook timeout, failing a random file.
+// ponytail: past 10 s the slot is abandoned for a fresh uniquely named database (more index builds,
+// dropped with the run's at the end); find the root cause if CI still logs many replacements.
 afterEach(async () => {
   inTest = false;
-  const dirty = slots.slice(kept, used);
+  const dirty = used;
   used = kept;
-  await empty(dirty);
+  await Promise.all(slots.slice(kept, dirty).map(async (db, j) => {
+    let timer: NodeJS.Timeout | undefined;
+    const ok = await Promise.race([
+      empty(db).then(() => true, () => false),
+      new Promise<false>((r) => { timer = setTimeout(r, 10_000, false); }),
+    ]);
+    clearTimeout(timer);
+    if (ok) return;
+    console.warn('test db cleanup stalled; replacing slot', kept + j);
+    db.terminate().catch(() => {});
+    slots[kept + j] = fresh('r');
+  }));
 });
 // Kept databases are never dropped mid-run: their file's hub may still hold them open, and an
 // in-flight drop hung afterAll and broke later files' writes (DatabaseDropPending). They get
@@ -47,7 +60,7 @@ export function testDb(): Database {
   const name = (i: number) => `test_${runId}_w${process.env.VITEST_POOL_ID ?? 0}_${i}`;
   if (!inTest) {
     // Fresh database outside the reusable range; move any idle reusable slot up past it.
-    const db = createMongoDb(uri, `test_${runId}_w${process.env.VITEST_POOL_ID ?? 0}_k${randomUUID().slice(0, 8)}`);
+    const db = fresh('k');
     slots.splice(kept++, 0, db);
     used = kept;
     return db;

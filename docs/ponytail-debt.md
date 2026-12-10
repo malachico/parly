@@ -346,6 +346,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - `no-trigger` this describe block injects a verifier that splits idToken on '|', so pass email|sub (default dev: token has no '|')
 - `no-trigger` the hub reply carries id/seq/conversation too; assert only the example's contract
 
+## `test/helpers.ts`
+
+- past 10 s the slot is abandoned for a fresh uniquely named database (more index builds, dropped with the run's at the end); find the root cause if CI still logs many replacements.
+
 ## `vitest.config.ts`
 
 - modest coverage floors in CI (55/50/40/55); raise as suite coverage grows
@@ -514,7 +518,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**185 markers, 35 with no trigger.**
+**186 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 
