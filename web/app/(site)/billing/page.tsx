@@ -30,14 +30,36 @@ function InviteCard({ referrals, ws }: { referrals: number; ws?: string }) {
   );
 }
 
+type AgentSpend = { agentId: string; name: string; credits: number };
+
+/** Where this month's credits went: model spend per agent of yours, most first. ponytail: model only; app actions and web searches aren't counted per agent. */
+function SpendCard({ agents }: { agents: AgentSpend[] }) {
+  if (!agents.length) return null;
+  return (
+    <section className="card space-y-2">
+      <h2 className="font-semibold">Where your credits went</h2>
+      <p className="text-sm text-[var(--fg-soft)]">This month, per agent. Model use only; app actions and web searches aren&apos;t included.</p>
+      <ul className="divide-y divide-[var(--border)] text-sm">
+        {agents.map((a) => (
+          <li key={a.agentId} className="flex justify-between py-1.5">
+            <span className="min-w-0 truncate">{a.name}</span>
+            <span className="tabular-nums text-[var(--muted)]">{a.credits.toLocaleString('en-US')} credits</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default async function Billing({ searchParams }: Props) {
-  const [user, { error, asked, paid, had, pool: paidPool }, usage, billing, company, invites] = await Promise.all([
+  const [user, { error, asked, paid, had, pool: paidPool }, usage, billing, company, invites, spend] = await Promise.all([
     hubOrLogin<Me>('/me', { next: '/billing' }),
     searchParams,
     hub<UsageAllowance>('/me/usage').catch(() => undefined),
     myBilling().catch(() => undefined),
     hub<CompanyView | null>('/me/company').catch(() => null),
     hub<CompanyInviteView[]>('/me/company/invites').catch(() => []),
+    hub<{ agents: AgentSpend[] }>('/me/spend').catch(() => ({ agents: [] })),
   ]);
   const ws = await currentWorkspace(user);
   return (
@@ -65,6 +87,7 @@ export default async function Billing({ searchParams }: Props) {
       ) : (
         usage && <UsageCard usage={usage} />
       )}
+      <SpendCard agents={spend.agents} />
       <RedeemVoucherForm action={redeemCreditVoucher} />
       {billing && <InviteCard referrals={billing.referrals ?? 0} ws={ws?.id} />}
     </div>

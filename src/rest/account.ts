@@ -8,7 +8,7 @@ import { connectedAccounts } from '../hub/hubApps.js';
 import { isSuperAdmin } from '../lib/admin.js';
 import { agentView } from '../lib/present.js';
 import { isCompanyOwner } from '../billing/company.js';
-import { limitsOf } from '../lib/plans.js';
+import { CREDIT_MICROS, limitsOf } from '../lib/plans.js';
 import { delegatedActions } from '../hub/managementActor.js';
 import { MAX_LIVE_BOTS } from '../registry/registry.js';
 import type { AgentRecord } from '../registry/types.js';
@@ -18,6 +18,17 @@ import { json, manager, myWorkspaces, str } from './helpers.js';
 /** How much of the credit that pays for this person's work is used (0 to 1): their company pool's when linked, else their own. */
 export async function usedByPayer(llm: Pick<HubService['llm'], 'payerOf' | 'used'>, me: AgentRecord): Promise<number> {
   return Math.min(1, await llm.used(await llm.payerOf(me)));
+}
+
+/** The caller's own agents' share of this month's model spend, most first. A company payer's rows hold every member's agents: keep only mine. */
+export function mySpend(meId: string, rows: { agentId: string; micros: number }[], agents: Pick<AgentRecord, 'id' | 'name' | 'ownerId'>[]): { agentId: string; name: string; credits: number }[] {
+  const mine = new Map(agents.filter((a) => a.id === meId || a.ownerId === meId).map((a) => [a.id, a.name]));
+  const sums = new Map<string, number>(); // the store can return several rows per agent; sum them
+  for (const r of rows) if (mine.has(r.agentId)) sums.set(r.agentId, (sums.get(r.agentId) ?? 0) + r.micros);
+  return [...sums]
+    .filter(([, micros]) => micros > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([agentId, micros]) => ({ agentId, name: mine.get(agentId)!, credits: Math.round((micros / CREDIT_MICROS) * 10) / 10 }));
 }
 
 export function accountRoutes(router: Router, hub: HubService): void {
@@ -90,6 +101,18 @@ export function accountRoutes(router: Router, hub: HubService): void {
       const now = new Date();
       const resetsAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
       return { used: await usedByPayer(hub.llm, agentOf(req)!), period: now.toISOString().slice(0, 7), resetsAt };
+    }),
+  );
+
+  /** Where this month's credits went: model spend per agent of mine. ponytail: model spend only; metered tools (app actions, web search) aren't recorded per agent. */
+  router.get(
+    '/me/spend',
+    requireAgent,
+    json(async (req) => {
+      const me = agentOf(req)!;
+      const rows = await hub.llm.agentSpend(await hub.llm.payerOf(me));
+      const agents = await hub.registry.workspaceStore.getAgentsByIds([...new Set(rows.map((r) => r.agentId))]);
+      return { agents: mySpend(me.id, rows, agents) };
     }),
   );
 
