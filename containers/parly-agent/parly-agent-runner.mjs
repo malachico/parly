@@ -174,8 +174,46 @@ export async function runZeroClawTurn(cfg, workspace, deps = {}) {
 
   const configDir = deps.configDir || path.join("/run/parly/agents", cfg.agentId, "zeroclaw");
   fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
-  // One id for this turn, resumes included: a turn that resumes after an error stays within the same limit.
-  const turnId = deps.turnId || randomUUID();
+  // Under the hub's COLLAB_GATE each item carries the turn the hub minted for its conversation, and the model proxy takes
+  // only that: so one run per turn, each billed to its own conversation's workspace, and the turn closed when its run ends.
+  let groups = [itemsText];
+  try {
+    const items = JSON.parse(itemsText);
+    if (Array.isArray(items)) {
+      const byTurn = new Map();
+      for (const i of items) byTurn.set(i?.turnId, [...(byTurn.get(i?.turnId) || []), i]);
+      groups = [...byTurn.values()].map((g) => JSON.stringify(g));
+    }
+  } catch {}
+  let ok = true;
+  for (const group of groups) {
+    let minted;
+    try {
+      minted = JSON.parse(group)[0]?.turnId;
+    } catch {}
+    try {
+      const r = await runOneTurn(cfg, workspace, deps, configDir, group, tail, minted || deps.turnId || randomUUID());
+      if (r.stopped) return { ok: false, engine: "zeroclaw", handled: 0 };
+      ok &&= r.ok;
+    } finally {
+      if (minted) await closeTurn(cfg, minted, fetchImpl);
+    }
+  }
+  return { ok, engine: "zeroclaw", handled: 1 };
+}
+
+/** Tells the hub a minted turn is over: its id buys no more model calls. Best effort: an open turn still expires on its own. */
+async function closeTurn(cfg, turnId, fetchImpl) {
+  try {
+    await fetchImpl(cfg.llmBaseUrl.replace(/\/vertex(\/.*)?$/, "") + "/openai/turn/" + turnId + "/close", { method: "POST", headers: { Authorization: "Bearer " + cfg.llmKey } });
+  } catch (err) {
+    console.error("closing turn failed:", err);
+  }
+}
+
+/** One ZeroClaw run over `itemsText` (resumes included), under one turn id, so a resumed turn stays within the same limit. */
+async function runOneTurn(cfg, workspace, deps, configDir, itemsText, tail, turnId) {
+  const fetchImpl = deps.fetchImpl || fetch;
   fs.writeFileSync(path.join(configDir, "config.toml"), buildZeroClawConfig({ ...cfg, turnId }, workspace), { encoding: "utf8", mode: 0o600 });
   const dataDir = path.join(workspace.stateDir, "zeroclaw");
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -277,9 +315,9 @@ export async function runZeroClawTurn(cfg, workspace, deps = {}) {
     await new Promise((r) => setTimeout(r, waits[attempt]));
   }
   clearInterval(watching);
-  if (stopped) return { ok: false, engine: "zeroclaw", handled: 0 };
+  if (stopped) return { stopped };
   if (failed) await sayItFailed(cfg, unanswered(), fetchImpl, whatItTried(trace), gotTo, overBudget);
-  return { ok: !failed, engine: "zeroclaw", handled: 1 };
+  return { ok: !failed };
 }
 
 const traceIdOf = (event) => event?.attributes?.trace_id ?? event?.trace_id;

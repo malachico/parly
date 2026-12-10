@@ -374,6 +374,42 @@ describe('parly-agent-runner.mjs', () => {
     expect(String(reply.arguments.text)).not.toContain('Turn stopped');
   });
 
+  it('runs each minted turn on its own, with its own messages, and closes it after', async () => {
+    // @ts-expect-error .mjs module without d.ts
+    const { runZeroClawTurn } = await import('../containers/parly-agent/parly-agent-runner.mjs');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zc-turns-'));
+    const cfg = { agentId: 'a', agentName: 'Scout', agentToken: 't', hubUrl: 'https://parly.dev', llmBaseUrl: 'https://parly.dev/llm/vertex', llmKey: 'k', model: 'm' };
+    const items = [
+      { messageId: 'm1', conversationId: 'c1', turnId: 'turnAAAA1111' },
+      { messageId: 'm2', conversationId: 'c2', turnId: 'turnBBBB2222' },
+    ];
+    const closes: string[] = [];
+    const fakeFetch = async (url: string, init: { body?: string; headers: Record<string, string> }) => {
+      if (url.endsWith('/close')) {
+        expect(init.headers.Authorization).toBe('Bearer k');
+        closes.push(url);
+        return { ok: true, status: 204 };
+      }
+      const { params } = JSON.parse(init.body!);
+      const text = params.name === 'check_inbox' ? JSON.stringify(items) : '{}';
+      return { ok: true, status: 200, json: async () => ({ result: { content: [{ type: 'text', text }] } }) };
+    };
+    const runs: { config: string; prompt: string }[] = [];
+    const execImpl = async (_cmd: string, args: string[]) => {
+      runs.push({ config: fs.readFileSync(path.join(dir, 'config.toml'), 'utf8'), prompt: args.join(' ') });
+      return { stdout: 'done\n' };
+    };
+    const result = await runZeroClawTurn(cfg, { workDir: dir, stateDir: dir }, { fetchImpl: fakeFetch, execImpl, configDir: dir });
+    expect(result).toEqual({ ok: true, engine: 'zeroclaw', handled: 1 });
+    expect(runs).toHaveLength(2);
+    expect(runs[0]!.config).toContain('/llm/openai/turn/turnAAAA1111"');
+    expect(runs[0]!.prompt).toContain('m1');
+    expect(runs[0]!.prompt).not.toContain('m2');
+    expect(runs[1]!.config).toContain('/llm/openai/turn/turnBBBB2222"');
+    expect(runs[1]!.prompt).toContain('m2');
+    expect(closes).toEqual(['https://parly.dev/llm/openai/turn/turnAAAA1111/close', 'https://parly.dev/llm/openai/turn/turnBBBB2222/close']);
+  });
+
   it("says what a failed turn tried, from ZeroClaw's trace", async () => {
     // @ts-expect-error .mjs module without d.ts
     const { whatItTried } = await import('../containers/parly-agent/parly-agent-runner.mjs');

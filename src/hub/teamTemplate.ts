@@ -110,10 +110,14 @@ type ModelOpts = {
   meter: Pick<LlmMeter, 'add' | 'used' | 'stopText'>;
   accessToken?: () => Promise<string>;
   fetchImpl?: typeof fetch;
+  /** COLLAB_GATE on: spend belongs to a workspace (pricing §3), and this modal call has none. */
+  gate?: boolean;
 };
 
 /** One metered Gemini call that returns a cleaned template; `fail` words the errors ("change the team", "build the team"). */
 async function askModel(opts: ModelOpts, prompt: string, billing: Billing, id: string, fail: string): Promise<TeamTemplate> {
+  // ponytail: fail closed — no workspace to bill under the gate; bill the channel's workspace once the modal knows it.
+  if (opts.gate) throw new HubError('unavailable', `Couldn't ${fail} right now`);
   if ((await opts.meter.used(billing.payer)) >= 1)
     throw new HubError('plan_limit', await opts.meter.stopText(billing.payer, billing.personId, "This month's Parly credits are used up."));
   const out = await generate({

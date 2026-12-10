@@ -1,4 +1,5 @@
-import { costMicros, type CreditsOutCard, type LlmMeter, type LlmPrices, type LlmUsage } from '../llm/llm.js';
+import { costMicros, periodOf, type CreditsOutCard, type LlmMeter, type LlmPrices, type LlmUsage } from '../llm/llm.js';
+import { CREDIT_MICROS } from '../billing/billing.js';
 import { HubError } from '../lib/errors.js';
 import { RateLimiter } from '../lib/rateLimit.js';
 import { DECISIONS_NOTE } from '../lib/present.js';
@@ -82,6 +83,8 @@ interface CloudAgentOptions {
   showcaseUserCeiling?: number;
   /** Web search for every agent (hub/webSearch.ts: a grounded Gemini call); unset = no web_search tool. */
   webSearch?: WebSearch;
+  /** COLLAB_GATE on a hub with plans: a turn bills its conversation's workspace (pricing §3), not the agent's owner. */
+  gate?: boolean;
 }
 
 /** What a cloud agent can see and do on Parly itself, as the agent (HubService wires it in). */
@@ -96,6 +99,8 @@ interface ParlyAccess {
   /** The person who brought the pitch in a showcase thread (its root post's human author), for turn billing and `award_credits`. */
   showcaseVisitor?(conversationId: string, messageId?: string): Promise<string | undefined>;
   humanId?(id: string): Promise<string | undefined>;
+  /** The workspace a conversation bills (its channel's); none for a DM or a room. */
+  workspaceOf?(conversationId: string): Promise<string | undefined>;
   /** A person's display name, to say whose credits ran out. */
   name?(id: string): Promise<string | undefined>;
   /** The context graph is on (find_decisions and remember are registered). Set once at startup, so the system prompt never depends on a tool load. */
@@ -325,7 +330,11 @@ export class CloudAgents {
     const rootHuman = isPublicTurn && conversationId ? await this.parly?.showcaseVisitor?.(conversationId, messageId) : undefined;
     const triggeringHuman = isPublicTurn && fromId ? await this.parly?.humanId?.(fromId) : undefined;
     const visitorId = triggeringHuman ?? rootHuman;
-    const period = new Date().toISOString().slice(0, 7);
+    const period = periodOf();
+    // Under the gate the conversation's workspace pays. ponytail: fail closed — no workspace (a DM or room until
+    // billingWsId lands, a public showcase turn) or a blocked one → silent PASS, nobody charged.
+    const wsId = this.opts.gate && !isPublicTurn && conversationId ? await this.parly?.workspaceOf?.(conversationId) : undefined;
+    if (this.opts.gate && (!wsId || (await this.opts.meter.store.wsBlocked(wsId)))) return reply('PASS');
     // A visitor's public turn is billed to the visitor; the payer testing their own crew pays from their plan.
     const visitorTurn = Boolean(isPublicTurn && visitorId && visitorId !== payer);
     // Where it may stay quiet (a channel post not for it), an empty answer passes; elsewhere it always answers.
@@ -371,7 +380,7 @@ export class CloudAgents {
             : "Your free public turns for this month are used up. From your next message, your turns here use your own Parly credits.",
         );
       }
-    } else if (!visitorTurn && (await this.opts.meter.used(payer)) >= 1) {
+    } else if (!wsId && !visitorTurn && (await this.opts.meter.used(payer)) >= 1) {
       if (mayPass || this.toldOut.has(`${payer}:${period}`)) return reply('PASS');
       this.toldOut.add(`${payer}:${period}`);
       const name = (await this.parly?.name?.(payer).catch(() => undefined)) ?? "this agent's payer";
@@ -404,17 +413,19 @@ export class CloudAgents {
     // Reused by run_tool within the round so a round checks the meter once before any new spend.
     let roundHasCredits: Promise<boolean> | undefined;
     const canCallModel = async () => {
-      const ok =
-        (!freeTurn || !(await this.opts.meter.publicShowcaseOverCeiling(this.publicDailyCeilingMicros))) &&
-        (await this.opts.meter.used(turnPayer, undefined, meterOpts)) < 1;
+      const ok = wsId
+        ? !(await this.opts.meter.store.wsBlocked(wsId))
+        : (!freeTurn || !(await this.opts.meter.publicShowcaseOverCeiling(this.publicDailyCeilingMicros))) &&
+          (await this.opts.meter.used(turnPayer, undefined, meterOpts)) < 1;
       roundHasCredits = Promise.resolve(ok);
       return ok;
     };
     const roundCredits: Pick<LlmMeter, 'hasCredits' | 'charge'> = {
-      hasCredits: (ownerId) => (roundHasCredits ??= this.opts.meter.hasCredits(ownerId)),
+      hasCredits: (ownerId) => (roundHasCredits ??= wsId ? this.opts.meter.store.wsBlocked(wsId).then((b) => !b) : this.opts.meter.hasCredits(ownerId)),
       charge: async (ownerId, credits) => {
         roundHasCredits = undefined;
-        await this.opts.meter.charge(ownerId, credits);
+        if (wsId) await this.opts.meter.store.spendWs(wsId, Math.round(credits * CREDIT_MICROS));
+        else await this.opts.meter.charge(ownerId, credits);
       },
     };
     // What it tried this turn, so an answer that doesn't come says why.
@@ -506,7 +517,9 @@ export class CloudAgents {
       const body = (await res.json()) as { candidates?: { content?: { parts?: Part[] } }[]; usageMetadata?: LlmUsage };
       if (body.usageMetadata) {
         logModelInput(agent.id, 'synthesize', system, declarations, synthContents, body.usageMetadata);
-        await this.opts.meter.add(turnPayer, costMicros(this.opts.prices, body.usageMetadata), { id: agent.id, usage: body.usageMetadata }, undefined, meterOpts);
+        const cost = costMicros(this.opts.prices, body.usageMetadata);
+        const usage = { id: agent.id, usage: body.usageMetadata };
+        await (wsId ? this.opts.meter.addWs(wsId, cost, usage) : this.opts.meter.add(turnPayer, cost, usage, undefined, meterOpts));
       }
       return answerText(body.candidates?.[0]?.content?.parts ?? []);
     };
@@ -600,7 +613,8 @@ export class CloudAgents {
           totalSpent += cost;
           turnSpent += cost;
           roundHasCredits = undefined;
-          await this.opts.meter.add(turnPayer, cost, { id: agent.id, usage: body.usageMetadata }, undefined, meterOpts);
+          const usage = { id: agent.id, usage: body.usageMetadata };
+          await (wsId ? this.opts.meter.addWs(wsId, cost, usage) : this.opts.meter.add(turnPayer, cost, usage, undefined, meterOpts));
         }
         const parts = body.candidates?.[0]?.content?.parts ?? [];
         lastFinish = body.candidates?.[0]?.finishReason ?? '';
@@ -644,7 +658,7 @@ export class CloudAgents {
           if (!RETRY_SAFE_TOOLS.has(call!.name)) mutated = true;
           const args = call!.args ?? {};
           const slug = call!.name === 'run_tool' ? String(args.tool ?? '') : '';
-          const use = () => this.useTool(agent.id, owner, apps, write, githubEnabled, call!.name, args, { award: awardEnabled, fetch: fetchUrlEnabled, recipientId: showcaseRecipientId, key: messageId }, { payer: turnPayer, agentId: agent.id, meterOpts }, roundCredits);
+          const use = () => this.useTool(agent.id, owner, apps, write, githubEnabled, call!.name, args, { award: awardEnabled, fetch: fetchUrlEnabled, recipientId: showcaseRecipientId, key: messageId }, { payer: turnPayer, agentId: agent.id, meterOpts, ...(wsId ? { wsId } : {}) }, roundCredits);
           const run = isPublicTurn && (call!.name === 'parly_read_channel' || ON_DEMAND_PARLY_TOOLS.has(slug))
             ? Promise.resolve({ ok: false, error: 'Not available in a public conversation.' })
             : mcpNames.has(call!.name)
@@ -705,7 +719,7 @@ export class CloudAgents {
     return appsOf(this.opts.composio, agent);
   }
 
-  private async useTool(agentId: string, owner: string, apps: string[], write: string[], githubEnabled: boolean, name: string, args: Record<string, unknown>, showcase?: { award: boolean; fetch: boolean; recipientId?: string; key?: string }, billing?: { payer: string; agentId: string; meterOpts?: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string } }, credits: Pick<LlmMeter, 'hasCredits' | 'charge'> = this.opts.meter): Promise<unknown> {
+  private async useTool(agentId: string, owner: string, apps: string[], write: string[], githubEnabled: boolean, name: string, args: Record<string, unknown>, showcase?: { award: boolean; fetch: boolean; recipientId?: string; key?: string }, billing?: { payer: string; agentId: string; wsId?: string; meterOpts?: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string } }, credits: Pick<LlmMeter, 'hasCredits' | 'charge'> = this.opts.meter): Promise<unknown> {
     if (name === 'parly_read_channel') return { ok: true, posts: await this.parly!.read(agentId, String(args.channel ?? ''), Math.min(50, Number(args.limit) || 20)) };
     if (name === 'web_search') {
       if (!this.opts.webSearch) return { ok: false, error: 'Web search is not configured on this hub.' };

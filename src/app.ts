@@ -150,6 +150,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         taskBudgetMicros: turnCapMicros,
         turnBudgetMicros: Math.min(TURN_BUDGET_MICROS, turnCapMicros),
         webSearch,
+        gate: config.collabGate && registry.plans,
         fetchImpl: cloudFetch,
         accessToken: cloudToken,
         composio,
@@ -224,8 +225,8 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
       webUrl,
       hosting: config.vertex ? { sealingKey: config.credentialsKey, requireSealing: config.requireCredentialsKey } : undefined,
       webSearch,
-      editTeamTemplate: config.cloudAgents ? makeTeamTemplateEditor({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch }) : undefined,
-      generateTeamTemplate: config.cloudAgents ? makeTeamTemplateGenerator({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch }) : undefined,
+      editTeamTemplate: config.cloudAgents ? makeTeamTemplateEditor({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch, gate: config.collabGate && registry.plans }) : undefined,
+      generateTeamTemplate: config.cloudAgents ? makeTeamTemplateGenerator({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch, gate: config.collabGate && registry.plans }) : undefined,
       github,
       githubInstalls,
       githubInstallOAuth,
@@ -342,6 +343,12 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
       },
       // The person who brought the pitch: the human author of the thread's root post (or the channel post itself on a root turn; never a relaying crew bot).
       humanId: async (id) => activeHumanId(await registry.get(id)),
+      // ponytail: a DM or room has no billing workspace until billingWsId lands (pricing §3) — undefined, so a gated turn stays silent.
+      workspaceOf: async (conversationId) => {
+        const key = parseKey(conversationId);
+        const wsId = key.kind === 'dm' ? undefined : (await registry.channelDoc(key.channelId))?.workspaceId;
+        return wsId && !(await registry.workspaceDoc(wsId))?.room ? wsId : undefined;
+      },
       name: (id) => payerName(id, { agent: (a) => registry.get(a), workspace: (w) => registry.workspaceDoc(w) }),
       showcaseVisitor: async (conversationId, messageId) => {
         const key = parseKey(conversationId);
@@ -372,7 +379,7 @@ export function createApp(deps: AppDeps): { app: express.Express; hub: HubServic
   app.set('trust proxy', 1);
   // MCP gets room for upload_file's base64 (5MB of bytes is ~6.7MB of base64); everything else stays small.
   // Before the JSON parser: the LLM proxy passes bodies through as they are, and they're large.
-  app.use('/llm', llmRouter(hub.llm, deps.config.vertex, (id) => hub.registry.get(id), (ownerId) => void hub.computers.touch(ownerId)));
+  app.use('/llm', llmRouter(hub.llm, deps.config.vertex, (id) => hub.registry.get(id), (ownerId) => void hub.computers.touch(ownerId), hub.registry.collabGate && hub.registry.plans));
   // Webhooks sign their raw bodies, so these go before the JSON parsers below.
   // Paddle sets plans and adds top-ups (billing/billing.ts).
   if (deps.config.paddle) app.use(paddleWebhookRouter(hub.billing, deps.config.paddle.webhookSecret));

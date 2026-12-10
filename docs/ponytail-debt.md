@@ -69,6 +69,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - old collection name kept so existing leads stay listed; rename with a data migration if it matters.
 
+## `src/app.ts`
+
+- a DM or room has no billing workspace until billingWsId lands (pricing §3) — undefined, so a gated turn stays silent.
+
 ## `src/apps/appAgents.ts`
 
 - chunk size is a guess (the API's per-request question cap is unprobed); raise it once measured.
@@ -85,6 +89,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - a Team pool keeps the buyer's paddleCustomerId (its portal needs it), so ownerOfCustomer's limit(1) may pick the pool or the buyer's own doc for a customer-only event; only adjustments without custom_data hit that fallback.
 - one doc per workspace per day that never expires; add a TTL index or a cleanup sweep if they pile up.
 - one row per agent and payer, so an agent whose payer changed mid-month shows twice (once per payer); merge per agent if admin wants one line.
+- expiresAt is for a TTL index like llm_turns'; without one, old turns just sit there (never accepted past exp).
 
 ## `src/chat/activity.ts`
 
@@ -195,10 +200,15 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - refused while its maker is out of the channel (rejoining turns it back on); delete it on leave if that surprises people.
 - one settings read per call (each /me); cache it if /me gets hot
+- a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s too; billingWsId later.
 
 ## `src/hub/schedules.ts`
 
 - `no-trigger` three failures in a row pause it; the owner sees why in the channel panel
+
+## `src/hub/teamTemplate.ts`
+
+- fail closed — no workspace to bill under the gate; bill the channel's workspace once the modal knows it.
 
 ## `src/hub/threadTaskService.ts`
 
@@ -212,6 +222,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - `no-trigger` a quiet cap of 100 listeners against scripts or a runaway agent
 - a retried event counts twice here (the message itself is stored once).
+- under the gate a retried webhook is charged again (spendWs has no once-key); add one if retries show up.
 
 ## `src/hub/wake.ts`
 
@@ -244,6 +255,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - calls already under way can overshoot the allowance by their own cost; a reservation per call if that matters
 - checked before each call, so a turn overshoots by its last call; a runner that changes its turn id isn't stopped.
 - only error.message, the rest of a 400 can echo the prompt; delete once the signature resend is proven live.
+- no turn on this route, so under the gate it bills no one and is refused; give it turns if a Gemini-shaped engine needs it.
 
 ## `src/mcp/modern.ts`
 
@@ -257,6 +269,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/mcp/toolsAgents.ts`
 
 - up to 9 name tries, as the web does; ask for a free name if people stack that many teams.
+
+## `src/mcp/toolsFeed.ts`
+
+- fail closed — an MCP call carries no conversation, so under COLLAB_GATE there's no workspace to bill.
 
 ## `src/mcp/toolsFeedback.ts`
 
@@ -522,7 +538,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**187 markers, 35 with no trigger.**
+**194 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

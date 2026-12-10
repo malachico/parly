@@ -42,10 +42,9 @@ export interface AgentUsage {
  * Credits: what people spend, 1 credit = 1¢ (CREDIT_MICROS of the ledger, which counts in millionths of a dollar).
  * A model call costs AI_MARKUP times what the model cost us; an app action or a delivered trigger event, 0.1 credit.
  */
-import { markedUpMicros } from '../billing/store.js';
+import { markedUpMicros, periodOf } from '../billing/store.js';
+export { periodOf };
 
-/** The calendar month a call counts in (UTC). */
-const periodOf = (at = new Date()) => at.toISOString().slice(0, 7);
 /** The calendar day a public showcase turn counts in (UTC). */
 const dayOf = (at = new Date()) => at.toISOString().slice(0, 10);
 
@@ -270,6 +269,16 @@ export class LlmMeter {
       writes.push(this.store.recordAgentUsage(agent.id, ownerId, period, micros, cost, agent.usage, updatedAt));
     }
     await Promise.all(writes);
+  }
+
+  /** Under COLLAB_GATE: a model call billed to its workspace (pricing §3); the agent's own stats as before. */
+  async addWs(wsId: string, cost: number, agent: { id: string; usage: LlmUsage }): Promise<void> {
+    const micros = markedUpMicros(cost);
+    const at = new Date();
+    await Promise.all([
+      micros > 0 ? this.store.spendWs(wsId, micros, at) : undefined,
+      this.store.recordAgentUsage(agent.id, wsId, periodOf(at), micros, cost, agent.usage, at.toISOString()),
+    ]);
   }
 
   /**

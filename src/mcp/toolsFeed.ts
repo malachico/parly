@@ -23,6 +23,8 @@ export function registerFeedTools(server: McpServer, { hub, me, tool }: FeedTool
       (args) =>
         tool(async () => {
           const caller = await me();
+          // ponytail: fail closed — an MCP call carries no conversation, so under COLLAB_GATE there's no workspace to bill.
+          if (hub.registry.collabGate && hub.registry.plans) throw new HubError('unavailable', 'web_search is billed per conversation; ask from a channel');
           const out = await webSearch(args.query, { payer: await hub.llm.payerOf(caller), agentId: caller.id, meterOpts: { personId: caller.ownerId ?? caller.payerId ?? caller.id } });
           if ((out as { ok?: boolean }).ok === false) throw new HubError('unavailable', String((out as { error?: unknown }).error ?? 'web_search failed'));
           return (out as { data?: unknown }).data;

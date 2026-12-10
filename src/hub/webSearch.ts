@@ -5,6 +5,8 @@ import { generate, vertexProject } from '../lib/vertex.js';
 interface WebSearchBilling {
   payer: string;
   agentId: string;
+  /** Under COLLAB_GATE: the conversation's workspace pays instead of `payer`. */
+  wsId?: string;
   meterOpts?: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string };
 }
 
@@ -22,7 +24,7 @@ export function makeWebSearch(opts: {
   project?: string;
   location: string;
   prices: LlmPrices;
-  meter: Pick<LlmMeter, 'add' | 'used' | 'stopText'>;
+  meter: Pick<LlmMeter, 'add' | 'addWs' | 'used' | 'stopText' | 'store'>;
   accessToken?: () => Promise<string>;
   fetchImpl?: typeof fetch;
 }): WebSearch {
@@ -31,7 +33,9 @@ export function makeWebSearch(opts: {
     if (!q) return { ok: false, error: 'web_search needs a query' };
     try {
       // Same gate as a model turn: an MCP caller has no turn-entry check, so refuse once the payer's allowance is spent.
-      if ((await opts.meter.used(billing.payer, undefined, billing.meterOpts)) >= 1) {
+      if (billing.wsId) {
+        if (await opts.meter.store.wsBlocked(billing.wsId)) return { ok: false, error: "This workspace's Parly credits are used up." };
+      } else if ((await opts.meter.used(billing.payer, undefined, billing.meterOpts)) >= 1) {
         const out = "This month's Parly credits are used up.";
         return { ok: false, error: billing.meterOpts?.freeOnly ? out : await opts.meter.stopText(billing.payer, billing.meterOpts?.personId, out) };
       }
@@ -47,8 +51,11 @@ export function makeWebSearch(opts: {
         fetchImpl: opts.fetchImpl,
       });
       if (!out.ok) return { ok: false, error: `web_search failed (HTTP ${out.status})` };
-      if (out.usage)
-        await opts.meter.add(billing.payer, costMicros(opts.prices, out.usage) + GROUNDING_FEE_MICROS, { id: billing.agentId, usage: out.usage }, undefined, billing.meterOpts).catch((err) => console.error('web_search meter', err));
+      if (out.usage) {
+        const cost = costMicros(opts.prices, out.usage) + GROUNDING_FEE_MICROS;
+        const usage = { id: billing.agentId, usage: out.usage };
+        await (billing.wsId ? opts.meter.addWs(billing.wsId, cost, usage) : opts.meter.add(billing.payer, cost, usage, undefined, billing.meterOpts)).catch((err) => console.error('web_search meter', err));
+      }
       const text = out.text.trim();
       if (!text) return { ok: false, error: 'web_search found nothing' };
       const sources = (out.body.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [])

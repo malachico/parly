@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { FieldValue, type Database, type DocumentReference, type Transaction } from '../db/types.js';
 import { BILLING, CREDIT_MICROS, limitsOf, type BillingRecord, type Plan } from '../lib/plans.js';
 import type { AgentUsage } from '../llm/llm.js';
@@ -13,6 +14,40 @@ const KEYS = 'llmKeys';
 const TURNS = 'llm_turns';
 /** How long a turn's spend is kept: far past any turn. */
 const TURN_TTL_MS = 7 * 86_400_000;
+const WS_GRANTS = 'wsGrants';
+/** Under COLLAB_GATE: hub-minted turns (`turns/{id}`) and each agent's open one per conversation (`turn_open/{agentId}_{conversationId}`). */
+const MINTED_TURNS = 'turns';
+const OPEN_TURNS = 'turn_open';
+/** A minted turn: 200 credits, sliding 15 min, never past 2h from its mint (pricing §3). */
+export const TURN_BUDGET_MICROS = 200 * 10_000;
+export const TURN_SLIDE_MS = 15 * 60_000;
+export const TURN_MAX_MS = 2 * 3_600_000;
+export type MintedTurn = { id: string; agentId: string; conversationId: string; wsId?: string; budget: number; exp: number; mintedAt: number };
+/** `billing/{wsId}` under COLLAB_GATE: the workspace is the payer. Seats/Paddle (later PRs) fill in the rest. */
+export type WorkspaceBilling = {
+  kind: 'workspace';
+  plan?: 'free' | 'paid';
+  anchorAt?: string;
+  status?: 'active' | 'cancelling' | 'past_due';
+  topupMicros?: number;
+  frozenTopupMicros?: number;
+  goodStanding?: boolean;
+};
+/** A usage period: the UTC calendar month. */
+export const periodOf = (at = new Date()) => at.toISOString().slice(0, 7);
+/**
+ * A workspace's usage period at `at`: free (or no billing doc) → the UTC month; paid → the monthly anniversary of
+ * `anchorAt` (`YYYY-MM-DD` of the period's start), a day-31 anchor clamped to the month's last day.
+ */
+export function periodOfWs(billing: Pick<WorkspaceBilling, 'plan' | 'anchorAt'> | undefined, at = new Date()): string {
+  const a = billing?.plan === 'paid' && billing.anchorAt ? new Date(billing.anchorAt) : undefined;
+  if (!a || Number.isNaN(a.getTime())) return periodOf(at);
+  const startIn = (y: number, m: number) =>
+    new Date(Date.UTC(y, m, Math.min(a.getUTCDate(), new Date(Date.UTC(y, m + 1, 0)).getUTCDate()), a.getUTCHours(), a.getUTCMinutes(), a.getUTCSeconds(), a.getUTCMilliseconds()));
+  let start = startIn(at.getUTCFullYear(), at.getUTCMonth());
+  if (start > at) start = startIn(at.getUTCFullYear(), at.getUTCMonth() - 1);
+  return start.toISOString().slice(0, 10);
+}
 const REFERRAL_CREDITS = 100;
 const REFERRALS_MAX = 10;
 export const AI_MARKUP = 2;
@@ -431,6 +466,57 @@ export class BillingStore {
       .set({ agentId, turn, micros: FieldValue.increment(Math.max(0, micros)), expiresAt: new Date(Date.now() + TURN_TTL_MS) }, { merge: true });
   }
 
+  // ---- workspace payer (COLLAB_GATE) -------------------------------------------------------------
+
+  /** A workspace's period, its cap (the period's `wsGrants`; none → 0, so only top-up spends), what it used and its top-up. */
+  private async wsState(tx: Transaction | undefined, wsId: string, at: Date) {
+    const get = (ref: DocumentReference) => (tx ? tx.get(ref) : ref.get());
+    const billingRef = this.col().doc(wsId);
+    const billing = (await get(billingRef)).data() as WorkspaceBilling | undefined;
+    const period = periodOfWs(billing, at);
+    const usageRef = this.db.collection(USAGE).doc(`${wsId}_${period}`);
+    const [grants, usage] = await Promise.all([get(this.db.collection(WS_GRANTS).doc(`${wsId}|${period}`)), get(usageRef)]);
+    const g = (grants.data() ?? {}) as { freeMicros?: number; seatMicros?: number; provisionalMicros?: number };
+    const cap = (g.freeMicros ?? 0) + (g.seatMicros ?? 0) + (g.provisionalMicros ?? 0);
+    return { billingRef, usageRef, period, cap, used: (usage.data()?.micros as number | undefined) ?? 0, topup: billing?.topupMicros ?? 0 };
+  }
+
+  /** The workspace can't spend: its cap is reached and its top-up is empty. Read-only and failed seats join in later PRs. */
+  async wsBlocked(wsId: string, at = new Date()): Promise<boolean> {
+    const s = await this.wsState(undefined, wsId, at);
+    return s.used >= s.cap && s.topup <= 0;
+  }
+
+  /** Adds `micros` to the workspace's period usage; the part past its cap comes out of `topupMicros`. */
+  async spendWs(wsId: string, micros: number, at = new Date()): Promise<void> {
+    await this.db.runTransaction(async (tx) => {
+      const s = await this.wsState(tx, wsId, at);
+      this.writeSpend(tx, s.usageRef, s.billingRef, wsId, s.period, micros, s.used, { monthlyMicros: s.cap, extraMicros: s.topup }, at.toISOString(), 'topupMicros');
+    });
+  }
+
+  /** Mints a turn for one delivery and makes it the agent's open turn in that conversation (the previous one there stops working). */
+  async mintTurn(t: { agentId: string; conversationId: string; wsId?: string }, now = Date.now()): Promise<string> {
+    const id = randomBytes(24).toString('base64url');
+    const turn = { agentId: t.agentId, conversationId: t.conversationId, ...(t.wsId ? { wsId: t.wsId } : {}), budget: TURN_BUDGET_MICROS, mintedAt: now, exp: now + TURN_SLIDE_MS };
+    // ponytail: expiresAt is for a TTL index like llm_turns'; without one, old turns just sit there (never accepted past exp).
+    await this.db.collection(MINTED_TURNS).doc(id).set({ ...turn, expiresAt: new Date(now + TURN_TTL_MS) });
+    await this.db.collection(OPEN_TURNS).doc(`${t.agentId}_${t.conversationId}`).set({ turnId: id, at: now });
+    return id;
+  }
+
+  /** A minted turn, only while it is still its agent's open turn in its conversation. */
+  async openTurn(id: string): Promise<MintedTurn | undefined> {
+    const turn = (await this.db.collection(MINTED_TURNS).doc(id).get()).data() as Omit<MintedTurn, 'id'> | undefined;
+    if (!turn) return undefined;
+    const open = (await this.db.collection(OPEN_TURNS).doc(`${turn.agentId}_${turn.conversationId}`).get()).data()?.turnId;
+    return open === id ? { ...turn, id } : undefined;
+  }
+
+  async slideTurn(id: string, exp: number): Promise<void> {
+    await this.db.collection(MINTED_TURNS).doc(id).set({ exp }, { merge: true });
+  }
+
   async getAgentUsage(agentId: string, period: string): Promise<AgentUsage> {
     // Every payer's row, and the legacy one, summed.
     const rows = (await this.db.collection(AGENT_USAGE).where('agentId', '==', agentId).where('period', '==', period).get()).docs.map((d) => d.data());
@@ -459,11 +545,12 @@ export class BillingStore {
     before: number,
     limits: { monthlyMicros: number; extraMicros: number },
     updatedAt: string,
+    pool: 'extraMicros' | 'topupMicros' = 'extraMicros',
   ): number {
     const over = Math.max(0, before + micros - limits.monthlyMicros) - Math.max(0, before - limits.monthlyMicros);
     const fromExtra = Math.min(over, limits.extraMicros);
     tx.set(usageRef, { ownerId, period, micros: FieldValue.increment(micros), ...(fromExtra ? { extraSpentMicros: FieldValue.increment(fromExtra) } : {}), updatedAt }, { merge: true });
-    if (fromExtra) tx.set(billingRef, { extraMicros: FieldValue.increment(-fromExtra) }, { merge: true });
+    if (fromExtra) tx.set(billingRef, { [pool]: FieldValue.increment(-fromExtra) }, { merge: true });
     return fromExtra;
   }
 

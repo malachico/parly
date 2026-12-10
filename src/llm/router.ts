@@ -2,6 +2,7 @@ import express, { type Request, type Response, type Router } from 'express';
 import { costMicros, type LlmPrices, type LlmUsage } from '../lib/llmCost.js';
 import { vertexAccessToken, vertexBase } from '../lib/vertex.js';
 import type { AgentRecord } from '../registry/types.js';
+import { markedUpMicros, TURN_MAX_MS, TURN_SLIDE_MS } from '../billing/store.js';
 import type { LlmMeter } from './llm.js';
 
 /**
@@ -213,6 +214,7 @@ const keyOf = (req: Request) =>
 
 /** `…/models/<any>:<action>`: the model in the path is ignored (every call goes to the configured one). */
 const CREDITS_OUT = "This month's Parly credits are used up. They renew at the start of next month.";
+const NO_TURN = 'No paid turn: model calls need a turn the hub handed this agent, in a workspace with credits left.';
 const CALL = /\/models\/[^/:]+:(generateContent|streamGenerateContent|countTokens)$/;
 
 /**
@@ -224,6 +226,8 @@ export function llmRouter(
   vertex: VertexOptions | undefined,
   getAgent: (agentId: string) => Promise<Pick<AgentRecord, 'id' | 'payerId' | 'ownerId' | 'archived'> | undefined>,
   onCall?: (ownerId: string) => void,
+  /** COLLAB_GATE on a hosted hub: every model call needs a hub-minted turn and is billed to that turn's workspace (pricing §3). */
+  gate?: boolean,
 ): Router {
   const router = express.Router();
   const fetchImpl = vertex?.fetchImpl ?? fetch;
@@ -250,6 +254,8 @@ export function llmRouter(
       if (!who) return geminiError(res, 401, 'UNAUTHENTICATED', 'Unknown, revoked or archived Parly agent key');
       onCall?.(who.ownerId);
       const metered = action !== 'countTokens';
+      // ponytail: no turn on this route, so under the gate it bills no one and is refused; give it turns if a Gemini-shaped engine needs it.
+      if (gate && metered) return geminiError(res, 402, 'PAYMENT_REQUIRED', NO_TURN);
       // ponytail: calls already under way can overshoot the allowance by their own cost; a reservation per call if that matters
       if (metered && (await meter.used(who.payerId)) >= 1) {
         return geminiError(res, 429, 'RESOURCE_EXHAUSTED', await meter.stopText(who.payerId, who.personId, CREDITS_OUT));
@@ -270,7 +276,9 @@ export function llmRouter(
       const who = await caller(req);
       if (!who) return geminiError(res, 401, 'UNAUTHENTICATED', 'Unknown, revoked or archived Parly agent key');
       onCall?.(who.ownerId);
-      if ((await meter.used(who.payerId)) >= 1) {
+      const paid = gate ? await gatedTurn(req, who.agentId) : undefined;
+      if (gate && !paid) return geminiError(res, 402, 'PAYMENT_REQUIRED', NO_TURN);
+      if (!gate && (await meter.used(who.payerId)) >= 1) {
         return geminiError(res, 429, 'RESOURCE_EXHAUSTED', await meter.stopText(who.payerId, who.personId, CREDITS_OUT));
       }
       let body: Record<string, unknown>;
@@ -284,7 +292,7 @@ export function llmRouter(
       // ponytail: checked before each call, so a turn overshoots by its last call; a runner that changes its turn id isn't stopped.
       const turnId = typeof req.params.turn === 'string' && TURN_ID.test(req.params.turn) ? req.params.turn : undefined;
       const budget = vertex.turnBudgetMicros ?? 0;
-      const turn = turnId && budget > 0 ? { id: turnId, budget } : undefined;
+      const turn = paid ? undefined : turnId && budget > 0 ? { id: turnId, budget } : undefined;
       if (turn && (await meter.store.getTurnSpend(who.agentId, turn.id)) >= turn.budget) {
         console.log(`llm turn over budget ${JSON.stringify({ agentId: who.agentId, turn: turn.id })}`);
         return stopAnswer(res, `${TURN_BUDGET_STOP} ($${(turn.budget / 1_000_000).toFixed(2)}).`, Boolean(body.stream));
@@ -303,12 +311,39 @@ export function llmRouter(
             vertexBody: Buffer.from(JSON.stringify({ ...body, messages: skipped })),
           }
         : undefined;
-      await relay(res, who, `${vertexBase(vertex)}/endpoints/openapi/chat/completions`, Buffer.from(JSON.stringify(body)), true, vertex, Boolean(body.stream), fallback, turn?.id);
+      await relay(res, who, `${vertexBase(vertex)}/endpoints/openapi/chat/completions`, Buffer.from(JSON.stringify(body)), true, vertex, Boolean(body.stream), fallback, turn?.id, paid);
     })().catch((err) => failed(res, err));
+  };
+
+  /**
+   * Under the gate: the path's turn, only if the hub minted it for this agent, it is still the agent's open turn in its
+   * conversation, it hasn't expired (15 min sliding, 2h at most), has budget left, and its workspace can pay. Then it slides.
+   * Anything else (no turn, a made-up one, another agent's, a DM's with no workspace) is undefined: 402, billed to no one.
+   */
+  const gatedTurn = async (req: Request, agentId: string) => {
+    const id = typeof req.params.turn === 'string' && TURN_ID.test(req.params.turn) ? req.params.turn : undefined;
+    const turn = id ? await meter.store.openTurn(id) : undefined;
+    const now = Date.now();
+    if (!turn || turn.agentId !== agentId || !turn.wsId || now >= turn.exp || now >= turn.mintedAt + TURN_MAX_MS) return undefined;
+    if ((await meter.store.getTurnSpend(agentId, turn.id)) >= turn.budget) return undefined;
+    if (await meter.store.wsBlocked(turn.wsId)) return undefined;
+    await meter.store.slideTurn(turn.id, Math.min(now + TURN_SLIDE_MS, turn.mintedAt + TURN_MAX_MS));
+    return { turnId: turn.id, wsId: turn.wsId };
   };
   router.post('/openai/chat/completions', openai);
   // The same, for one turn of a hosted agent (its runner puts the turn's id in the path): its spend is added up and capped.
   router.post('/openai/turn/:turn/chat/completions', openai);
+  // The runner says its run for this turn ended: the turn buys nothing more (expired now). 204 whatever it was, so it tells nothing.
+  router.post('/openai/turn/:turn/close', (req: Request, res: Response) => {
+    (async () => {
+      const who = await caller(req);
+      if (!who) return void res.status(401).end();
+      const id = typeof req.params.turn === 'string' && TURN_ID.test(req.params.turn) ? req.params.turn : undefined;
+      const turn = id ? await meter.store.openTurn(id) : undefined;
+      if (turn && turn.agentId === who.agentId) await meter.store.slideTurn(turn.id, 0);
+      res.status(204).end();
+    })().catch((err) => failed(res, err));
+  });
 
   /** Calls Vertex as the hub, streams its answer back as is, and meters what it cost. */
   async function relay(
@@ -321,10 +356,16 @@ export function llmRouter(
     stream: boolean,
     fallback?: { url: string; apiKey: string; body: Buffer; vertexBody: Buffer },
     turn?: string,
+    paid?: { turnId: string; wsId: string },
   ): Promise<void> {
     /** Bills a call's usage to its payer (and to its turn, when it has one). */
     const bill = async (usage: LlmUsage) => {
       const cost = costMicros(vertex.prices, usage);
+      // Under the gate: the turn's workspace pays, and the turn's budget counts in credits (marked up).
+      if (paid) {
+        await Promise.all([meter.addWs(paid.wsId, cost, { id: who.agentId, usage }), meter.store.addTurnSpend(who.agentId, paid.turnId, markedUpMicros(cost))]);
+        return;
+      }
       await Promise.all([
         meter.add(who.payerId, cost, { id: who.agentId, usage }, undefined, { personId: who.personId }),
         turn ? meter.store.addTurnSpend(who.agentId, turn, cost) : undefined,

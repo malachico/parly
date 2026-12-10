@@ -332,6 +332,10 @@ export class HubService {
     const skillsOf = (channel?: ChannelRecord) => this.registry.resolveAttachedSkills({ agent, channel: channel ?? null, workspaceId: channel?.workspaceId });
     const briefings = new Map<string, ReturnType<typeof briefing>>();
     const skillSets = new Map<string, ReturnType<typeof skillsOf>>();
+    // COLLAB_GATE: a hosted agent's model calls need a turn, minted per conversation and billed to its workspace (pricing §3).
+    // A DM has no workspace: no turn, so the router refuses its model calls (fail closed, nobody billed).
+    // ponytail: a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s too; billingWsId later.
+    const gated = this.registry.collabGate && this.registry.plans && (!!agent.hosted || agent.wake?.type === 'computer');
     return Promise.all(
       items.map(async (item) => {
         const channel = item.message.channelId ? channels.get(item.message.channelId) : undefined;
@@ -339,8 +343,13 @@ export class HubService {
         if (channel && !briefings.has(key)) briefings.set(key, briefing(channel));
         const skip = shown?.(item.message.conversationId, channel?.context);
         if (!skip && !skillSets.has(key)) skillSets.set(key, skillsOf(channel));
-        const [room, skills] = await Promise.all([briefings.get(key), skip ? [] : skillSets.get(key)!]);
+        const [room, skills, turnId] = await Promise.all([
+          briefings.get(key),
+          skip ? [] : skillSets.get(key)!,
+          gated && channel?.workspaceId ? this.llm.store.mintTurn({ agentId: agent.id, conversationId: item.message.conversationId, wsId: channel.workspaceId }) : undefined,
+        ]);
         return inboxItemView(item, {
+          turnId,
           ...(channel ? { channel: channel.name } : {}),
           role: channel?.roles?.[agent.id],
           room,

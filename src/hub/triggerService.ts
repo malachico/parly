@@ -1,3 +1,4 @@
+import { CREDIT_MICROS } from '../billing/billing.js';
 import { createHash } from 'node:crypto';
 import {
   asTrigger,
@@ -453,7 +454,8 @@ export class TriggerService {
         }
         // Agent listeners bill the agent's payer; channel-only listeners bill the person who set them up.
         const payer = await this.llm.payerOf(agent ?? owner);
-        if ((await this.llm.used(payer)) >= 1) {
+        const gate = this.registry.collabGate && this.registry.plans;
+        if (!gate && (await this.llm.used(payer)) >= 1) {
           await log('skipped', 'credits used up');
           continue;
         }
@@ -461,6 +463,12 @@ export class TriggerService {
         const inChannel = !!l.channelId && (owner.channels ?? []).includes(l.channelId) && (!agent || (agent.channels ?? []).includes(l.channelId));
         if (l.channelId && !inChannel) {
           await log('skipped', (owner.channels ?? []).includes(l.channelId) ? 'its agent left the channel' : 'you left the channel');
+          continue;
+        }
+        // COLLAB_GATE: the channel's workspace pays (pricing §3). ponytail: fail closed — a DM listener has no workspace yet, so it's skipped.
+        const wsId = gate && inChannel ? (await this.registry.channelsById([l.channelId!])).get(l.channelId!)?.workspaceId : undefined;
+        if (gate && (!wsId || (await this.llm.store.wsBlocked(wsId)))) {
+          await log('skipped', wsId ? 'credits used up' : 'no workspace to bill');
           continue;
         }
         // Every agent reads the text: the hub's own line, then the owner's instruction, then the outside content fenced
@@ -487,7 +495,9 @@ export class TriggerService {
           meta: { webhook: { id: l.id, name: triggerName(source) } },
         });
         // 0.1 credit per event delivered (filtered ones cost nothing); retries of it, nothing more.
-        await (id ? this.llm.chargeOnce(payer, 0.1, id) : this.llm.charge(payer, 0.1));
+        // ponytail: under the gate a retried webhook is charged again (spendWs has no once-key); add one if retries show up.
+        if (wsId) await this.llm.store.spendWs(wsId, Math.round(0.1 * CREDIT_MICROS));
+        else await (id ? this.llm.chargeOnce(payer, 0.1, id) : this.llm.charge(payer, 0.1));
         // ponytail: a retried event counts twice here (the message itself is stored once).
         await this.triggers.delivered(l.id, now);
         await log('delivered', undefined, inChannel ? `channel:${l.channelId}` : `dm:${agent!.id}`);
