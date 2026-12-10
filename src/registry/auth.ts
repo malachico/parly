@@ -297,11 +297,8 @@ async function applyInvites(registry: Registry, agent: AgentRecord, created = fa
   const now = Date.now();
   const live = invites.map(([, i]) => i).filter((i) => toMillis(i.expiresAt) > now);
   live.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-  // Free caps workspaces joined too: take the oldest invites that fit, the rest stay pending for a later sign-in.
-  // ponytail: room is read outside the accept, so two concurrent sign-ins could overshoot by one; transact if that matters.
-  const room = await registryWorkspaces.joinRoom(registry, agent);
   const mine = new Set(agent.workspaces ?? []);
-  const workspaceIds = [...new Set(live.map((i) => i.workspaceId))].filter((id) => !mine.has(id)).slice(0, room);
+  const workspaceIds = [...new Set(live.map((i) => i.workspaceId))].filter((id) => !mine.has(id));
   const accepted = new Set([...workspaceIds, ...mine]);
   // Someone new who came by an invite: the first inviter is who brought them (referral credits, see LlmMeter).
   const first = live[0];

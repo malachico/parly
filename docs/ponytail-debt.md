@@ -272,7 +272,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - 10k entries, then the oldest goes; a hit still costs 1 doc read (caching the record would make it 0 but serve stale workspaces/channels).
 - two first-time sign-ins racing for one email could create two agents; add a unique `emails` doc if that ever matters
 - `no-trigger` one owner read per matching workspace; few workspaces share a domain.
-- room is read outside the accept, so two concurrent sign-ins could overshoot by one; transact if that matters.
 
 ## `src/registry/channels.ts`
 
@@ -511,7 +510,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**185 markers, 35 with no trigger.**
+**184 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

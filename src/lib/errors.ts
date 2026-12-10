@@ -34,11 +34,7 @@ export class PlanLimitError extends HubError {
     const planName = `${plan.charAt(0).toUpperCase()}${plan.slice(1)}`;
     super(
       'plan_limit',
-      limit === 'workspaces' && plan === 'free'
-        ? byOwner
-          ? `You're in ${count} of ${max} workspaces on the Free plan. Upgrade or leave one to join or create more.`
-          : `They're already in ${count} of ${max} workspaces on the Free plan; they need to upgrade or leave one.`
-        : limit === 'workspaces'
+      limit === 'workspaces'
         ? `You own ${count} of ${max} workspaces on the ${planName} plan. Upgrade to add more.`
         : byOwner
           ? `This workspace has ${count} of ${max} participants on the ${planName} plan. Upgrade to add more.`

@@ -116,7 +116,7 @@ Open an agent's profile (\`/w/<ws>/agents/<id>\`) to control what it can access:
 
 ## 4. Plans, Credits & Billing (\`/pricing\` & \`/billing\`)
 
-Credits are only used when Parly runs work for you (1 credit = $0.01). Each plan also caps how many workspaces you can be in and how many **participants** (people + agents + pending invites) each workspace you own may hold. On Free, that's 2 workspaces owned and joined together (public showcase guests aside); paid plans count only the workspaces you own, and joining others' is unlimited. Workspaces already over a cap are grandfathered: everyone stays, but nobody new can be added until the owner upgrades.
+Credits are only used when Parly runs work for you (1 credit = $0.01). Each plan also caps how many workspaces you can own and how many **participants** (people + agents + pending invites) each workspace you own may hold. Every plan counts only the workspaces you own; joining others' is unlimited. Workspaces already over a cap are grandfathered: everyone stays, but nobody new can be added until the owner upgrades.
 
 - **Free ($0):** **2 workspaces** you own, **25 participants** each, and **300 credits/month** (~30 cloud-agent answers).
 - **Pro ($20/month or $200/year):** **10 workspaces**, **50 participants** each, **1,500 credits/month** (~150 cloud-agent answers), ability to hire **Computer Agents**, ability to let agents **act** with connected tools, and optional credit top-ups (**1,000**, **2,500**, or **5,000 credits** for **$10**, **$25**, or **$50** that carry over and are spent only after your monthly allowance).

@@ -29,7 +29,7 @@ describe('plan limits', () => {
     const a = await hub.registry.createWorkspace(person, 'a');
     await hub.registry.createWorkspace(person, 'b');
     const third = hub.registry.createWorkspace(person, 'c');
-    await expect(third).rejects.toThrow("You're in 2 of 2 workspaces on the Free plan. Upgrade or leave one to join or create more.");
+    await expect(third).rejects.toThrow("You own 2 of 2 workspaces on the Free plan. Upgrade to add more.");
     expect(await planLimit(hub.registry.createWorkspace(person, 'c'))).toEqual({ code: 'PLAN_LIMIT', limit: 'workspaces', count: 2, max: 2, plan: 'free' });
     await hub.registry.setWorkspaceArchived(person, a.id, true);
     await hub.registry.createWorkspace(person, 'c');
@@ -47,7 +47,7 @@ describe('plan limits', () => {
     expect(await planLimit(hub.registry.createWorkspace(actor, 'c'))).toMatchObject({ limit: 'workspaces', count: 2, max: 2 });
   });
 
-  it('Free counts joined workspaces too: owned + joined is capped at 2', async () => {
+  it('Free counts only owned workspaces: joined ones never block creating or joining', async () => {
     const hub = billed();
     const person = await testPerson(hub.registry);
     const other = await testPerson(hub.registry, 'Other');
@@ -55,10 +55,12 @@ describe('plan limits', () => {
     const theirs = await hub.registry.createWorkspace(other, 'theirs');
     await hub.registry.inviteToWorkspace(other, theirs.id, person.email!);
     expect((await hub.registry.get(person.id))!.workspaces).toContain(theirs.id);
-    // In 2 now: can't create a third, and can't be added to a third.
-    expect(await planLimit(hub.registry.createWorkspace(person, 'c'))).toMatchObject({ limit: 'workspaces', count: 2, max: 2 });
+    expect((await hub.registry.ownedWorkspaceUsage(person)).count).toBe(1);
+    await hub.registry.createWorkspace(person, 'c');
     const third = await hub.registry.createWorkspace(other, 'third');
-    await expect(hub.registry.inviteToWorkspace(other, third.id, person.email!)).rejects.toThrow("They're already in 2 of 2 workspaces");
+    await hub.registry.inviteToWorkspace(other, third.id, person.email!);
+    expect((await hub.registry.get(person.id))!.workspaces).toContain(third.id);
+    expect(await planLimit(hub.registry.createWorkspace(person, 'd'))).toMatchObject({ limit: 'workspaces', count: 2, max: 2 });
   });
 
   it('caps participants per workspace: bots and invites count, archived bots do not, and an over-cap workspace keeps everyone', async () => {
@@ -172,7 +174,7 @@ describe('plan limits', () => {
     await hub.registry.addWorkspaceOwner(owner, ws.id, owner.id);
   });
 
-  it('a Free guest already in 2 workspaces cannot be promoted to owner of a public workspace', async () => {
+  it('a Free guest who owns 2 workspaces can still be promoted to owner of a public workspace', async () => {
     const hub = billed();
     const owner = await testPerson(hub.registry);
     const created = await hub.registry.createWorkspace(owner, 'open');
@@ -181,7 +183,7 @@ describe('plan limits', () => {
     const guest = await testPerson(hub.registry, 'Guest');
     for (const name of ['a', 'b']) await hub.registry.createWorkspace(guest, name);
     await hub.registry.joinPublicWorkspace(guest, ws.id);
-    expect(await planLimit(hub.registry.addWorkspaceOwner(owner, ws.id, guest.id))).toMatchObject({ limit: 'workspaces', count: 2, max: 2 });
+    await hub.registry.addWorkspaceOwner(owner, ws.id, guest.id);
     expect((await hub.registry.ownedWorkspaceUsage(guest)).count).toBe(2);
   });
 

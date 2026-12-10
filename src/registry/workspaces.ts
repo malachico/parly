@@ -103,7 +103,6 @@ export async function assertParticipantRoom(registry: Registry, ws: WorkspaceRec
   if (adding === 'invite' ? isPublicWorkspace(ws) : adding !== 'seat' && !takesSeat(ws, adding)) return;
   const { count, max, plan, members } = await seats(registry, ws, tx);
   if (typeof adding === 'object' && members.some((m) => m.id === adding.id)) return;
-  if (typeof adding === 'object' && adding.kind === 'human') await assertJoinRoom(registry, adding, actor, tx);
   const who = actor ?? (typeof adding === 'object' ? adding : undefined);
   const byOwner = !who || who.id === ws.ownerId || who.ownerId === ws.ownerId;
   if (max !== null && count >= max) throw new PlanLimitError('participants', count, max, plan, byOwner);
@@ -128,19 +127,13 @@ export async function addWithRoom(
   });
 }
 
-/** Free caps every workspace a person is in (owned or joined); paid plans cap only the ones they own. */
-const countsJoined = (plan: Plan) => plan === 'free';
-
 /**
- * Active (not archived, not room) workspaces counted against `owner`'s plan: the ones they created, plus on Free the
- * ones they joined (public-workspace guests aside). max is null on a hub without plans, or for a super-admin `viewer`.
+ * Active (not archived, not room) workspaces counted against `owner`'s plan: the ones they own. Joined ones never count,
+ * on any plan. max is null on a hub without plans, or for a super-admin `viewer`.
  */
 export async function ownedWorkspaceUsage(registry: Registry, owner: AgentRecord, viewer?: AgentRecord, tx?: Transaction): Promise<Usage> {
   const limits = limitsOf(await registry.agentStore.billingOf(owner.id), 0);
-  const joined = countsJoined(limits.plan);
-  const owned = (await registry.workspaceStore.getWorkspaces(owner.workspaces ?? [], tx)).filter(
-    (w) => !w.archived && !w.room && (w.ownerId === owner.id || (joined && takesSeat(w, owner))),
-  );
+  const owned = (await registry.workspaceStore.getWorkspaces(owner.workspaces ?? [], tx)).filter((w) => !w.archived && !w.room && w.ownerId === owner.id);
   return { count: owned.length, max: exempt(registry, viewer) ? null : limits.maxWorkspaces, plan: limits.plan };
 }
 
@@ -157,21 +150,6 @@ async function withWorkspaceRoom(registry: Registry, owner: AgentRecord | undefi
     if (max !== null && count >= max) throw new PlanLimitError('workspaces', count, max, plan);
     await write(tx);
   });
-}
-
-/** Refuses a Free person joining one more workspace past their cap. Re-reads them in `tx`. Over-cap people keep their workspaces. */
-async function assertJoinRoom(registry: Registry, joiner: AgentRecord, actor: AgentRecord | undefined, tx?: Transaction): Promise<void> {
-  if (exempt(registry, joiner)) return;
-  const fresh = (tx && (await registry.workspaceStore.agentIn(tx, joiner.id))) || joiner;
-  const { count, max, plan } = await ownedWorkspaceUsage(registry, fresh, undefined, tx);
-  if (countsJoined(plan) && max !== null && count >= max) throw new PlanLimitError('workspaces', count, max, plan, !actor || actor.id === joiner.id);
-}
-
-/** Workspaces a Free person can still join (Infinity on paid plans or without plans). */
-export async function joinRoom(registry: Registry, agent: AgentRecord): Promise<number> {
-  if (exempt(registry, agent)) return Infinity;
-  const { count, max, plan } = await ownedWorkspaceUsage(registry, agent);
-  return countsJoined(plan) && max !== null ? Math.max(0, max - count) : Infinity;
 }
 
 /** The workspaces `agent` belongs to. */
@@ -441,12 +419,8 @@ export async function addWorkspaceOwner(registry: Registry, owner: AgentRecord, 
   if (!target || !(target.workspaces ?? []).includes(workspace.id)) throw new HubError('not_found', `"${member}" is not a member of this workspace`);
   if (target.id !== workspace.ownerId && !(workspace.ownerIds ?? []).includes(target.id)) {
     const write = (tx?: Transaction) => registry.workspaceStore.addWorkspaceOwnerId(workspace.id, target.id, tx);
-    // A public workspace's human guest takes no seat (nor one of their Free workspaces) until made an owner; everyone else already counts.
-    if (isPublicWorkspace(workspace) && target.kind === 'human')
-      await addWithRoom(registry, [workspace], 'seat', owner, async (tx) => {
-        await assertJoinRoom(registry, target, owner, tx);
-        await write(tx);
-      });
+    // A public workspace's human guest takes no seat until made an owner; everyone else already counts.
+    if (isPublicWorkspace(workspace) && target.kind === 'human') await addWithRoom(registry, [workspace], 'seat', owner, write);
     else await write();
     workspace.ownerIds = [...new Set([...(workspace.ownerIds ?? []), target.id])];
   }
