@@ -326,14 +326,15 @@ export class CloudAgents {
       publicShowcase?: boolean;
       messageId?: string;
     };
-    const isPublicTurn = Boolean(publicShowcase);
+    // Under the gate showcase is gone: a legacy public workspace's turns bill its pool like any other.
+    const isPublicTurn = Boolean(publicShowcase) && !this.opts.gate;
     const rootHuman = isPublicTurn && conversationId ? await this.parly?.showcaseVisitor?.(conversationId, messageId) : undefined;
     const triggeringHuman = isPublicTurn && fromId ? await this.parly?.humanId?.(fromId) : undefined;
     const visitorId = triggeringHuman ?? rootHuman;
     const period = periodOf();
     // Under the gate the conversation's workspace pays. ponytail: fail closed — no workspace (a DM or room until
-    // billingWsId lands, a public showcase turn) or a blocked one → silent PASS, nobody charged.
-    const wsId = this.opts.gate && !isPublicTurn && conversationId ? await this.parly?.workspaceOf?.(conversationId) : undefined;
+    // billingWsId lands) or a blocked one → silent PASS, nobody charged.
+    const wsId = this.opts.gate && conversationId ? await this.parly?.workspaceOf?.(conversationId) : undefined;
     if (this.opts.gate && (!wsId || (await this.opts.meter.store.wsBlocked(wsId)))) return reply('PASS');
     // A visitor's public turn is billed to the visitor; the payer testing their own crew pays from their plan.
     const visitorTurn = Boolean(isPublicTurn && visitorId && visitorId !== payer);

@@ -5,6 +5,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { Empty, ErrorNote, KindBadge, PageHeader } from '@/components/ui';
 import { adminAct, adminSetPlan } from '@/lib/actions';
 import { adminAgentHref, adminGet, type AdminAgent, type AdminRow } from '@/lib/admin';
+import { me } from '@/lib/hub-auth';
 import { ago } from '@/lib/labels';
 import { PendingButton } from '@/components/PendingButton';
 import { plural } from '@/lib/plural';
@@ -15,7 +16,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: 
 export default async function AdminAgentPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { error, done } = await searchParams;
-  const a = await adminGet<AdminAgent>(adminAgentHref(id), adminAgentHref(id));
+  const [a, viewer] = await Promise.all([adminGet<AdminAgent>(adminAgentHref(id), adminAgentHref(id)), me()]);
   const isBot = a.kind !== 'human';
   const facts: [string, React.ReactNode][] = [
     ['Id', <code key="id" className="font-mono text-xs break-all">{a.id}</code>],
@@ -81,7 +82,7 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
               <form action={adminSetPlan.bind(null, a.id)} className="space-y-2.5">
                 <select name="plan" defaultValue={a.billing.plan} className="input" aria-label="Plan">
                   <option value="free">Free</option>
-                  <option value="pro">Pro</option>
+                  {(!viewer?.seats || a.billing.plan === 'pro') && <option value="pro">Pro</option>}
                   <option value="team">Team</option>
                 </select>
                 <div className="grid grid-cols-2 gap-2">

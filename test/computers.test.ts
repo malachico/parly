@@ -2,7 +2,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
-import { PlanLimitError } from '../src/lib/errors.js';
 import type { ComputerDriver, RunSpec } from '../src/computers/computers.js';
 import { buildServer } from '../src/mcp/server.js';
 import { crew, testConfig, testDb } from './helpers.js';
@@ -156,34 +155,11 @@ describe('Parly computers', () => {
     expect(await createHub({ db, config: testConfig() }).canHire()).toBe(false);
   });
 
-  it('with COLLAB_GATE, a Free person hiring starts their trial; once it has ended, hiring needs Pro', async () => {
+  it("with COLLAB_GATE, a Free person can't hire an agent with its own computer", async () => {
     const db = testDb();
     const hub = createHub({ db, config: testConfig({ vertex: VERTEX, cloudAgents: VERTEX, collabGate: true }), computerDriver: fakeDriver().driver });
-    const { owner } = await crew(hub.registry, 'comp-hire-trial', []);
-    const billing = async () => (await db.collection('billing').doc(owner.id).get()).data() as { trialStartedAt?: string } | undefined;
-    expect((await billing())?.trialStartedAt).toBeUndefined();
-    await hub.hire(owner, 'Atlas');
-    const started = (await billing())?.trialStartedAt;
-    expect(started).toBeTruthy();
-    // Hiring again during the trial doesn't restart it.
-    await hub.hire(owner, 'Scout');
-    expect((await billing())?.trialStartedAt).toBe(started);
-
-    await db.collection('billing').doc(owner.id).set({ trialStartedAt: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString() }, { merge: true });
-    await expect(hub.hire(owner, 'Nova')).rejects.toThrow('Your 14-day trial has ended. Agents with their own computer are part of Pro. Upgrade in Account → Billing.');
-  });
-
-  it("with COLLAB_GATE, a hire whose workspace join fails doesn't use up the trial", async () => {
-    const db = testDb();
-    const hub = createHub({ db, config: testConfig({ vertex: VERTEX, cloudAgents: VERTEX, collabGate: true }), computerDriver: fakeDriver().driver });
-    const { owner } = await crew(hub.registry, 'comp-hire-join-fails', []);
-    const ws = await hub.registry.createWorkspace(owner, 'full');
-    const me = (await hub.registry.get(owner.id))!;
-    (hub.registry as { addToWorkspace: unknown }).addToWorkspace = async () => {
-      throw new PlanLimitError('participants', 5, 5, 'free');
-    };
-    await expect(hub.hire(me, 'Atlas', ws.id)).rejects.toBeInstanceOf(PlanLimitError);
-    expect((await db.collection('billing').doc(owner.id).get()).data()?.trialStartedAt).toBeUndefined();
+    const { owner } = await crew(hub.registry, 'comp-hire-free', []);
+    await expect(hub.hire(owner, 'Atlas')).rejects.toThrow('Agents with their own computer need a paid plan. Upgrade in Account → Billing.');
   });
 
   it('without a driver, waking a hosted agent leaves its mail waiting and says why', async () => {

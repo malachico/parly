@@ -54,7 +54,7 @@ export interface HubConfig {
   searchModel: string;
   /** Tell agents taking their inbox to post only the delta — what's new or what they disagree with once someone has answered — and otherwise stay silent (THREAD_DELTA_RULE=on; default off). */
   threadDeltaRule: boolean;
-  /** COLLAB_GATE=on: working with other people (and their agents) needs Pro or a Team seat, and owning workspaces is unlimited. Off by default until the trial ships. */
+  /** COLLAB_GATE=on: workspace seat plans (a free workspace has FREE_MEMBERS seats, a paid one pays per seat). Off by default until it ships. */
   collabGate: boolean;
   /** Serve threads a rolling digest of older replies plus the verbatim tail instead of full history, folded by a small Vertex model (THREAD_DIGEST=off to disable; default on). */
   threadDigest: boolean;

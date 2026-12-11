@@ -1,5 +1,4 @@
 import { cookies } from 'next/headers';
-import { TrialBanner } from '@/components/TrialBanner';
 import { Suspense } from 'react';
 import { notFound, redirect } from 'next/navigation';
 import { CanvasBoundary } from '@/components/CanvasBoundary';
@@ -73,8 +72,6 @@ export default async function WorkspaceLayout({ children, params }: Props) {
       )}
       {!workspace.room && <NewChannelDialog workspaceId={workspace.id} workspaceName={workspace.name} />}
       <NewWorkspaceDialog />
-      {/* COLLAB_GATE: days left in the trial; once over, why a shared workspace is read-only and which invites wait. */}
-      <TrialBanner trial={user.trial} shared={(workspace.participants?.count ?? 0) > 1} />
     </>
   );
 }

@@ -138,7 +138,7 @@ export async function joinChannel(registry: Registry, agent: AgentRecord, channe
   }
   const inWorkspace = (agent.workspaces ?? []).includes(channel.workspaceId);
   if (!inWorkspace) {
-    const canSelfJoin = agent.kind === 'human' && isPublicWorkspace(workspace) && channel.publicFromSeq !== undefined && isOpenChannel(channel);
+    const canSelfJoin = !registry.collabGate && agent.kind === 'human' && isPublicWorkspace(workspace) && channel.publicFromSeq !== undefined && isOpenChannel(channel);
     if (!canSelfJoin) {
       throw new HubError('not_found', `No channel ${channelId} you can join`);
     }

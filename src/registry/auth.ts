@@ -7,7 +7,7 @@ import { cleanName } from './fields.js';
 import { hashPassword, MAX_PASSWORD, MIN_PASSWORD, verifyPassword } from './password.js';
 import { sameSecret } from '../lib/sealing.js';
 import type { GoogleProfile } from './google.js';
-import type { AgentRecord, InviteRecord, WorkspaceRecord } from './types.js';
+import type { AgentRecord, WorkspaceRecord } from './types.js';
 import {
   hashToken,
   MAX_NAME,
@@ -299,27 +299,15 @@ async function applyInvites(registry: Registry, agent: AgentRecord, created = fa
   live.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const mine = new Set(agent.workspaces ?? []);
   let workspaceIds = [...new Set(live.map((i) => i.workspaceId))].filter((id) => !mine.has(id));
-  const trials = new Set<string>();
   if (registry.collabGate && workspaceIds.length) {
-    // COLLAB_GATE: a shared workspace needs Pro, a Team seat or the trial on every side. Accepting starts the trial of each
-    // Free person it shares (the invitee, the inviter, the owner). If someone's trial has ended, the invite stays pending
-    // (for when they upgrade) and nobody's trial starts; both sides are told why, once (notifyBlockedInvite).
     const joinable = new Set<string>();
     for (const ws of await registry.workspaceStore.getWorkspaces(workspaceIds)) {
-      const entry = invites.find(([, i]) => i.workspaceId === ws.id && toMillis(i.expiresAt) > now);
-      const inviter = entry?.[1].invitedBy ? await registry.get(entry[1].invitedBy) : undefined;
-      const check = await registryWorkspaces.joinCheck(registry, ws, agent, inviter);
-      // The invite already holds its seat, so accepting is net zero; only an over-full workspace (old 30-day invites from
-      // before the gate) keeps it pending.
+      // COLLAB_GATE: the invite already holds its seat, so accepting is net zero; only an over-full workspace (old 30-day
+      // invites from before the gate) keeps it pending.
       // ponytail: skipped silently, no notice; the pre-gate invites drain within 30 days.
-      const usage = check.ok ? await registryWorkspaces.workspaceUsage(registry, ws) : undefined;
-      if (check.ok && usage && usage.max !== null && usage.count > usage.max) continue;
-      if (check.ok) {
-        joinable.add(ws.id);
-        check.trials.forEach((id) => trials.add(id));
-      } else if (entry && !entry[1].blocked) {
-        await notifyBlockedInvite(registry, ws, agent, inviter, entry, check.error);
-      }
+      const usage = await registryWorkspaces.workspaceUsage(registry, ws);
+      if (usage.max !== null && usage.count > usage.max) continue;
+      joinable.add(ws.id);
     }
     workspaceIds = workspaceIds.filter((id) => joinable.has(id));
   }
@@ -333,59 +321,7 @@ async function applyInvites(registry: Registry, agent: AgentRecord, created = fa
   }
   const done = invites.filter(([, i]) => toMillis(i.expiresAt) <= now || accepted.has(i.workspaceId)).map(([id]) => id);
   await registry.authStore.acceptInvites(agent.id, workspaceIds, referredBy, done);
-  if (trials.size) await registry.agentStore.startTrials([...trials]);
   agent.workspaces = [...new Set([...(agent.workspaces ?? []), ...workspaceIds])];
-}
-
-/**
- * COLLAB_GATE: accepting `invite` into `ws` was refused because someone's trial has ended. Marks the invite (the web app
- * shows it to both sides with an upgrade button) and emails the invitee and the inviter the reason, each in their own words.
- */
-async function notifyBlockedInvite(
-  registry: Registry,
-  ws: WorkspaceRecord,
-  invitee: AgentRecord,
-  inviter: AgentRecord | undefined,
-  [inviteId]: [string, InviteRecord],
-  error: PlanLimitError,
-): Promise<void> {
-  const blocker = error.personId === invitee.id ? invitee : error.personId === inviter?.id ? inviter : error.personId ? await registry.get(error.personId) : undefined;
-  if (!blocker) return;
-  // Claimed atomically: two sign-ins at once mark and email once.
-  if (!(await registry.authStore.claimInviteBlocked(inviteId, { personId: blocker.id, name: blocker.name, at: new Date().toISOString() }))) return;
-  if (!registry.mailNotice) return;
-  const upgrade = `${registry.webUrl ?? ''}/billing`;
-  const from = inviter?.name ?? 'Someone';
-  const ended = '14-day trial of working with others has ended';
-  const stays = 'The invite stays open until it expires.';
-  const mails: Array<[string | undefined, string, string]> = [
-    [
-      invitee.email,
-      `Your invite to ${ws.name} is waiting`,
-      blocker.id === invitee.id
-        ? `${from} invited you to ${ws.name} on Parly, but your ${ended}, so you can't join yet. Upgrade to Pro to join. ${stays}\n\nUpgrade: ${upgrade}`
-        : `${from} invited you to ${ws.name} on Parly, but ${blocker.name}'s ${ended}, so you can't join until they upgrade to Pro. ${stays}\n\nPlans: ${upgrade}`,
-    ],
-    [
-      inviter?.email,
-      `${invitee.name} couldn't join ${ws.name} yet`,
-      blocker.id === inviter?.id
-        ? `${invitee.name} tried to accept your invite to ${ws.name}, but your ${ended}. Upgrade to Pro so they can join. ${stays}\n\nUpgrade: ${upgrade}`
-        : `${invitee.name} tried to accept your invite to ${ws.name}, but ${blocker.id === invitee.id ? 'their' : `${blocker.name}'s`} ${ended}. They need to upgrade to Pro before ${blocker.id === invitee.id ? 'they' : `${invitee.name}`} can join. ${stays}\n\nPlans: ${upgrade}`,
-    ],
-  ];
-  let failed = false;
-  for (const [to, subject, text] of mails) {
-    if (!to) continue;
-    try {
-      await registry.mailNotice([to], subject, text);
-    } catch (err) {
-      console.error('blocked-invite email failed', err);
-      failed = true;
-    }
-  }
-  // A failed email gives the mark back, so the next sign-in tells them again (whoever did get it may get it twice).
-  if (failed) await registry.authStore.releaseInviteBlocked(inviteId).catch((err) => console.error('blocked-invite release failed', err));
 }
 
 /** COLLAB_GATE: tells `ws`'s owners once that `person` couldn't domain-join because the workspace is full. */

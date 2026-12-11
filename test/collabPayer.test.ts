@@ -228,6 +228,23 @@ describe('cloud agent payer (COLLAB_GATE)', () => {
     expect(await h.llm.used(person.id)).toBe(0);
   });
 
+  it('a legacy public workspace under the gate → a member gets a real answer, billed to the pool', async () => {
+    const { h, db, calls } = hub(true);
+    let person = await testPerson(h.registry, 'Gil');
+    const ws = await h.registry.createWorkspace(person, 'old public');
+    person = (await h.registry.get(person.id))!;
+    const ch = await h.registry.createChannel(person, ws.id, 'lobby');
+    person = (await h.registry.get(person.id))!;
+    await h.createCloudAgent(person, { name: 'Helper', workspaceId: ws.id, channelId: ch.id });
+    await grant(db, ws.id);
+    await db.collection('workspaces').doc(ws.id).update({ public: true, publicShowcase: true });
+    await h.chat.post(person, { channelId: ch.id }, { parts: [{ text: '@Helper hi' }] });
+    await h.wakeService.idle();
+    await expect.poll(() => wsUsed(db, ws.id)).toBeGreaterThan(0);
+    expect(calls()).toBeGreaterThan(0);
+    expect(await h.llm.used(person.id)).toBe(0);
+  });
+
   it('flag off: the same DM answers and bills the owner as before', async () => {
     const { h, calls } = hub(false);
     const person = await testPerson(h.registry, 'Fay');

@@ -61,7 +61,7 @@ export class CanvasService {
   async canvas(viewer: AgentRecord, workspaceId: string): Promise<CanvasView> {
     const workspace = await this.registry.requireWorkspaceMembership(viewer, workspaceId);
     // A showcase guest joined the public tables that existed then: tables opened since are joined on their next visit.
-    if (isShowcaseGuest(workspace, viewer) && viewer.kind === 'human') await this.registry.joinPublicWorkspace(viewer, workspace.id).catch(() => undefined);
+    if (!this.registry.collabGate && isShowcaseGuest(workspace, viewer) && viewer.kind === 'human') await this.registry.joinPublicWorkspace(viewer, workspace.id).catch(() => undefined);
     const channels = (await this.registry.channelsOf(viewer, workspace.id)).filter((c) => !c.archived).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const [members, waiting, mine, workspaceChannels, workspaceMembers] = await Promise.all([
       this.registry.channelMembers(viewer, channels),

@@ -2,7 +2,7 @@
 
 import { agentKey, channelKey, hub, HubError, me, type Agent, type MessageView } from '../hub';
 
-/** `upgrade`: refused for a plan (an ended trial in a shared workspace): the composer links to billing. */
+/** `upgrade`: refused for a plan (HTTP 402): the composer links to billing. */
 type SendResult = { ok: true; key: string; message?: MessageView } | { ok: false; error: string; upgrade?: boolean };
 
 /**

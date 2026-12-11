@@ -234,15 +234,13 @@ export class ChatService {
     if (channel.archived) throw new HubError('invalid', `Channel "${channel.name}" is archived; an owner can restore it`);
     const [workspace, inChannel] = await Promise.all([this.registry.workspaceById(channel.workspaceId), this.registry.search(from, { channel: channel.id })]);
     if (workspace?.archived) throw new HubError('invalid', "This channel's workspace is archived; an owner can restore it");
-    // COLLAB_GATE: in a shared workspace, a sender whose trial ended can't post, and agents of people whose trial ended aren't woken.
-    const ended = input.meta?.system || input.meta?.webhook ? new Set<string>() : await this.registry.sharedPostCheck(workspace ?? undefined, from);
     await this.active(from, input, workspace ?? undefined);
     if (this.rooms) input = await this.rooms.prepare(from, channel, workspace ?? undefined, input, target.thread);
     // Never rejects (it logs and shows none); started now so it overlaps the router.
     const skills = this.showableSkills(from, input, channel, workspace);
 
     // A room's moderator only speaks; nothing is sent to it.
-    const members = inChannel.filter((a) => !a.archived && a.id !== workspace?.room?.moderator && !(a.kind !== 'human' && !a.public && a.ownerId && ended.has(a.ownerId)));
+    const members = inChannel.filter((a) => !a.archived && a.id !== workspace?.room?.moderator);
     // A webhook can @mention (and notify) its maker; anyone else doesn't hear their own post.
     // An agent's trigger wakes that agent: it hears its own ⏰ post.
     const self = input.meta?.scheduled && from.kind !== 'human' ? from : undefined;

@@ -42,12 +42,10 @@ export class HubError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
-    readonly limit?: 'participants' | 'workspaces' | 'collaborators',
+    readonly limit?: 'participants' | 'workspaces',
     readonly count?: number,
     readonly max?: number,
     readonly plan?: string,
-    /** COLLAB_GATE refusals: 'own_agent' (adding one's agent to a shared workspace) or 'shared_post' (posting in one). */
-    readonly reason?: 'own_agent' | 'shared_post',
   ) {
     super(message);
   }
@@ -112,16 +110,15 @@ async function request<T>(path: string, init: HubInit): Promise<T> {
   const body = (await res.json().catch(() => ({}))) as T & {
     error?: string;
     code?: string;
-    limit?: 'participants' | 'workspaces' | 'collaborators';
+    limit?: 'participants' | 'workspaces';
     count?: number;
     max?: number;
     plan?: string;
-    reason?: 'own_agent' | 'shared_post';
   };
   // ponytail: slow hub calls in the runtime logs; a real trace (OpenTelemetry) if this stops being enough
   const ms = Date.now() - started;
   if (ms > SLOW_HUB_MS) console.warn(`slow hub call: ${init.method ?? 'GET'} ${path.split('?')[0]} ${res.status} ${ms}ms`);
-  if (!res.ok) throw new HubError(res.status, body.error ?? `Hub returned HTTP ${res.status}`, body.code, body.limit, body.count, body.max, body.plan, body.reason);
+  if (!res.ok) throw new HubError(res.status, body.error ?? `Hub returned HTTP ${res.status}`, body.code, body.limit, body.count, body.max, body.plan);
   return body;
 }
 

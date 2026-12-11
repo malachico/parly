@@ -103,7 +103,7 @@ interface RegistryOptions {
   inviteLimiter?: RateLimiter;
   /** Emails the invitee. Without it, invites are only applied on sign-in. */
   mailInvite?: InviteMailer;
-  /** Plain emails to a person (COLLAB_GATE: a blocked invite, the trial ending soon). Without it, they only see it in the app. */
+  /** Plain emails to a person (COLLAB_GATE: a workspace that is full). Without it, they only see it in the app. */
   mailNotice?: NoticeMailer;
   /** The web app's origin, for links in those emails. */
   webUrl?: string;
@@ -1184,11 +1184,6 @@ export class Registry {
   /** Refuses adding `adding` to a full `ws` (402 PLAN_LIMIT). `actor` is who asks: a super admin is never refused. */
   async assertParticipantRoom(ws: WorkspaceRecord, adding: AgentRecord | 'invite' | 'seat', actor?: AgentRecord): Promise<void> {
     return registryWorkspaces.assertParticipantRoom(this, ws, adding, actor);
-  }
-
-  /** COLLAB_GATE for a post in `ws`: refuses a sender whose trial ended, starts an unused one; returns people whose trial ended. */
-  async sharedPostCheck(ws: WorkspaceRecord | undefined, sender: AgentRecord): Promise<Set<string>> {
-    return registryWorkspaces.sharedPostCheck(this, ws, sender);
   }
 
   /** Active non-room workspaces `owner` owns, and their cap (null: no plans or a super-admin viewer). */

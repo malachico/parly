@@ -213,6 +213,7 @@ export default async function Connect({ params, searchParams }: Props) {
               admin={!!user.admin}
               teams={(user.workspaces.find((w) => w.id === ws)?.channels ?? []).filter((c) => !c.archived)}
               team={team}
+              seats={!!user.seats}
             />
           )}
         </div>

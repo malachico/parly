@@ -333,11 +333,13 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/registry/workspaces.ts`
 
+- a fair-use ceiling, "unlimited" in product terms; raise it if a real team gets near it.
 - the newest 100 (Mongo index: room.appId + createdAt); add a cursor when an app needs more.
 - a paid workspace reports plan 'team' (the closest Plan); PR5 renames plans for workspace billing.
 - the account page doesn't show slots yet; return freeSlotsHeld here when it should.
 - an email to the owners stands in for the approve/deny card; the web card is a later PR (spec §13)
 - the creator can't leave, so a workspace always has an owner; co-owners can. They transfer it first (transferWorkspace)
+- public workspaces are off under the gate; existing ones stay readable, nobody new joins.
 
 ## `src/rest/account.ts`
 
@@ -554,7 +556,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**207 markers, 35 with no trigger.**
+**209 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

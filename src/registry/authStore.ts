@@ -1,4 +1,4 @@
-import { COLLECTIONS, FieldValue, toMillis, type Database } from '../db/types.js';
+import { COLLECTIONS, FieldValue, type Database } from '../db/types.js';
 import type { AgentRecord, InviteRecord, WorkspaceRecord } from './types.js';
 
 /** DB access for sign-in: token and session lookups, password-claim markers, sessions and invite/domain joins. */
@@ -122,33 +122,6 @@ export class AuthStore {
     if (referredBy) batch.update(this.agents.doc(agentId), { referredBy });
     for (const id of inviteIds) batch.delete(this.invites.doc(id));
     await batch.commit();
-  }
-
-  /**
-   * COLLAB_GATE: records why accepting invite `inviteId` was refused (see InviteRecord.blocked). True for exactly one
-   * caller (so concurrent sign-ins tell people once); false if it was already marked or the invite is gone.
-   */
-  async claimInviteBlocked(inviteId: string, blocked: NonNullable<InviteRecord['blocked']>): Promise<boolean> {
-    const ref = this.invites.doc(inviteId);
-    return this.db.runTransaction(async (t) => {
-      const snap = await t.get(ref);
-      const invite = snap.data() as InviteRecord | undefined;
-      if (!snap.exists || !invite || invite.blocked) return false;
-      t.set(ref, { blocked }, { merge: true });
-      return true;
-    });
-  }
-
-  /** Undoes claimInviteBlocked when telling people failed, so the next sign-in tries again. */
-  async releaseInviteBlocked(inviteId: string): Promise<void> {
-    await this.invites.doc(inviteId).set({ blocked: FieldValue.delete() }, { merge: true });
-  }
-
-  /** COLLAB_GATE: live invites sent by `inviterId` that couldn't be accepted (see InviteRecord.blocked), as [doc id, record]. */
-  async blockedInvitesBy(inviterId: string): Promise<Array<[string, InviteRecord]>> {
-    const snap = await this.invites.where('invitedBy', '==', inviterId).get();
-    const now = Date.now();
-    return snap.docs.map((d) => [d.id, d.data() as InviteRecord] as [string, InviteRecord]).filter(([, i]) => i.blocked && toMillis(i.expiresAt) > now);
   }
 
   /** Workspaces that take this email domain, as [doc id, record]. */

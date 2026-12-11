@@ -159,47 +159,6 @@ export class AgentStore {
     return pro ? { ...own, ownerId, plan: 'pro' } : own;
   }
 
-  /**
-   * COLLAB_GATE: starts each person's one trial now, unless it already started (never reset). In `tx` when given, so it
-   * commits with the add that started it; otherwise in its own transaction, so two starts can't both set it.
-   */
-  async startTrials(personIds: string[], tx?: Transaction): Promise<void> {
-    const ids = [...new Set(personIds)];
-    if (!ids.length) return;
-    const now = new Date().toISOString();
-    const run = async (t: Transaction) => {
-      for (const id of ids) {
-        const ref = this.db.collection(BILLING).doc(id);
-        const rec = (await t.get(ref)).data() as BillingRecord | undefined;
-        if (!rec?.trialStartedAt) t.set(ref, { ownerId: id, plan: rec?.plan ?? 'free', trialStartedAt: now, trialReminderDue: true, updatedAt: now }, { merge: true });
-      }
-    };
-    if (tx) await run(tx);
-    else await this.db.runTransaction(run);
-  }
-
-  /** Trials that started in [from, to] and still owe the "ends soon" reminder (a window, so ended trials drop out). */
-  async trialsToRemind(from: string, to: string): Promise<BillingRecord[]> {
-    const snap = await this.db.collection(BILLING).where('trialReminderDue', '==', true).where('trialStartedAt', '>=', from).where('trialStartedAt', '<=', to).limit(500).get();
-    return snap.docs.map((d) => d.data() as BillingRecord);
-  }
-
-  /** Claims `personId`'s trial reminder: true for exactly one caller, so two hub instances never both send it. */
-  async claimTrialReminder(personId: string): Promise<boolean> {
-    const ref = this.db.collection(BILLING).doc(personId);
-    return this.db.runTransaction(async (t) => {
-      const rec = (await t.get(ref)).data() as BillingRecord | undefined;
-      if (!rec?.trialReminderDue) return false;
-      t.set(ref, { trialReminderDue: FieldValue.delete(), trialReminderSentAt: new Date().toISOString() }, { merge: true });
-      return true;
-    });
-  }
-
-  /** Gives a claimed reminder back (its email failed), so the next run tries again. */
-  async releaseTrialReminder(personId: string): Promise<void> {
-    await this.db.collection(BILLING).doc(personId).set({ trialReminderDue: true, trialReminderSentAt: FieldValue.delete() }, { merge: true });
-  }
-
   async workspaceDoc(id: string): Promise<WorkspaceRecord | undefined> {
     return (await this.workspaceCol.doc(id).get()).data() as WorkspaceRecord | undefined;
   }

@@ -3,7 +3,6 @@ import { loadConfig } from './config.js';
 import { followMongo } from './chat/notifier.js';
 import { createMongoDb } from './db/mongo.js';
 import { chargeSeats, retryBilling } from './rest/companies.js';
-import { remindTrials } from './registry/workspaces.js';
 import { makeShutdown } from './shutdown.js';
 
 const config = loadConfig();
@@ -29,8 +28,6 @@ const sweep = setInterval(() => {
   void retryBilling(hub);
   // COLLAB_GATE: last period's seats, charged on each paid workspace's anniversary (logs its own errors).
   void chargeSeats(hub);
-  // COLLAB_GATE: the email 3 days before a collaboration trial ends (remindTrials logs its own errors).
-  void remindTrials(hub.registry);
 }, config.wakeSweepMs);
 sweep.unref();
 

@@ -30,6 +30,7 @@ export function HireGallery({
   admin = false,
   teams = [],
   team,
+  seats = false,
 }: {
   ws: string;
   billing?: BillingView;
@@ -44,6 +45,8 @@ export function HireGallery({
   /** The workspace's teams I'm in; the new agent joins `team` (the one it was made from), else the first. */
   teams?: Channel[];
   team?: string;
+  /** Seat plans are on (COLLAB_GATE): no $20 Pro upsell. */
+  seats?: boolean;
 }) {
   const [name, setName] = useState('');
   useEffect(() => {
@@ -132,7 +135,7 @@ export function HireGallery({
                   <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${computerLocked ? 'bg-[var(--bg)] text-[var(--fg)]' : 'bg-[var(--accent)] text-white'}`}>Pro</span>
                 </span>
                 <span className={`text-[13px] ${computerLocked ? 'text-[#c9c7d1]' : 'text-[var(--fg-soft)]'}`}>Runs code, uses a browser, keeps its files. Wakes when you message it, sleeps when idle.</span>
-                {computerLocked && (
+                {computerLocked && !seats && (
                   <Link href={upgradeHref} className="mt-1 self-start text-[13px] font-semibold text-[#f6f5f2] underline-offset-2 hover:underline">
                     {proLive ? 'Upgrade to Pro · $20/month →' : 'Join the Pro waitlist · $20/mo →'}
                   </Link>
