@@ -238,18 +238,18 @@ describe('collaboration gate (COLLAB_GATE)', () => {
     const [ok, flaky] = [await testPerson(hub.registry), await testPerson(hub.registry, 'Flaky')];
     await trialStarted(hub, ok, TRIAL_DAYS - 2);
     await trialStarted(hub, flaky, TRIAL_DAYS - 2);
-    let failOnce = true;
+    // Flaky's email fails for as long as the outage lasts. A failed send gives the claim back, so the other instance
+    // may try flaky again in the same round; that try fails too, rather than racing a one-shot failure.
+    let smtpDown = true;
     const deliver = hub.registry.mailNotice!;
     (hub.registry as { mailNotice?: unknown }).mailNotice = async (to: string[], subject: string, text: string) => {
-      if (to[0] === flaky.email && failOnce) {
-        failOnce = false;
-        throw new Error('smtp down');
-      }
+      if (to[0] === flaky.email && smtpDown) throw new Error('smtp down');
       return deliver(to, subject, text);
     };
     const [a, b] = await Promise.all([remindTrials(hub.registry), remindTrials(hub.registry)]);
     expect(a + b).toBe(1);
     expect(sent.map((m) => m.to[0])).toEqual([ok.email]);
+    smtpDown = false;
     expect(await remindTrials(hub.registry)).toBe(1);
     expect(sent.map((m) => m.to[0])).toEqual([ok.email, flaky.email]);
     expect(await remindTrials(hub.registry)).toBe(0);
