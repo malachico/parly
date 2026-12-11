@@ -85,6 +85,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/billing/store.ts`
 
+- ×1.3 over cost pending Malachi's call at the gate flip (×1.3 or ×2); change this one constant.
 - one indexed `owners` query per call for unlinked people on the model-call path; cache per person if it shows in latency.
 - first Team subscription wins a pool; another one (e.g. a $75 checkout by someone who knows the owner's id) is ignored until the first ends or lapses. A legit replacement needs the first cancelled.
 - a Team pool keeps the buyer's paddleCustomerId (its portal needs it), so ownerOfCustomer's limit(1) may pick the pool or the buyer's own doc for a customer-only event; only adjustments without custom_data hit that fallback.
@@ -92,6 +93,8 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - one row per agent and payer, so an agent whose payer changed mid-month shows twice (once per payer); merge per agent if admin wants one line.
 - only the last period is billed; a sweep down for a whole period skips one. Walk back to the last sent batch if that happens.
 - expiresAt is for a TTL index like llm_turns'; without one, old turns just sit there (never accepted past exp).
+- PAYG run up before a cancel is scheduled is never billed (≤ the owner's cap); bill it in the final period if that loss matters.
+- a refund pays back the Usage line first, then seats; Paddle's per-line split isn't read. Refund seats with Usage → refund the whole charge.
 - a partial refund leaves the seats charged (and their members' next provisional credit); per-seat refunds would need per-seat amounts.
 - the period's unbilled seats stay pending, never charged; §5's standalone transaction to the saved customer would bill them.
 - the Paddle subscription is left as is; after a failure, dunning may still charge it. Cancel it here if that happens.
@@ -556,7 +559,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**209 markers, 35 with no trigger.**
+**212 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

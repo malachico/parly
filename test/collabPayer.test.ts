@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
 import { LlmMeter } from '../src/llm/llm.js';
 import { llmRouter } from '../src/llm/router.js';
-import { periodOf, periodOfWs, TURN_BUDGET_MICROS, TURN_MAX_MS } from '../src/billing/store.js';
+import { paygBilledMicros, periodOf, periodOfWs, TURN_BUDGET_MICROS, TURN_MAX_MS } from '../src/billing/store.js';
 import type { Database } from '../src/db/types.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
@@ -63,6 +63,39 @@ describe('workspace periods', () => {
     expect(await store.wsBlocked('ws-x')).toBe(false);
     await store.spendWs('ws-x', 30);
     expect(await store.wsBlocked('ws-x')).toBe(true);
+  });
+
+  it('paid: past pool and top-up, PAYG runs to the owner’s cap ($0 by default), one big turn clamped; free gets none', async () => {
+    const db = testDb();
+    const store = new LlmMeter(db, 1_000_000).store;
+    const at = new Date('2027-02-20T00:00:00Z');
+    const b = { kind: 'workspace', plan: 'paid' as const, anchorAt: '2027-01-15T00:00:00Z', status: 'active', goodStanding: true, topupMicros: 50 };
+    await db.collection('billing').doc('ws-p').set(b);
+    await grant(db, 'ws-p', 100, periodOfWs(b, at));
+    await store.spendWs('ws-p', 150, at);
+    expect(await store.wsBlocked('ws-p', at)).toBe(true);
+    await store.setPaygCap('ws-p', 1_300, at);
+    expect(await store.wsBlocked('ws-p', at)).toBe(false);
+    await store.spendWs('ws-p', 10_000, at);
+    const payg = (await db.collection('usage').doc(`ws-p_${periodOfWs(b, at)}`).get()).data()?.paygMicros;
+    expect(payg).toBeGreaterThan(0);
+    expect(paygBilledMicros(payg)).toBeLessThanOrEqual(1_300);
+    expect(await store.wsBlocked('ws-p', at)).toBe(true);
+    await expect(store.setPaygCap('ws-p', paygBilledMicros(payg) - 1, at)).rejects.toThrow();
+    await db.collection('billing').doc('co').set({ kind: 'company' });
+    await expect(store.setPaygCap('co', 1_000, at)).rejects.toThrow();
+    // Cancelling or past_due: no seat charge will carry the Usage line, so no PAYG.
+    await store.setPaygCap('ws-p', 1_000_000, at);
+    expect(await store.wsBlocked('ws-p', at)).toBe(false);
+    for (const lapse of [{ cancelAt: '2027-03-15T00:00:00Z' }, { status: 'past_due' }]) {
+      await db.collection('billing').doc('ws-p').set({ ...b, topupMicros: 0, ...lapse, paygCapMicros: 1_000_000 });
+      expect(await store.wsBlocked('ws-p', at)).toBe(true);
+    }
+
+    await grant(db, 'ws-f', 100);
+    await db.collection('billing').doc('ws-f').set({ kind: 'workspace', paygCapMicros: 1_000_000 });
+    await store.spendWs('ws-f', 150);
+    expect(await store.wsBlocked('ws-f')).toBe(true);
   });
 });
 

@@ -322,6 +322,20 @@ export function companiesRoutes(router: Router, hub: HubService): void {
     }),
   );
 
+  /** Owner only, COLLAB_GATE: the workspace's pay-as-you-go cap `{dollars}` (0 = none; never below what this period already billed). */
+  router.put(
+    '/companies/:id/payg-cap',
+    requireAgent,
+    json(async (req) => {
+      if (!(hub.registry.collabGate && hub.registry.plans)) throw new HubError('not_found', 'Not found');
+      const id = String(req.params.id);
+      if (!(await company(id, agentOf(req)!)).owner) throw new HubError('forbidden', "Only the company's owners set its cap");
+      const dollars = (req.body ?? {}).dollars;
+      await hub.billing.setPaygCap(id, dollars);
+      return { companyId: id, paygCapDollars: dollars };
+    }),
+  );
+
   /** Owner only: Paddle's portal for the company's subscription (seats, cards, invoices). */
   router.post(
     '/companies/:id/billing/portal',

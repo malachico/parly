@@ -6,7 +6,7 @@ import { buildServer } from '../src/mcp/server.js';
 import { MemoryFileStore } from '../src/files/store.js';
 import { LlmMeter } from '../src/llm/llm.js';
 import { Billing } from '../src/billing/billing.js';
-import { SEAT_CREDIT_MICROS } from '../src/billing/store.js';
+import { paygBilledMicros, SEAT_CREDIT_MICROS } from '../src/billing/store.js';
 import type { Database } from '../src/db/types.js';
 import type { AgentRecord } from '../src/registry/types.js';
 import { chargeSeats } from '../src/rest/companies.js';
@@ -230,6 +230,28 @@ describe('seats', () => {
       expect(await seat(db, 'ws', P1, 'b1')).toMatchObject({ status: 'charged', txnId: 'txn_1' });
     });
 
+    it('PAYG rides the seat charge as a Usage line: frozen at first claim, credits nothing', async () => {
+      const { db, billing, posts } = await setup();
+      const X = 7_000_001;
+      await db.collection('usage').doc(`ws_${P1}`).set({ paygMicros: X });
+      await billing.store.claimSeatBatch('ws', P1, IN_P2); // the sweep crashes here
+      await db.collection('usage').doc(`ws_${P1}`).set({ paygMicros: 2 * X });
+      expect(await billing.chargeSeats(LATER)).toBe(1);
+      const { items } = posts[0].body;
+      expect(items.map((i: any) => [i.quantity, i.price.unit_price.amount])).toEqual([[2, '1000'], [1, '500'], [1, String(Math.ceil(paygBilledMicros(X) / 10_000))]]);
+      expect(items[2].price.custom_data).toEqual(items[0].price.custom_data);
+      expect(await billing.handle(txnEvent('transaction.completed', posts))).toBe('done');
+      expect(await grants(db, 'ws', P1)).toMatchObject({ seatMicros: 2 * SEAT_CREDIT_MICROS.person + SEAT_CREDIT_MICROS.agent });
+    });
+
+    it('PAYG with no seats still charges', async () => {
+      const { db, billing, posts } = await setup();
+      for (const m of ['p1', 'p2', 'b1']) await db.collection('seats').doc(`ws|${P1}|${m}`).update({ status: 'charged' });
+      await db.collection('usage').doc(`ws_${P1}`).set({ paygMicros: 2_000_000 });
+      expect(await billing.chargeSeats(IN_P2)).toBe(1);
+      expect(posts[0].body.items.map((i: any) => [i.quantity, i.price.unit_price.amount])).toEqual([[1, String(Math.ceil(paygBilledMicros(2_000_000) / 10_000))]]);
+    });
+
     it('a charge naming another workspace’s batch is ignored', async () => {
       const { db, billing, posts } = await setup();
       await billing.chargeSeats(IN_P2);
@@ -284,6 +306,20 @@ describe('seats', () => {
       expect(await billing.handle({ ...refund, event_id: 'evt_adj_updated', event_type: 'adjustment.updated' })).toBe('ignored');
       expect((await grants(db, 'ws', P1)).seatMicros).toBe(0);
       expect(await seat(db, 'ws', P1, 'p2')).toMatchObject({ status: 'refunded' });
+    });
+
+    it('a refund of the Usage line leaves seat credit; seats go after it', async () => {
+      const { db, billing, posts } = await setup();
+      await db.collection('usage').doc(`ws_${P1}`).set({ paygMicros: 2_000_000 });
+      await billing.chargeSeats(IN_P2);
+      await billing.handle(txnEvent('transaction.completed', posts));
+      const usageCents = Math.ceil(paygBilledMicros(2_000_000) / 10_000);
+      const refund = (id: string, subtotal: number) => ({ event_id: `evt_${id}`, event_type: 'adjustment.created', data: { id, transaction_id: 'txn_1', status: 'approved', action: 'refund', totals: { subtotal: String(subtotal) } } });
+      expect(await billing.handle(refund('adj_u', usageCents))).toBe('done');
+      expect((await grants(db, 'ws', P1)).seatMicros).toBe(2 * SEAT_CREDIT_MICROS.person + SEAT_CREDIT_MICROS.agent);
+      expect(await seat(db, 'ws', P1, 'p2')).toMatchObject({ status: 'charged' });
+      expect(await billing.handle(refund('adj_s', 2500))).toBe('done');
+      expect((await grants(db, 'ws', P1)).seatMicros).toBe(0);
     });
 
     it('7 days after a failed charge nothing fixed, the workspace goes free and its top-up freezes, once', async () => {

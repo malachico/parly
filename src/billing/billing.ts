@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Database } from '../db/types.js';
 import { HubError } from '../lib/errors.js';
 import { companyFields, isCompanyOwner } from './company.js';
-import { BillingStore, SEAT_PRICE_CENTS, type SeatKind } from './store.js';
+import { BillingStore, paygBilledMicros, SEAT_PRICE_CENTS, type SeatKind } from './store.js';
 
 /**
  * Plans and payments. Paddle is the merchant of record: people pay it (checkout in the web app, Paddle.js), and its
@@ -87,6 +87,14 @@ export class Billing {
       throw new HubError('invalid', 'Budget must be a number of credits, 0 or more, or null to remove it');
     }
     await this.store.setBudget(workspaceId, credits === null ? null : Math.round(credits * CREDIT_MICROS));
+  }
+
+  /** Set a workspace's pay-as-you-go cap, in dollars (0 = none). The caller checks it may. */
+  async setPaygCap(workspaceId: string, dollars: unknown): Promise<void> {
+    if (typeof dollars !== 'number' || !Number.isFinite(dollars) || dollars < 0 || !Number.isSafeInteger(Math.round(dollars * 1_000_000))) {
+      throw new HubError('invalid', 'The cap must be a number of dollars, 0 or more');
+    }
+    await this.store.setPaygCap(workspaceId, Math.round(dollars * 1_000_000));
   }
 
   async createVoucher(adminId: string, input: { code?: unknown; credits?: unknown; maxUses?: unknown; validUntil?: unknown }): Promise<CreditVoucher> {
@@ -226,6 +234,18 @@ export class Billing {
             custom_data,
           },
         }));
+        // Usage past the pool, at cost × PAYG_MARKUP, rides the same charge. The webhook grants no credit for it (no seat docs).
+        if (batch.paygMicros > 0) {
+          items.push({
+            quantity: 1,
+            price: {
+              description: `usage over pool, ${period}`,
+              product: { name: 'Usage', tax_category: 'standard' },
+              unit_price: { amount: String(Math.ceil(paygBilledMicros(batch.paygMicros) / 10_000)), currency_code: 'USD' },
+              custom_data,
+            },
+          });
+        }
         if (items.length && !(await this.seatBatchCharged(subscriptionId, batch.batchId))) {
           const res = await this.fetchImpl(`${this.apiBase()}/subscriptions/${encodeURIComponent(subscriptionId)}/charge`, {
             method: 'POST',

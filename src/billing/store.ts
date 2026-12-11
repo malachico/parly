@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { FieldValue, type Database, type DocumentReference, type Transaction } from '../db/types.js';
+import { HubError } from '../lib/errors.js';
 import { BILLING, CREDIT_MICROS, limitsOf, type BillingRecord, type Plan } from '../lib/plans.js';
 import type { AgentUsage } from '../llm/llm.js';
 import type { CreditVoucher } from './billing.js';
@@ -38,6 +39,8 @@ export type WorkspaceBilling = {
   failedAt?: string;
   /** Cancelled: blocked now, free at this time (the period's end). */
   cancelAt?: string;
+  /** Owner's hard cap on a period's pay-as-you-go bill, in billed micro-dollars (none → 0: no PAYG). Paid plan only. */
+  paygCapMicros?: number;
 };
 const SEATS = 'seats';
 export type SeatKind = 'person' | 'agent';
@@ -62,9 +65,9 @@ const SEAT_BATCHES = 'seatBatches';
 const SEAT_BATCH_LEASE_MS = 5 * 60_000;
 /** A failed payment that no retry fixes turns the workspace free after this (§5). */
 const LAPSE_AFTER_FAILURE_MS = 7 * 86_400_000;
-type SeatBatch = { wsId: string; period: string; batchId: string; state: 'claimed' | 'sent'; leaseUntil: number };
+type SeatBatch = { wsId: string; period: string; batchId: string; state: 'claimed' | 'sent'; leaseUntil: number; paygMicros?: number };
 /** `paddleEvents/seattxn_{txnId}`: a completed seat charge and the seat credit it still stands for (refunds take it down). */
-type SeatTxn = { wsId: string; period: string; batchId: string; micros: number };
+type SeatTxn = { wsId: string; period: string; batchId: string; micros: number; paygMicros?: number };
 /** The paid period before `period` (a `YYYY-MM-DD` anniversary start). */
 const prevPeriod = (billing: WorkspaceBilling, period: string) => periodOfWs(billing, new Date(Date.parse(period) - 1));
 /** A usage period: the UTC calendar month. */
@@ -87,6 +90,10 @@ const REFERRALS_MAX = 10;
 export const AI_MARKUP = 2;
 /** What a model call that cost us `cost` micro-dollars costs its payer, in micro-dollars. */
 export const markedUpMicros = (cost: number) => Math.ceil(Math.max(0, cost) * AI_MARKUP);
+// ponytail: ×1.3 over cost pending Malachi's call at the gate flip (×1.3 or ×2); change this one constant.
+export const PAYG_MARKUP = 1.3;
+/** What `micros` of spend past the pool (already at AI_MARKUP) bills as pay-as-you-go: cost × PAYG_MARKUP. */
+export const paygBilledMicros = (micros: number) => Math.ceil((micros / AI_MARKUP) * PAYG_MARKUP);
 
 export type ShowcaseAwardArgs = {
   poolId: string;
@@ -355,9 +362,16 @@ export class BillingStore {
         const seatTxnRef = transactionId ? this.db.collection(EVENTS).doc(`seattxn_${transactionId}`) : undefined;
         const seatTxn = seatTxnRef ? ((await tx.get(seatTxnRef)).data() as SeatTxn | undefined) : undefined;
         if (seatTxn) {
+          // ponytail: a refund pays back the Usage line first, then seats; Paddle's per-line split isn't read. Refund seats with Usage → refund the whole charge.
+          const payg = Math.min(refundMicros, seatTxn.paygMicros ?? 0);
           // Seat credit is 5000 micros per cent charged, for either kind.
-          const reversed = Math.min(Math.round((refundMicros * SEAT_CREDIT_MICROS.person) / (SEAT_PRICE_CENTS.person * CREDIT_MICROS)), seatTxn.micros);
-          if (reversed <= 0) return done('ignored');
+          const reversed = Math.min(Math.round(((refundMicros - payg) * SEAT_CREDIT_MICROS.person) / (SEAT_PRICE_CENTS.person * CREDIT_MICROS)), seatTxn.micros);
+          if (payg > 0) tx.set(seatTxnRef!, { paygMicros: FieldValue.increment(-payg) }, { merge: true });
+          if (reversed <= 0) {
+            if (payg <= 0) return done('ignored');
+            if (adjRef) tx.create(adjRef, { type: eventType, at: now, clawback: 0 });
+            return done('done');
+          }
           const seats = await this.batchSeats(tx, seatTxn.wsId, seatTxn.period, seatTxn.batchId);
           if (adjRef) tx.create(adjRef, { type: eventType, at: now, clawback: reversed });
           tx.set(seatTxnRef!, { micros: FieldValue.increment(-reversed) }, { merge: true });
@@ -439,7 +453,10 @@ export class BillingStore {
         const left = Math.max(0, ((grantsSnap.data()?.provisionalMicros as number | undefined) ?? 0) - provisional);
         tx.set(grantsRef, { seatMicros: FieldValue.increment(credit), provisionalMicros: left }, { merge: true });
         tx.set(billingRef, { goodStanding: true, ...(billing.status === 'past_due' ? { status: 'active' } : {}), failedAt: FieldValue.delete() }, { merge: true });
-        tx.create(txnRef, { wsId, period, batchId, micros: credit } satisfies SeatTxn);
+        const paygMicros = batchSnap.data()?.paygMicros as number | undefined;
+        // The Usage line in refund units (cents × CREDIT_MICROS), as billed: refunds of it don't touch seat credit.
+        const paygRefundable = paygMicros ? Math.ceil(paygBilledMicros(paygMicros) / 10_000) * CREDIT_MICROS : 0;
+        tx.create(txnRef, { wsId, period, batchId, micros: credit, ...(paygRefundable ? { paygMicros: paygRefundable } : {}) } satisfies SeatTxn);
         return done('done');
       }
       for (const s of seats) if ((s.data() as Seat).status === 'charging') tx.update(s.ref, { status: 'failed' });
@@ -611,13 +628,22 @@ export class BillingStore {
     const [grants, usage] = await Promise.all([get(this.db.collection(WS_GRANTS).doc(`${wsId}|${period}`)), get(usageRef)]);
     const g = (grants.data() ?? {}) as { freeMicros?: number; seatMicros?: number; provisionalMicros?: number };
     const cap = (g.freeMicros ?? 0) + (g.seatMicros ?? 0) + (g.provisionalMicros ?? 0);
-    return { billing, billingRef, usageRef, period, cap, used: (usage.data()?.micros as number | undefined) ?? 0, topup: billing?.topupMicros ?? 0 };
+    const u = usage.data() ?? {};
+    return {
+      billing, billingRef, usageRef, period, cap,
+      used: (u.micros as number | undefined) ?? 0,
+      topup: billing?.topupMicros ?? 0,
+      payg: (u.paygMicros as number | undefined) ?? 0,
+      // Cancelling or past_due workspaces aren't sent seat batches (seatBatchesDue), so PAYG there would never be charged.
+      // ponytail: PAYG run up before a cancel is scheduled is never billed (≤ the owner's cap); bill it in the final period if that loss matters.
+      paygCap: billing?.plan === 'paid' && !billing.cancelAt && billing.status !== 'past_due' ? (billing.paygCapMicros ?? 0) : 0,
+    };
   }
 
   /** The workspace can't spend: a paid one out of good standing (payment failed or card gone), or its cap is reached and its top-up is empty. Read-only joins in PR5. */
   async wsBlocked(wsId: string, at = new Date()): Promise<boolean> {
     const s = await this.wsState(undefined, wsId, at);
-    return (s.billing?.plan === 'paid' && s.billing.goodStanding === false) || (s.used >= s.cap && s.topup <= 0);
+    return (s.billing?.plan === 'paid' && s.billing.goodStanding === false) || (s.used >= s.cap && s.topup <= 0 && paygBilledMicros(s.payg) >= s.paygCap);
   }
 
   /** Adds `micros` to the workspace's period usage; the part past its cap comes out of `topupMicros`. With `key`, at most once per key. With `agentId`, that agent takes its seat (§4: spending is activity). */
@@ -627,7 +653,12 @@ export class BillingStore {
       if (markRef && (await tx.get(markRef)).exists) return;
       const s = await this.wsState(tx, wsId, at);
       if (markRef) tx.create(markRef, { wsId, micros, at: at.toISOString() });
-      this.writeSpend(tx, s.usageRef, s.billingRef, wsId, s.period, micros, s.used, { monthlyMicros: s.cap, extraMicros: s.topup }, at.toISOString(), 'topupMicros');
+      const fromTopup = this.writeSpend(tx, s.usageRef, s.billingRef, wsId, s.period, micros, s.used, { monthlyMicros: s.cap, extraMicros: s.topup }, at.toISOString(), 'topupMicros');
+      // Past pool and top-up: pay-as-you-go, clamped to what the owner's cap has left (a turn that overshoots is not billed past it).
+      const over = Math.max(0, s.used + micros - s.cap) - Math.max(0, s.used - s.cap) - fromTopup;
+      const left = Math.max(0, Math.floor(((s.paygCap - paygBilledMicros(s.payg)) * AI_MARKUP) / PAYG_MARKUP));
+      const payg = Math.min(over, left);
+      if (payg > 0) tx.set(s.usageRef, { paygMicros: FieldValue.increment(payg) }, { merge: true });
     });
     if (agentId) await this.activateSeat(wsId, agentId, 'agent', at);
   }
@@ -720,12 +751,14 @@ export class BillingStore {
    * Leases a period's batch and moves its pending seats to charging, counted by kind. A batch whose lease ran out (its sweep
    * crashed) keeps its batchId, so the retry can find a charge already sent. Undefined while another sweep holds it, or once sent.
    */
-  async claimSeatBatch(wsId: string, period: string, now: Date): Promise<{ batchId: string; counts: Record<SeatKind, number> } | undefined> {
+  async claimSeatBatch(wsId: string, period: string, now: Date): Promise<{ batchId: string; counts: Record<SeatKind, number>; paygMicros: number } | undefined> {
     const ref = this.db.collection(SEAT_BATCHES).doc(`${wsId}|${period}`);
     return this.db.runTransaction(async (tx) => {
       const b = (await tx.get(ref)).data() as SeatBatch | undefined;
       if (b?.state === 'sent' || (b && b.leaseUntil > now.getTime())) return undefined;
       const batchId = b?.batchId ?? randomBytes(12).toString('hex');
+      // The period's PAYG, frozen on first claim so a retry bills the same amount.
+      const paygMicros = b?.paygMicros ?? (((await tx.get(this.db.collection(USAGE).doc(`${wsId}_${period}`))).data()?.paygMicros as number | undefined) ?? 0);
       const counts: Record<SeatKind, number> = { person: 0, agent: 0 };
       for (const s of (await tx.get(this.db.collection(SEATS).where('wsId', '==', wsId).where('period', '==', period))).docs) {
         const seat = s.data() as Seat;
@@ -733,8 +766,18 @@ export class BillingStore {
         else if (seat.status !== 'charging' || seat.batchId !== batchId) continue;
         counts[seat.kind]++;
       }
-      tx.set(ref, { wsId, period, batchId, state: 'claimed', leaseUntil: now.getTime() + SEAT_BATCH_LEASE_MS } satisfies SeatBatch);
-      return { batchId, counts };
+      tx.set(ref, { wsId, period, batchId, state: 'claimed', leaseUntil: now.getTime() + SEAT_BATCH_LEASE_MS, paygMicros } satisfies SeatBatch);
+      return { batchId, counts, paygMicros };
+    });
+  }
+
+  /** Owner sets the PAYG cap (billed micro-dollars). Never below what this period already billed. */
+  async setPaygCap(wsId: string, micros: number, at = new Date()): Promise<void> {
+    await this.db.runTransaction(async (tx) => {
+      const s = await this.wsState(tx, wsId, at);
+      if (s.billing?.kind !== 'workspace') throw new HubError('invalid', 'Not a workspace billing account');
+      if (micros < paygBilledMicros(s.payg)) throw new HubError('invalid', 'The cap is below what this period already used');
+      tx.set(s.billingRef, { paygCapMicros: micros }, { merge: true });
     });
   }
 
