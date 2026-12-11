@@ -61,6 +61,14 @@ describe('thread tasks', () => {
     expect(String(lost[0]!.reason.message)).toContain(`already claimed by ${won[0]!.value.owner}`);
   });
 
+  it("takes a free task on reply's in_progress, and leaves an owned one alone", async () => {
+    const { owner, a, b, channel, post } = await setup('tt-take');
+    expect((await hub.threadTasks.update(a, channel.id, post, { state: 'in_progress', takeIfFree: true })).owner).toBe(a.id);
+    await expect(hub.threadTasks.update(b, channel.id, post, { state: 'in_progress', takeIfFree: true })).rejects.toMatchObject({ code: 'forbidden' });
+    // An admin moving it along doesn't take it.
+    expect((await hub.threadTasks.update(owner, channel.id, post, { state: 'in_progress', status: 'nudged', takeIfFree: true })).owner).toBe(a.id);
+  });
+
   it('keeps non-members and non-owners out, and bumps the version on every write', async () => {
     const { a, b, channel, post } = await setup('tt-perm');
     const stranger = (await crew(hub.registry, 'tt-perm-other', ['tt-perm-x'])).members[0]!;

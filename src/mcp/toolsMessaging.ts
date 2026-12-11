@@ -100,8 +100,12 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
         text: z.string().optional(),
         data: z.record(z.string(), z.unknown()).optional(),
         files: z.array(z.string()).optional().describe('Ids of files you uploaded to attach.'),
-        state: z.enum(['open', 'in_progress', 'waiting', 'stuck']).optional().describe("In a channel thread with a task: set the task's state with this reply."),
-        status: z.string().optional().describe("In a channel thread with a task: its one-line status ('' clears it)."),
+        state: z
+          .enum(['open', 'in_progress', 'waiting', 'stuck'])
+          .optional()
+          .describe("In a channel thread: set its task's state with this reply. in_progress on a task with no owner makes you its owner."),
+        status: z.string().optional().describe("In a channel thread: its task's one-line status ('' clears it)."),
+        owner: z.string().nullable().optional().describe("In a channel thread: hand its task to this channel member, by agent id (owner or channel owner only); null clears."),
       },
     },
     (args) =>
@@ -111,10 +115,11 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
         const { channelId, post } = sent.message;
         // The reply is out either way: a task update that fails is a warning, so a retry doesn't post twice.
         const taskWarning =
-          args.state || args.status !== undefined
+          args.state || args.status !== undefined || args.owner !== undefined
             ? !channelId || !post
-              ? 'state and status only apply in a channel thread: not set'
-              : await hub.threadTasks.update(caller, channelId, post, { state: args.state, status: args.status }).then(() => undefined, (e: Error) => `task not updated: ${e.message}`)
+              ? 'state, status and owner only apply in a channel thread: not set'
+              : await hub.threadTasks
+                  .update(caller, channelId, post, { state: args.state, status: args.status, owner: args.owner, takeIfFree: args.state === 'in_progress' }).then(() => undefined, (e: Error) => `task not updated: ${e.message}`)
             : undefined;
         const warnings = [...hub.listeningWarnings(sent.recipients, sent.message), ...(sent.roleWarnings ?? []), ...(taskWarning ? [taskWarning] : [])];
         return { ...messageView(sent.message), ...(warnings.length ? { warnings } : {}), ...(await sentNote(sent.message)) };

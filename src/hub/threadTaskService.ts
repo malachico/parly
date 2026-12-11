@@ -8,9 +8,10 @@ import type { HubService } from './hubService.js';
 const STATES: ThreadTaskState[] = ['open', 'in_progress', 'waiting', 'stuck'];
 const STATUS_MAX = 200;
 
-/** A change to a thread's task. `null` or `''` clears a field; unset leaves it. `claim`: become its owner if it has none. */
+/** A change to a thread's task. `null` or `''` clears a field; unset leaves it. `claim`: become its owner if it has none (409 if someone else is). `takeIfFree`: the same, but quietly skipped when it has an owner (reply's in_progress). */
 export interface ThreadTaskPatch {
   claim?: boolean;
+  takeIfFree?: boolean;
   owner?: string | null;
   state?: ThreadTaskState;
   status?: string | null;
@@ -88,7 +89,7 @@ export class ThreadTaskService {
         throw new HubError('conflict', `already claimed by ${owner}`);
       }
       if (owner && owner !== caller.id && !isAdmin) throw new HubError('forbidden', `Only the task's owner (${owner}) or a channel owner can update it`);
-      let next = patch.claim ? caller.id : owner;
+      let next = patch.claim || (patch.takeIfFree && !owner && patch.owner === undefined) ? caller.id : owner;
       if (patch.owner !== undefined && newOwner !== owner) {
         // With no owner, a member may only take it themselves; giving it to someone else (or taking it away) is the owner's or an admin's.
         if (!isAdmin && owner !== caller.id && newOwner !== caller.id) throw new HubError('forbidden', "Only the task's owner or a channel owner can set its owner");
