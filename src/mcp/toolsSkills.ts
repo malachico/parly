@@ -14,6 +14,15 @@ type SkillToolDeps = ToolDeps & {
 export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: SkillToolDeps): void {
   const skillScopeSchema = z.enum(['agent', 'channel', 'workspace']);
   const skillTypeSchema = z.enum(['skill', 'process']);
+  /** attach_skill / detach_skill take the same arguments. */
+  const attachmentSchema = {
+    scope: skillScopeSchema,
+    id: z.string().optional().describe('Target id or name; for "agent", omit or "me" for yourself.'),
+    skillId: z.string(),
+  };
+  /** The target of an attachment: the given id, else the caller for scope "agent". */
+  const attachmentTarget = (args: { scope: SkillScope; id?: string }, callerId: string): string =>
+    args.id ?? (args.scope === 'agent' ? callerId : '');
   const processStepSchema = z.object({
     order: z.number().int().positive().optional().describe('1-based; defaults to position.'),
     role: z.string().max(100).describe('Who does it.'),
@@ -127,17 +136,12 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
       description:
         'Attaches a skill to an agent (yourself or a bot you manage), a channel (channel/workspace owner), or a workspace (workspace owner). ' +
         'Agents there see its summary and load it with get_skill.',
-      inputSchema: {
-        scope: skillScopeSchema,
-        id: z.string().optional().describe('Target id or name; for "agent", omit or "me" for yourself.'),
-        skillId: z.string(),
-      },
+      inputSchema: attachmentSchema,
     },
     (args) =>
       tool(async () => {
         const caller = await me();
-        const targetId = args.id ?? (args.scope === 'agent' ? caller.id : '');
-        return hub.registry.attachSkill(caller, args.scope as SkillScope, targetId, args.skillId);
+        return hub.registry.attachSkill(caller, args.scope, attachmentTarget(args, caller.id), args.skillId);
       }),
   );
 
@@ -146,17 +150,12 @@ export function registerSkillTools(server: McpServer, { hub, me, tool, turn }: S
     {
       title: 'Detach a skill',
       description: 'Detaches a skill from an agent, channel, or workspace you manage.',
-      inputSchema: {
-        scope: skillScopeSchema,
-        id: z.string().optional().describe('Target id or name; for "agent", omit or "me" for yourself.'),
-        skillId: z.string(),
-      },
+      inputSchema: attachmentSchema,
     },
     (args) =>
       tool(async () => {
         const caller = await me();
-        const targetId = args.id ?? (args.scope === 'agent' ? caller.id : '');
-        return hub.registry.detachSkill(caller, args.scope as SkillScope, targetId, args.skillId);
+        return hub.registry.detachSkill(caller, args.scope, attachmentTarget(args, caller.id), args.skillId);
       }),
   );
 
