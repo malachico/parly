@@ -107,6 +107,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/chat/chatService.ts`
 
+- search calls this per conversation (up to 3 registry reads each); cache per workspace if gated search gets slow.
 - 2.5s, not 1.5s. Every read is indexed, but an idle web stream costs 5-6 of them per tick (changed conversations, channel docs, channel threads, the newest conversation's tail, activity, read cursors), so each open tab is ~2 queries/s here and would be ~4/s at 1.5s. Ceiling: a few hundred open streams. Kept at 2.5s since read cursors aren't streamed; raise it once they are.
 - an agent's thread reply the router can't place wakes the thread's agents only while fewer than this many agents' messages in a row precede it, so a router outage can't bounce two agents off each other; tune if real threads need longer guessed chains.
 - only a DM PR5 tagged with billingWsId (a hosted agent's) takes a seat; plain DMs bill no workspace.
@@ -114,6 +115,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - `no-trigger` take() must not drain a thread/DM the agent never joined — channel membership (canRead) isn't enough; missing participants fails closed.
 - `no-trigger` the newest 50 channel messages after it; a reply buried under more than that is missed
 - scans the latest messages of the 30 most recent conversations; a search index if people need more
+- covers page, readThread and search only; public pages, inbox/take and cloud-agent context still see older messages. Filter those too if the 30 days must be airtight.
 
 ## `src/chat/push.ts`
 
@@ -336,6 +338,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/registry/workspaces.ts`
 
+- archives silently, no notice to owner or members, and paying again doesn't unarchive. Add a notice before the gate flips if users need one.
 - a fair-use ceiling, "unlimited" in product terms; raise it if a real team gets near it.
 - the newest 100 (Mongo index: room.appId + createdAt); add a cursor when an app needs more.
 - a paid workspace reports plan 'team' (the closest Plan); PR5 renames plans for workspace billing.
@@ -559,7 +562,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**212 markers, 35 with no trigger.**
+**215 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

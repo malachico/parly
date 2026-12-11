@@ -5,6 +5,7 @@ import { agentOf, requireAgent } from '../lib/auth.js';
 import { HubError } from '../lib/errors.js';
 import { BILLING, CREDIT_MICROS, TEAM_MIN_SEATS, limitsOf, type BillingRecord } from '../lib/plans.js';
 import { isCompanyOwner } from '../billing/company.js';
+import { archiveLapsedOverCap } from '../registry/workspaces.js';
 import {
   COMPANY_INVITES,
   REMOVAL_CLAIM_MS,
@@ -159,7 +160,7 @@ export async function retryBilling(hub: HubService): Promise<number> {
 /** The /tick and per-instance sweep for seat charges (behind the collab gate). Never throws. */
 export async function chargeSeats(hub: HubService): Promise<number> {
   if (!(hub.registry.collabGate && hub.registry.plans)) return 0;
-  return hub.billing.chargeSeats().catch((err) => {
+  return hub.billing.chargeSeats(new Date(), (ids) => archiveLapsedOverCap(hub.registry, ids)).catch((err) => {
     console.error('seat charges failed', err);
     return 0;
   });

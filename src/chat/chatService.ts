@@ -25,6 +25,7 @@ import { foldDigest, type ThreadDigestFolder } from './catchup.js';
 import type { PushQueue } from './queue.js';
 import type { Route } from './router.js';
 import type { ChatStore, NewConversation } from './store.js';
+import { isPaidWorkspace } from '../registry/workspaces.js';
 
 /** Where a message goes: a channel (its top level, or a post's thread), or a direct conversation. */
 /** `channel`: the channel record when the caller already resolved it with membership checked (saves a read). */
@@ -142,6 +143,8 @@ interface ChatOptions {
 const WAIT_POLL_MS = 2_500;
 const EVENTS_LIMIT = 50;
 const SCAN = 50;
+/** COLLAB_GATE: a free workspace shows its last 30 days; older messages are kept, just not read back. */
+export const FREE_HISTORY_DAYS = 30;
 /** Pause before the one retry of a push enqueue that failed. */
 const PUSH_RETRY_MS = 500;
 
@@ -886,7 +889,7 @@ export class ChatService {
     }
     const threadsFilter = opts?.threads ?? 'all';
     // Members, live activity and the messages don't depend on each other: one wait for the slowest, not three in a row.
-    const [people, activity, { ch, messages, older }] = await Promise.all([
+    const [people, activity, { ch, ...got }] = await Promise.all([
       conv.kind === 'channel' ? (opts?.members ?? this.registry.search(viewer, { channel: conv.channelId! })).then((all) => all.map((a) => a.id)) : (conv.participants ?? []), // a thread doc made by a task update has none until its first reply
       activityP,
       (async () => {
@@ -901,6 +904,12 @@ export class ChatService {
         return { ch, messages, older: (messages[0]?.seq ?? 1) > 1 };
       })(),
     ]);
+    let { messages, older } = got;
+    const from = await this.historyFrom(conv);
+    if (from && messages[0] && messages[0].at < from) {
+      messages = messages.filter((m) => m.at >= from);
+      older = false;
+    }
     const [seen, threads] = await Promise.all([
       this.store.seenIn(conv.id, [...people, viewer.id]),
       conv.kind === 'channel' ? this.threadSummaries(conv.channelId!, messages.map((m) => m.id), viewer, ch?.doneThreads) : Promise.resolve({} as Record<string, ThreadSummary>),
@@ -1014,7 +1023,19 @@ export class ChatService {
     const record = await this.registry.resolveMemberChannel(viewer, channel);
     const first = await this.store.message(post).catch(() => undefined);
     if (!first || first.conversationId !== channelKey(record.id)) throw new HubError('not_found', `No thread ${post} in this channel`);
-    return [first, ...(await this.store.page(threadKey(record.id, post), Math.min(limit, THREAD_READ_MAX)))];
+    const [all, from] = await Promise.all([this.store.page(threadKey(record.id, post), Math.min(limit, THREAD_READ_MAX)), this.historyFrom({ workspaceId: record.workspaceId })]);
+    return [first, ...all.filter((m) => !from || m.at >= from)];
+  }
+
+  /** COLLAB_GATE: the oldest `at` a free (non-room) workspace's conversation shows; undefined = all of it. */
+  // ponytail: covers page, readThread and search only; public pages, inbox/take and cloud-agent context still see older messages. Filter those too if the 30 days must be airtight.
+  // ponytail: search calls this per conversation (up to 3 registry reads each); cache per workspace if gated search gets slow.
+  private async historyFrom(conv: { workspaceId?: string; channelId?: string }): Promise<string | undefined> {
+    if (!this.registry.collabGate) return undefined;
+    const wsId = conv.workspaceId ?? (conv.channelId ? (await this.registry.channelsById([conv.channelId])).get(conv.channelId)?.workspaceId : undefined);
+    const ws = wsId ? await this.registry.workspaceDoc(wsId) : undefined;
+    if (!ws || ws.room || (await isPaidWorkspace(this.registry, ws.id))) return undefined;
+    return new Date(Date.now() - FREE_HISTORY_DAYS * 86_400_000).toISOString();
   }
 
   /** `viewer` has read the conversation to its end (for a channel, its threads without an unseen @mention too). */
@@ -1109,7 +1130,10 @@ export class ChatService {
     if (q.length < 2) throw new HubError('invalid', 'Search for at least 2 characters');
     // ponytail: scans the latest messages of the 30 most recent conversations; a search index if people need more
     const convs = (await this.conversationsOf(viewer)).sort((a, b) => b.lastAt.localeCompare(a.lastAt)).slice(0, 30);
-    const pages = await Promise.all(convs.map((c) => this.store.page(c.id, SCAN)));
+    const pages = await Promise.all(convs.map(async (c) => {
+      const [msgs, from] = await Promise.all([this.store.page(c.id, SCAN), this.historyFrom(c)]);
+      return from ? msgs.filter((m) => m.at >= from) : msgs;
+    }));
     return pages
       .flat()
       .filter((m) => textOf({ parts: m.parts }).toLowerCase().includes(q))

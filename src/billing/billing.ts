@@ -209,11 +209,14 @@ export class Billing {
   /**
    * Bills each paid workspace's last period of seats, in arrears on its anniversary: one Paddle charge per period on the $0
    * card-holder subscription. A sweep that crashed after sending looks its batch up first, so a retry never charges twice.
-   * Then turns lapsed workspaces free. Never throws; returns how many batches it sent.
+   * Then turns lapsed workspaces free and hands their ids to `onLapse`. Never throws; returns how many batches it sent.
    */
-  async chargeSeats(now = new Date()): Promise<number> {
+  async chargeSeats(now = new Date(), onLapse?: (wsIds: string[]) => Promise<void>): Promise<number> {
     const n = await this.sendSeatBatches(now);
-    await this.store.lapseWorkspaces(now).catch((err) => console.error('workspace lapse failed', err));
+    await this.store
+      .lapseWorkspaces(now)
+      .then((ids) => onLapse?.(ids))
+      .catch((err) => console.error('workspace lapse failed', err));
     return n;
   }
 

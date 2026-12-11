@@ -699,12 +699,12 @@ export class BillingStore {
 
   /**
    * Paid workspaces that end now go free (§5, §10): 7 days after a failed payment, or at `cancelAt`. Their top-up freezes
-   * until they re-subscribe. Returns how many converted.
+   * until they re-subscribe. Returns the ids that converted.
    */
-  async lapseWorkspaces(now: Date): Promise<number> {
+  async lapseWorkspaces(now: Date): Promise<string[]> {
     const lapsed = (b: WorkspaceBilling) =>
       b.plan === 'paid' && ((!!b.failedAt && Date.parse(b.failedAt) + LAPSE_AFTER_FAILURE_MS <= now.getTime()) || (!!b.cancelAt && Date.parse(b.cancelAt) <= now.getTime()));
-    let n = 0;
+    const ids: string[] = [];
     for (const d of (await this.col().where('kind', '==', 'workspace').where('plan', '==', 'paid').get()).docs) {
       if (!lapsed(d.data() as WorkspaceBilling)) continue;
       // ponytail: the Paddle subscription is left as is; after a failure, dunning may still charge it. Cancel it here if that happens.
@@ -727,9 +727,9 @@ export class BillingStore {
         );
         return true;
       });
-      if (done) n++;
+      if (done) ids.push(d.id);
     }
-    return n;
+    return ids;
   }
 
   /** Paid workspaces whose last period's seats aren't sent to Paddle yet (past_due and cancelled ones wait: Paddle can't charge them). */

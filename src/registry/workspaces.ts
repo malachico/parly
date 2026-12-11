@@ -202,9 +202,28 @@ const slotDoc = (registry: Registry, personId: string) => registry.db.collection
 
 async function freeSlotsHeld(registry: Registry, owner: AgentRecord, tx: Transaction): Promise<Set<string>> {
   const held = new Set<string>(((await tx.get(slotDoc(registry, owner.id))).data() as { wsIds?: string[] } | undefined)?.wsIds ?? []);
-  const owned = (await registry.workspaceStore.getWorkspaces(owner.workspaces ?? [], tx)).filter((w) => !w.archived && !w.room && w.ownerId === owner.id);
-  for (const w of owned) if (!(await isPaidWorkspace(registry, w.id, tx))) held.add(w.id);
+  for (const id of await activeFree(registry, owner, tx)) held.add(id);
   return held;
+}
+
+/** `owner`'s active, non-room, unpaid workspaces. */
+async function activeFree(registry: Registry, owner: AgentRecord, tx: Transaction): Promise<string[]> {
+  const owned = (await registry.workspaceStore.getWorkspaces(owner.workspaces ?? [], tx)).filter((w) => !w.archived && !w.room && w.ownerId === owner.id);
+  const free: string[] = [];
+  for (const w of owned) if (!(await isPaidWorkspace(registry, w.id, tx))) free.push(w.id);
+  return free;
+}
+
+/** COLLAB_GATE: a workspace that lapsed to free archives itself if its owner now has more than FREE_SLOTS active free workspaces (slots held this month don't count: a lapse isn't the owner's choice; an owner's last active one stays).
+// ponytail: archives silently, no notice to owner or members, and paying again doesn't unarchive. Add a notice before the gate flips if users need one. */
+export async function archiveLapsedOverCap(registry: Registry, wsIds: string[]): Promise<void> {
+  if (!registry.collabGate) return;
+  for (const id of wsIds) {
+    const ws = await registry.workspaceDoc(id);
+    const owner = ws && !ws.archived && !ws.room ? await registry.get(ws.ownerId) : undefined;
+    if (!owner || (await registry.db.runTransaction((tx) => activeFree(registry, owner, tx))).length <= FREE_SLOTS) continue;
+    await setWorkspaceArchived(registry, owner, id, true).catch((err) => console.error('lapse archive failed', id, err));
+  }
 }
 
 /** Marks `wsId` as one of `personId`'s free slots for this month. Never removed mid-month, so archive, delete, transfer or upgrade frees nothing. */
