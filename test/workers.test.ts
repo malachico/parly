@@ -129,6 +129,19 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     expect(failed).toEqual({ ok: false, problem: 'Credit balance is too low' });
   });
 
+  it("Claude Code: a worker can't use the claude.ai Parly connector, which is a different agent", async () => {
+    // With both the plugin and the claude.ai connector installed, a worker that picked the connector's
+    // check_inbox read another agent's (empty) inbox and got "not a member" on reply.
+    const calls: string[][] = [];
+    const exec = (_c: string, a: string[]) => (calls.push(a), { status: 0, stdout: JSON.stringify({ is_error: false }), stderr: '' });
+    await runSession('claude-code', { key: 'dm:a_b', cwd: '/work' }, settings, 'Scout', path.join(tmp(), 'w.log'), exec);
+    await runSession('claude-code', { key: 'dm:a_b', cwd: '/work', parlyOnly: true }, settings, 'Scout', path.join(tmp(), 'w.log'), exec);
+    for (const a of calls) {
+      expect(a[a.indexOf('--disallowedTools') + 1]).toBe('mcp__claude_ai_Parly');
+      expect(a.indexOf('--disallowedTools')).toBeLessThan(a.indexOf('--'));
+    }
+  });
+
   it('Claude Code: a session too big to compact starts over and answers from a fresh one', async () => {
     const calls: string[][] = [];
     const meta: { key: string; cwd: string; session?: string } = { key: 'dm:a_b', cwd: '/work', session: 'old' };
