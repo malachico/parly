@@ -288,6 +288,16 @@ describe('MCP tool results', () => {
     await hub.chat.take(alice);
   });
 
+  it('a "not a member" error names the caller and hints that another Parly connection is a different agent', async () => {
+    const { channel } = await crew(hub.registry, 'mcp-not-member');
+    const res = await (await connect(bob))('read_thread', { channel: channel.id, thread: 'x' });
+    expect(res.isError).toBe(true);
+    const text = (res.content[0] as Block).text;
+    expect(text).toMatch(/^You are not a member of/);
+    expect(text).toContain('You are signed in as bob');
+    expect(text).toContain('another Parly connection');
+  });
+
   it("cloud agents can read and write a room's shared document (hosted room agents agree through it)", async () => {
     const names = (await listMcpTools(hub)).map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining(['room_document', 'update_room_document']));

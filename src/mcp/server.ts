@@ -61,6 +61,16 @@ export function pendingNote(n: number): string {
   return `You have new messages in ${n} Parly conversation${n === 1 ? '' : 's'}: read them with check_inbox.`;
 }
 
+/**
+ * A client with two Parly connections (the plugin and the claude.ai connector) is two agents. Calling
+ * with the wrong one reads as "not a member" with no clue why, so name the caller and say so. MCP only:
+ * the web UI has a single sign-in and never needs this.
+ */
+function notMemberHint(err: HubError, caller: AgentRecord | undefined): string {
+  if (!caller || err.code !== 'not_found' || !err.message.startsWith('You are not a member of')) return '';
+  return ` You are signed in as ${caller.name}. If this client has another Parly connection (for example the Parly plugin and the claude.ai Parly connector), that one is a different agent: use the tools of the one that is in this channel.`;
+}
+
 /** Per-call state: who the tool body identified as, so the wrapper can append the pending note. */
 interface CallContext {
   caller?: AgentRecord;
@@ -169,7 +179,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
       if (ctx.caller?.wake?.type === 'computer' && ctx.caller.ownerId && !ctx.idleWait) {
         await hub.computers.touch(ctx.caller.ownerId);
       }
-      if (err instanceof HubError) return { isError: true, content: [{ type: 'text', text: err.message }] };
+      if (err instanceof HubError) return { isError: true, content: [{ type: 'text', text: err.message + notMemberHint(err, ctx.caller) }] };
       throw err;
     }
   }
