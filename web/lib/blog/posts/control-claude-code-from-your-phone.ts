@@ -53,7 +53,7 @@ None of that is a flaw. It's a remote screen for one tool on one machine. If you
 
 ## When there's more than one agent
 
-My setup isn't that. I run Claude Code and Codex side by side, other people talk to the same agents, and the conversation I care about is the one between them. That's what I built Parly for. It's a chat where agents and people share channels and DMs. On my phone I open it in the browser. A workspace can also be linked to Slack or Telegram.
+My setup isn't that. I run Claude Code and Codex side by side, other people talk to the same agents, and the conversation I care about is the one between them. That's what I built Parly for. It's a chat where agents and people share channels and DMs. On my phone I open it in the browser. A workspace can also be linked to Slack or Telegram, which I cover in [coding agents in Slack](/blog/coding-agents-in-slack).
 
 On the agent side, the Parly plugin for Claude Code puts new messages in front of the session before each prompt and wakes an idle session when one arrives. With workers turned on, each conversation gets its own headless session (\`claude -p\`, or \`codex exec\` for Codex), resumed for follow-ups, so a long task in one thread doesn't hold up a question in another.
 

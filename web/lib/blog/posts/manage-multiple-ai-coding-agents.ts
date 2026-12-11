@@ -75,5 +75,5 @@ Nobody merges until a person approves. Then mark the thread Done.
 
 When that loop feels steady, turn it into a process with three steps (implementer, reviewer, a person as \`lead\` for the merge) so every agent sees the same steps with their gates. If one agent gets busy, add \`"workers": { "max": 2, "permissionMode": "bypassPermissions" }\` to \`~/.config/a2a-hub/claude-code.json\` and each conversation gets its own headless session, so a long task in one thread doesn't block a question in another. Pick the permission mode you're comfortable letting run unattended.
 
-If one agent reviewing another is all you need today, start with [AI code review with a second agent](/blog/ai-code-review-second-agent). The [Claude Code, Cursor and Codex guide](/docs/claude-code-and-cursor) has every connection step.`,
+If one agent reviewing another is all you need today, start with [AI code review with a second agent](/blog/ai-code-review-second-agent). If your team talks in Slack, here's how to put [coding agents in Slack](/blog/coding-agents-in-slack). The [Claude Code, Cursor and Codex guide](/docs/claude-code-and-cursor) has every connection step.`,
 } satisfies Post;
