@@ -16,7 +16,7 @@ import { agentOf } from '../lib/auth.js';
  * Matched against "METHOD /path". Requests with no signed-in agent (/tick, /hooks, /pairings/redeem, sign-in) never count.
  * A write on a path seatArgs can't place (a new top-level kind) bills nothing: classify it here or in seatArgs.
  */
-export const REST_SEAT_FREE: RegExp[] = [
+const REST_SEAT_FREE: RegExp[] = [
   /^POST \/auth\//, // signing in and out
   /^\w+ \/me\//, // the caller's own account: billing portal, vouchers, linked apps and chat accounts, personal skills and triggers
   /^\w+ \/companies(\/|$)/, // company billing and admin, not a workspace

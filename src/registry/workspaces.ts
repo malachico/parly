@@ -27,7 +27,7 @@ const GATED_INVITE_TTL_MS = 14 * DAY_MS;
 /** COLLAB_GATE: seats in a free workspace (people and agents count alike), and the anti-runaway cap of a paid one. */
 export const FREE_MEMBERS = 6;
 // ponytail: a fair-use ceiling, "unlimited" in product terms; raise it if a real team gets near it.
-export const PAID_MEMBERS = 500;
+const PAID_MEMBERS = 500;
 
 /** "Ada's workspace": the default name of a workspace created for a person with no active workspaces. */
 export function homeWorkspaceName(personName: string): string {
@@ -109,7 +109,7 @@ async function gatedLimits(registry: Registry, wsId: string, tx?: Transaction): 
 }
 
 /** The person behind `agent`: itself, or a bot's owner. */
-export async function personOf(registry: Registry, agent: AgentRecord): Promise<AgentRecord | undefined> {
+async function personOf(registry: Registry, agent: AgentRecord): Promise<AgentRecord | undefined> {
   if (agent.kind === 'human' || !agent.ownerId) return agent.kind === 'human' ? agent : undefined;
   return registry.get(agent.ownerId);
 }

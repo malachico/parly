@@ -48,7 +48,7 @@ export type SeatKind = 'person' | 'agent';
 export const SEAT_PRICE_CENTS: Record<SeatKind, number> = { person: 1000, agent: 500 };
 export const SEAT_CREDIT_MICROS: Record<SeatKind, number> = { person: 500 * CREDIT_MICROS, agent: 250 * CREDIT_MICROS };
 /** `seats/{wsId}|{period}|{memberId}`: one per active member per paid period, charged in arrears. `provisional`: the micros granted up front. */
-export type Seat = {
+type Seat = {
   wsId: string;
   period: string;
   memberId: string;
@@ -91,7 +91,7 @@ export const AI_MARKUP = 2;
 /** What a model call that cost us `cost` micro-dollars costs its payer, in micro-dollars. */
 export const markedUpMicros = (cost: number) => Math.ceil(Math.max(0, cost) * AI_MARKUP);
 // ponytail: ×1.3 over cost pending Malachi's call at the gate flip (×1.3 or ×2); change this one constant.
-export const PAYG_MARKUP = 1.3;
+const PAYG_MARKUP = 1.3;
 /** What `micros` of spend past the pool (already at AI_MARKUP) bills as pay-as-you-go: cost × PAYG_MARKUP. */
 export const paygBilledMicros = (micros: number) => Math.ceil((micros / AI_MARKUP) * PAYG_MARKUP);
 

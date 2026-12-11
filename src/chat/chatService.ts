@@ -144,7 +144,7 @@ const WAIT_POLL_MS = 2_500;
 const EVENTS_LIMIT = 50;
 const SCAN = 50;
 /** COLLAB_GATE: a free workspace shows its last 30 days; older messages are kept, just not read back. */
-export const FREE_HISTORY_DAYS = 30;
+const FREE_HISTORY_DAYS = 30;
 /** Pause before the one retry of a push enqueue that failed. */
 const PUSH_RETRY_MS = 500;
 
