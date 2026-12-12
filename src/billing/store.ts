@@ -54,6 +54,10 @@ export type WorkspaceBilling = {
   lapsedAt?: string;
   /** Legacy migration (§12): a never-paid Free workspace over FREE_MEMBERS turns read-only at this time. */
   graceUntil?: string;
+  /** `occurred_at` of the newest subscription event applied: an older one can't overwrite newer state. */
+  subscriptionEventAt?: string;
+  /** Set by an owner starting checkout; the linking webhook's `custom_data.checkoutNonce` must match (custom_data is client-forgeable). */
+  checkoutNonce?: string;
 };
 /** A seat charge's outcome sets the workspace's standing, except once it lapsed (a late event) or after a Paddle-side cancel (the final charge can't un-cancel it). */
 const standingFollows = (b: WorkspaceBilling) => b.plan === 'paid' && !paddleCancelled(b);
@@ -501,11 +505,14 @@ export class BillingStore {
     data: { status?: string; current_billing_period?: { ends_at?: string } | null; scheduled_change?: { action?: string } | null; billing_cycle?: { interval?: string } | null },
     now: string,
     prepaid?: Record<SeatKind, number>,
+    occurredAt?: string,
   ): Promise<'done' | 'seen' | 'ignored'> {
     return this.onEvent(eventId, eventType, now, async (tx, done) => {
       const ref = this.col().doc(wsId);
       const b = (await tx.get(ref)).data() as WorkspaceBilling | undefined;
       if (b?.kind !== 'workspace') return done('ignored');
+      if (occurredAt && b.subscriptionEventAt && Date.parse(occurredAt) < Date.parse(b.subscriptionEventAt)) return done('ignored');
+      if (occurredAt) tx.set(ref, { subscriptionEventAt: occurredAt }, { merge: true });
       // Billing interval comes only from Paddle, never the client. Written before the status branches so none of them drops it.
       // Canceled drops the interval and prepaid seats: seats go back to monthly at the full rate, or stop.
       const canceled = data.status === 'canceled';
@@ -535,6 +542,68 @@ export class BillingStore {
       } else if (data.status === 'active' && !seatFailed && !b.cancelAt)
         tx.set(ref, { status: data.scheduled_change?.action === 'cancel' ? 'cancelling' : 'active', goodStanding: true, failedAt: FieldValue.delete() }, { merge: true });
       else return done(changed ? 'done' : 'ignored');
+      return done('done');
+    });
+  }
+
+  /** An owner starts checkout: the nonce goes into Paddle's custom_data and must come back on the linking webhook. */
+  async startWsCheckout(wsId: string): Promise<{ wsId: string; checkoutNonce: string }> {
+    // Reuse an open nonce: a second tab or co-owner must not orphan a checkout that is already being paid.
+    const checkoutNonce = await this.db.runTransaction(async (tx) => {
+      const ref = this.col().doc(wsId);
+      const b = (await tx.get(ref)).data() as WorkspaceBilling | undefined;
+      if (b?.kind !== 'workspace') throw new HubError('invalid', 'Not a workspace billing account');
+      if (b.plan === 'paid') throw new HubError('conflict', 'This workspace already has a subscription');
+      if (b.checkoutNonce) return b.checkoutNonce;
+      const nonce = randomBytes(16).toString('hex');
+      tx.set(ref, { checkoutNonce: nonce }, { merge: true });
+      return nonce;
+    });
+    return { wsId, checkoutNonce };
+  }
+
+  /**
+   * The first webhook of a workspace's new subscription (subscription.created or transaction.completed, whichever lands first)
+   * links it: custom_data's wsId and checkoutNonce must match a checkout that workspace's owner started, and the subscription
+   * must not belong to another workspace. Sets interval and prepaid seats from this event; later events take the known-owner path.
+   */
+  async linkWsSubscription(
+    eventId: string,
+    eventType: string,
+    wsId: string,
+    nonce: string | undefined,
+    link: { subscriptionId: string; customerId?: string; interval?: string; prepaid?: Record<SeatKind, number> },
+    occurredAt: string | undefined,
+    now: string,
+  ): Promise<'done' | 'seen' | 'ignored'> {
+    return this.onEvent(eventId, eventType, now, async (tx, done) => {
+      const ref = this.col().doc(wsId);
+      const b = (await tx.get(ref)).data() as WorkspaceBilling | undefined;
+      const other = (await tx.get(this.col().where('paddleSubscriptionId', '==', link.subscriptionId).limit(1))).docs[0];
+      const reject =
+        b?.kind !== 'workspace' ? 'no workspace billing' :
+        !nonce || nonce !== b.checkoutNonce ? 'checkout nonce mismatch' :
+        other && other.id !== wsId ? 'subscription linked to another workspace' :
+        b.plan === 'paid' && b.paddleSubscriptionId !== link.subscriptionId ? 'workspace has another subscription' : undefined;
+      if (reject) {
+        console.warn('paddle link rejected', eventId, wsId, link.subscriptionId, reject);
+        return done('ignored');
+      }
+      const interval = link.interval === 'year' || link.interval === 'month' ? link.interval : undefined;
+      tx.set(ref, {
+        paddleSubscriptionId: link.subscriptionId,
+        ...(link.customerId ? { paddleCustomerId: link.customerId } : {}),
+        ...(interval ? { interval } : {}),
+        // A re-subscribe after a lapse replaces the old subscription, so drop its prepaid seats unless this one is yearly.
+        prepaid: interval === 'year' && link.prepaid ? link.prepaid : FieldValue.delete(),
+        ...(occurredAt ? { subscriptionEventAt: occurredAt } : {}),
+        plan: 'paid',
+        status: 'active',
+        goodStanding: true,
+        anchorAt: b!.anchorAt ?? now.slice(0, 10),
+        checkoutNonce: FieldValue.delete(),
+        lapsedAt: FieldValue.delete(),
+      }, { merge: true });
       return done('done');
     });
   }

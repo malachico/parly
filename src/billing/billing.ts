@@ -342,10 +342,26 @@ export class Billing {
           : undefined;
     const now = new Date().toISOString();
 
+    // A workspace checkout (started by its owner, `startWsCheckout`) names custom_data.wsId + checkoutNonce. Its first webhook,
+    // subscription.created or transaction.completed in whichever order Paddle sends them, links the subscription; later ones are known.
+    const subId: string | undefined = isSub ? d.id : event.event_type === 'transaction.completed' ? d.subscription_id : undefined;
+    if (d.custom_data?.wsId && subId && !(await this.store.ownerOfSubscription(subId))) {
+      const interval: string | undefined = isSub
+        ? d.billing_cycle?.interval
+        : (d.items ?? []).map((i: { price?: { billing_cycle?: { interval?: string } } }) => i.price?.billing_cycle?.interval).find(Boolean);
+      const paid = isSub ? d.status === 'active' : true;
+      return this.store.linkWsSubscription(event.event_id, event.event_type, String(d.custom_data.wsId), d.custom_data.checkoutNonce, {
+        subscriptionId: subId,
+        customerId: d.customer_id,
+        interval,
+        prepaid: paid ? this.prepaidSeats(d.items) : undefined,
+      }, event.occurred_at, now);
+    }
+
     if (isSub) {
       const known = d.id ? await this.store.ownerOfSubscription(d.id) : undefined;
       if (known && ((await this.store.getBilling(known)) as { kind?: string } | undefined)?.kind === 'workspace')
-        return this.store.handleWsSubscriptionEvent(event.event_id, event.event_type, known, d, now, this.prepaidSeats(d.items));
+        return this.store.handleWsSubscriptionEvent(event.event_id, event.event_type, known, d, now, this.prepaidSeats(d.items), event.occurred_at);
       const knownPool = known && (await this.store.isCompany(known)) ? known : undefined;
       const toPool = knownPool ?? pool;
       const person = toPool || teamItem ? undefined : (d.custom_data?.ownerId ?? known);

@@ -337,6 +337,18 @@ export function companiesRoutes(router: Router, hub: HubService): void {
     }),
   );
 
+  /** Owner only, COLLAB_GATE: starts a workspace checkout; the reply is the custom_data Paddle.js must send (the webhook links only on a match). */
+  router.post(
+    '/companies/:id/billing/checkout',
+    requireAgent,
+    json(async (req) => {
+      if (!(hub.registry.collabGate && hub.registry.plans)) throw new HubError('not_found', 'Not found');
+      const id = String(req.params.id);
+      if (!(await company(id, agentOf(req)!)).owner) throw new HubError('forbidden', "Only the company's owners start its checkout");
+      return { customData: await hub.billing.store.startWsCheckout(id) };
+    }),
+  );
+
   /** Owner only: Paddle's portal for the company's subscription (seats, cards, invoices). */
   router.post(
     '/companies/:id/billing/portal',
