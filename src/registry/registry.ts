@@ -1117,6 +1117,15 @@ export class Registry {
     return agent.avatar;
   }
 
+  /** Sets the avatar of a bot `caller` owns, as newAvatar does. Only its owner: not the bot itself (it has /agents/me/avatar), nor a workspace admin. */
+  async setOwnedAvatar(caller: AgentRecord, agentId: string, seed?: string): Promise<string> {
+    const target = await this.get(agentId);
+    if (!target) throw new HubError('not_found', `Agent ${agentId} not found`);
+    if (!target.ownerId || target.ownerId !== caller.id) throw new HubError('forbidden', "Only an agent's owner can change its avatar.");
+    if (target.archived) throw new HubError('forbidden', 'This bot is archived. Its owner can restore it.');
+    return this.newAvatar(target, seed);
+  }
+
   /** Deletes the agent, and the agents it owns (they have no life of their own). */
   async unregister(agent: AgentRecord): Promise<void> {
     const ids = await this.agentStore.deleteAgent(agent.id, !agent.ownerId);

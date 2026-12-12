@@ -287,3 +287,11 @@ async function createCloudAgent(ws: string, form: FormData) {
 }
 
 
+
+/** Sets the avatar of a bot you own to a picked seed (the hub allows only its owner), then stays on `back`. */
+export async function setAgentAvatar(id: string, seed: string, back: string) {
+  const to = safeNext(back) ?? '/';
+  await attempt(to, () => hub(`/agents/${encodeURIComponent(id)}/avatar`, { method: 'POST', body: { avatar: seed } }));
+  revalidatePath('/', 'layout');
+  redirect(to);
+}

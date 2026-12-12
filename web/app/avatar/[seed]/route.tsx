@@ -28,7 +28,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ seed
   return new ImageResponse(
     (
       <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fbfaf7' }}>
-        <svg viewBox="-4 -4 48 48" width={128} height={128} fill="none" stroke={INK} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <svg viewBox="-6 -6 52 52" width={128} height={128} fill="none" stroke={INK} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
           {art.behind.map(shape)}
           <path d={art.fill} fill={art.skin ?? tint} stroke="none" />
           <path d={art.outline} />

@@ -334,6 +334,13 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     json(async (req) => ({ avatar: await hub.registry.newAvatar(agentOf(req)!, str(((req.body ?? {}) as Record<string, unknown>).avatar)) })),
   );
 
+  /** A new avatar for a bot you own (`{avatar}` as above). Only the owner: anyone else, the bot itself included, gets 403. */
+  router.post(
+    '/agents/:id/avatar',
+    requireAgent,
+    json(async (req) => ({ avatar: await hub.registry.setOwnedAvatar(agentOf(req)!, String(req.params.id), str(((req.body ?? {}) as Record<string, unknown>).avatar)) })),
+  );
+
   /** Deletes yourself (`me`) or a bot you own. */
   router.delete(
     '/agents/:id',

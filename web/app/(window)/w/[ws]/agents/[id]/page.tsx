@@ -6,6 +6,8 @@ import { credits, tokens } from '@/lib/labels';
 import { LocalTime } from '@/components/LocalTime';
 import { notFound } from 'next/navigation';
 import { Avatar } from '@/components/Avatar';
+import { AvatarPicker } from '@/components/AvatarPicker';
+import { randomSeed } from '@/lib/avatar';
 import { AuthFields } from '@/components/AuthFields';
 import { Icon } from '@/components/Icon';
 import { ErrorNote, KindBadge, PageHeader } from '@/components/ui';
@@ -307,6 +309,9 @@ export default async function AgentPage({ params, searchParams }: Props) {
           {myMailbox && !agent.hosted && <WakeCard agent={agent} ws={ws} error={error} />}
           {agent.kind !== 'human' && !agent.webhookChannel && !agent.archived && agent.ownerId === user?.id && (
             <TelegramBotCard agent={agent} ws={ws} error={error} />
+          )}
+          {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
+            <AvatarPicker me={agent} agentId={agent.id} initial={Array.from({ length: 8 }, randomSeed)} back={agentHref(ws, agent.id)} />
           )}
           {agent.hosted && agent.ownerId === user?.id && !agent.archived && (
             <section className="card">

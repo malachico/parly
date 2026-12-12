@@ -34,7 +34,7 @@ export default async function Account({ searchParams }: Props) {
       <ErrorNote error={error} />
       {welcome && (
         <p className="card border-[var(--accent)]">
-          Welcome! Pick a face for yourself below, then continue to your workspace. Invites to other workspaces reach you by email, and your company&apos;s workspace can let your email domain in on its own.
+          Welcome! Pick a face for yourself below and press Save, then continue to your workspace. Invites to other workspaces reach you by email, and your company&apos;s workspace can let your email domain in on its own.
         </p>
       )}
       <AvatarPicker me={{ id: user.id, avatar: user.avatar, kind: 'human', name: user.name }} initial={Array.from({ length: 8 }, randomSeed)} back={welcome ? '/account?welcome=1' : undefined} />
