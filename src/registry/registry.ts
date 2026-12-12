@@ -79,11 +79,11 @@ function newAvatarSeed(): string {
 
 /**
  * Avatar accessories, names only: a copy of ACCESSORIES in web/lib/avatar.ts (which draws them); keep the two
- * equal (test/avatarAccessory.pure.test.ts checks). The first type and color are the defaults; sunglasses take no color.
+ * equal (test/avatarAccessory.pure.test.ts checks). The first type and color are the defaults; glasses take no color.
  */
 export const AVATAR_ACCESSORIES: Record<string, { types: string[]; colors: string[] }> = {
-  glasses: { types: ['round', 'square', 'cateye', 'halfrim'], colors: ['ink', 'red', 'blue', 'gold', 'green', 'purple', 'pink', 'brown'] },
-  sunglasses: { types: ['classic', 'aviator', 'round', 'shield', 'heart'], colors: [] },
+  glasses: { types: ['round', 'square', 'cateye', 'halfrim'], colors: [] },
+  sunglasses: { types: ['classic', 'aviator', 'round', 'shield', 'heart'], colors: ['ink', 'red', 'blue', 'gold', 'green', 'purple', 'pink', 'brown'] },
   monocle: { types: ['chain', 'plain', 'square'], colors: ['gold', 'silver', 'bronze', 'rose', 'ink', 'red'] },
   eyepatch: { types: ['classic', 'round', 'heart'], colors: ['ink', 'red', 'purple', 'blue', 'green', 'brown'] },
   hat: { types: ['top', 'bowler', 'fedora', 'cowboy', 'cap', 'beret', 'wizard'], colors: ['ink', 'red', 'blue', 'green', 'purple', 'brown', 'gray', 'gold'] },

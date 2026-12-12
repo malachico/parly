@@ -550,11 +550,11 @@ export function avatarArt(seed: string, kind: AvatarKind): AvatarArt {
   const tint = Math.floor(r() * TINTS);
   const { g, ...drawn } = kind === 'human' ? human(r) : bot(r);
   const a = dot < 0 ? null : parseAccessory(seed.slice(dot + 1));
-  if (a) drawn.shapes.push(...ACC[a.acc]!.types[a.type]!(g, a.acc === 'sunglasses' ? INK : PAL[a.color]!).map(toShape));
+  if (a) drawn.shapes.push(...ACC[a.acc]!.types[a.type]!(g, a.acc === 'glasses' ? INK : PAL[a.color]!).map(toShape));
   return { tint, ...drawn };
 }
 
-// Accessories: a seed may end in `.<acc>-<type>-<color>` (sunglasses take no color). Only the part
+// Accessories: a seed may end in `.<acc>-<type>-<color>` (glasses take no color). Only the part
 // before the first "." is hashed, so the face underneath never changes. Shapes use no randomness.
 const ER: Record<string, number> = { pair: 3.3, big: 4.1, cyclops: 5, odd: 4, three: 2.6, sleepy: 3.4 };
 const HUMAN_G: G = { ey: 21.4, lx: 14.6, rx: 25.4, er: 3, top: 5.5, my: 27.4, half: 13.2, one: false };
@@ -573,7 +573,7 @@ const PAL: Record<string, string> = { ink: INK, red: '#d8584a', orange: '#f0954a
 
 type Acc = { colors: string[]; types: Record<string, (g: G, c: string) => S[]> };
 const ACC: Record<string, Acc> = {
-  glasses: { colors: ['ink', 'red', 'blue', 'gold', 'green', 'purple', 'pink', 'brown'], types: {
+  glasses: { colors: [], types: { // frames are always ink
     round: (g, c) => { const r = g.er + 1;
       if (g.one) return [{ d: circle(20, g.ey, r + 0.6), width: 1.6, stroke: c }, { d: P`M${20 - r - 0.6} ${g.ey}H${20 - g.half + 0.5}M${20 + r + 0.6} ${g.ey}H${20 + g.half - 0.5}`, width: 1.4, stroke: c }];
       return [{ d: circle(g.lx, g.ey, r), width: 1.6, stroke: c }, { d: circle(g.rx, g.ey, r), width: 1.6, stroke: c }, { d: P`M${g.lx + r} ${g.ey - 0.6}Q20 ${g.ey - 2.2} ${g.rx - r} ${g.ey - 0.6}`, width: 1.4, stroke: c }]; },
@@ -587,8 +587,7 @@ const ACC: Record<string, Acc> = {
       return [...xs.map((x) => ({ d: P`M${x - r - 0.4} ${g.ey - 0.2}Q${x} ${g.ey - r - 1.4} ${x + r + 0.4} ${g.ey - 0.2}`, width: 2.4, stroke: c })), ...xs.map((x) => ({ d: P`M${x - r} ${g.ey + 0.4}Q${x} ${g.ey + r + 1.2} ${x + r} ${g.ey + 0.4}`, width: 0.7, stroke: c })),
         ...(g.one ? [] : [{ d: P`M${g.lx + r} ${g.ey - 1.2}H${g.rx - r}`, width: 1.4, stroke: c }])]; },
   } },
-  sunglasses: { colors: [], // lenses are always ink
-    types: {
+  sunglasses: { colors: ['ink', 'red', 'blue', 'gold', 'green', 'purple', 'pink', 'brown'], types: {
     classic: (g, c) => { const w = lensW(g), xs = xsOf(g);
       return [{ d: P`M${xs[0]! - w - 2.5} ${g.ey - 2}H${xs[xs.length - 1]! + w + 2.5}`, width: 1.6 }, ...xs.flatMap((x) => [{ d: P`M${x - w} ${g.ey - 2.6}H${x + w}Q${x + w + 0.2} ${g.ey + 3.4} ${x} ${g.ey + 3.4}Q${x - w - 0.2} ${g.ey + 3.4} ${x - w} ${g.ey - 2.6}Z`, fill: c }, { d: P`M${x - w * 0.55} ${g.ey - 1}l1.6 0`, width: 1.1, stroke: W }])]; },
     aviator: (g, c) => { const w = lensW(g) + 0.3, xs = xsOf(g);

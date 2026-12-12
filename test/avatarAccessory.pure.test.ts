@@ -27,15 +27,15 @@ it('adds the accessory on top of the same face', () => {
 
 it('ignores an unknown accessory', () => {
   const face = avatarArt('a1b2c3d4', 'bot');
-  for (const s of ['cape', 'hat-sombrero', 'hat-top-teal', 'sunglasses-classic-red', 'hat-top-ink-x', ''])
+  for (const s of ['cape', 'hat-sombrero', 'hat-top-teal', 'glasses-round-red', 'hat-top-ink-x', ''])
     expect(avatarArt(`a1b2c3d4.${s}`, 'bot')).toEqual(face);
   expect(parseAccessory('toString')).toBeNull();
 });
 
 it('lets the hub store only seeds the web can draw', () => {
-  for (const s of ['abcd', 'a1b2c3d4.hat', 'a1b2c3d4.hat-fedora-red', 'a1b2c3d4.sunglasses-aviator', 'a1b2c3d4.partyhat-dotted'])
+  for (const s of ['abcd', 'a1b2c3d4.hat', 'a1b2c3d4.hat-fedora-red', 'a1b2c3d4.sunglasses-aviator', 'a1b2c3d4.sunglasses-heart-pink', 'a1b2c3d4.glasses-cateye', 'a1b2c3d4.partyhat-dotted'])
     expect(validAvatarSeed(s)).toBe(true);
-  for (const s of ['abc', 'a1b2c3d4.', 'a1b2c3d4.cape', 'a1b2c3d4.sunglasses-classic-ink', 'a1b2c3d4.hat-top-teal', 'a1b2c3d4.hat.top', 'a b c d', 'a1b2c3d4.constructor'])
+  for (const s of ['abc', 'a1b2c3d4.', 'a1b2c3d4.cape', 'a1b2c3d4.glasses-round-ink', 'a1b2c3d4.hat-top-teal', 'a1b2c3d4.hat.top', 'a b c d', 'a1b2c3d4.constructor'])
     expect(validAvatarSeed(s)).toBe(false);
   for (let i = 0; i < 200; i++) expect(validAvatarSeed(randomSeed())).toBe(true);
 });
