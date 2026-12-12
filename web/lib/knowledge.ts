@@ -16,10 +16,6 @@ export const searchQuery = (q: string) => (q.trim().length >= 2 ? q.trim() : und
 export const isFillingIn = (data: Pick<GraphEntries, 'entries' | 'counts'>) =>
   data.entries.length === 0 && Object.values(data.counts).every((n) => !n);
 
-/** `entries` by kind, in KNOWLEDGE_KINDS order, empty kinds left out. */
-export const groupByKind = (entries: GraphEntry[]) =>
-  KNOWLEDGE_KINDS.map((kind) => ({ kind, entries: entries.filter((e) => e.kind === kind) })).filter((g) => g.entries.length > 0);
-
 /** `entries` with each id once, first one kept (a merged group can show up twice). */
 export const dedupe = (entries: GraphEntry[]) => entries.filter((e, i) => entries.findIndex((x) => x.id === e.id) === i);
 
@@ -102,12 +98,6 @@ export const sourceLinks = (ws: string, sources: GraphEntry['sources']) =>
         href: channelHref(ws, s.channelId, { ...(s.thread ? { thread: s.thread } : {}), ...(m ? { at: m } : {}) }),
       })),
     );
-
-/** The drawer's breadcrumbs after visiting `id`: back to it when it's already on the trail, else onto the end (the last `max` kept). */
-export function trailTo(trail: string[], id: string, max = 8): string[] {
-  const at = trail.indexOf(id);
-  return at >= 0 ? trail.slice(0, at + 1) : [...trail, id].slice(-max);
-}
 
 /** Connections by relation, in the hub's order; a neighbour past the node cap (no entry in `nodes`) is left out. */
 export function connectionGroups(details: Pick<GraphNodeDetails, 'neighbours' | 'nodes'>) {

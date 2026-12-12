@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionGroups, entryUrl, isMissing, sourceLinks, trailTo } from '../web/lib/knowledge.js';
+import { connectionGroups, entryUrl, isMissing, sourceLinks } from '../web/lib/knowledge.js';
 
 const entry = (id: string) => ({ id, workspaceId: 'w', kind: 'topic' as const, title: `T ${id}`, sources: [] });
 
@@ -7,14 +7,6 @@ describe('knowledge drawer', () => {
   it('isMissing: 404/403 mean gone, an outage does not', () => {
     expect([404, 403].every(isMissing)).toBe(true);
     expect([500, 502, 503, 401].some(isMissing)).toBe(false);
-  });
-
-  it('trailTo appends, cuts back on revisit, and caps length', () => {
-    expect(trailTo([], 'a')).toEqual(['a']);
-    expect(trailTo(['a', 'b'], 'c')).toEqual(['a', 'b', 'c']);
-    expect(trailTo(['a', 'b', 'c'], 'a')).toEqual(['a']);
-    expect(trailTo(['a', 'b'], 'b')).toEqual(['a', 'b']);
-    expect(trailTo(['a', 'b', 'c'], 'd', 3)).toEqual(['b', 'c', 'd']);
   });
 
   it('connectionGroups groups by relation and drops unknown ids and empty groups', () => {
