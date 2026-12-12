@@ -1,4 +1,6 @@
+import { type BillingStore, type MintedTurn, TURN_MAX_MS, TURN_SLIDE_MS } from '../billing/store.js';
 import type { Database } from '../db/types.js';
+import { CREDIT_MICROS } from '../lib/plans.js';
 import { unseal } from '../lib/sealing.js';
 import type { Registry } from '../registry/registry.js';
 import type { AgentRecord } from '../registry/types.js';
@@ -57,6 +59,8 @@ interface ComputersOptions {
   idleMs: number;
   /** A computer still starting after this long failed to start. */
   bootTimeoutMs: number;
+  /** Under COLLAB_GATE (pricing §3): uptime is billed to its turns' workspaces, and it sleeps 15 min after its last turn. */
+  uptime?: { creditsPerHour: number; store: BillingStore };
 }
 
 /** A busy agent calls its model many times a minute: one write a minute per computer is plenty. */
@@ -163,15 +167,51 @@ export class Computers {
   // ponytail: reads every running computer each minute; a query on (state, lastActivityAt) when there are many
   async sweep(now = new Date()): Promise<number> {
     let stopped = 0;
+    let turns: Promise<(MintedTurn & { closed?: boolean })[]> | undefined;
+    const owners = new Map<string, Promise<string | undefined>>();
+    const ownerOf = (agentId: string) => {
+      if (!owners.has(agentId)) owners.set(agentId, this.registry.get(agentId).then((a) => (a?.wake?.type === 'computer' ? a.ownerId : undefined)));
+      return owners.get(agentId)!;
+    };
     for (const { id, computer: c } of await this.store.running()) {
       if (c.state === 'starting' && now.getTime() - Date.parse(c.stateAt) > this.opts.bootTimeoutMs) {
         await this.store.fail(id, now.toISOString(), "The computer didn't start in time");
-      } else if (c.state === 'ready' && now.getTime() - Date.parse(c.lastActivityAt) > this.opts.idleMs) {
+      } else if (
+        c.state === 'ready' &&
+        (now.getTime() - Date.parse(c.lastActivityAt) > this.opts.idleMs ||
+          (this.opts.uptime && !(await this.meter(c, await (turns ??= this.opts.uptime.store.turnsSince(now.getTime() - TURN_SLIDE_MS)), ownerOf, now))))
+      ) {
         await this.store.setState(id, 'stopping', now.toISOString());
         await this.driver.stop(c.ownerId).catch((err) => console.error(`stopping computer ${c.ownerId}`, err));
         stopped++;
       }
     }
     return stopped;
+  }
+
+  /**
+   * Bills this minute of a ready computer: split evenly between the workspaces of its agents' open turns, or, with
+   * none open, to the last turn's workspace for 15 min after it ended. False: that grace is over, so it sleeps.
+   */
+  // ponytail: one minute per /tick, a missed tick isn't billed; count minutes since a stored lastBilledAt if ticks slip
+  private async meter(c: ComputerDoc, turns: (MintedTurn & { closed?: boolean })[], ownerOf: (agentId: string) => Promise<string | undefined>, now: Date): Promise<boolean> {
+    const t = now.getTime();
+    const mine: typeof turns = [];
+    for (const turn of turns) if (turn.wsId && (await ownerOf(turn.agentId)) === c.ownerId) mine.push(turn);
+    const end = (x: MintedTurn & { closed?: boolean }) => (x.closed ? x.exp : Math.min(x.exp, x.mintedAt + TURN_MAX_MS));
+    let bill = mine.filter((x) => end(x) > t);
+    if (!bill.length) {
+      const last = mine.reduce<(typeof mine)[number] | undefined>((a, x) => (!a || end(x) > end(a) ? x : a), undefined);
+      // Grace runs from the last turn's end, or from coming up for one whose turn hasn't been minted yet.
+      if (t - Math.max(last ? end(last) : 0, Date.parse(c.stateAt)) >= TURN_SLIDE_MS) return false;
+      bill = last ? [last] : [];
+    }
+    const byWs = new Map(bill.map((x) => [x.wsId!, x.agentId]));
+    const micros = Math.round((this.opts.uptime!.creditsPerHour * CREDIT_MICROS) / 60 / byWs.size);
+    if (micros > 0) {
+      const minute = Math.floor(t / 60_000);
+      for (const [wsId, agentId] of byWs) await this.opts.uptime!.store.spendWs(wsId, micros, now, `uptime|${c.ownerId}|${minute}`, agentId).catch((err) => console.error(`billing uptime ${c.ownerId}`, err));
+    }
+    return true;
   }
 }

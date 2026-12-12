@@ -104,7 +104,7 @@ export class WakeService {
     if (!this.fireDue(last, waiting[0]!)) return false;
     const claimed = await this.registry.claimFire(agent.id, last?.at);
     if (!claimed) return false;
-    await this.fire({ ...agent, wake: claimed }, wakeText(agent.name, waiting.length, from));
+    await this.fire({ ...agent, wake: claimed }, wakeText(agent.name, waiting.length, from), last);
     return true;
   }
 
@@ -149,10 +149,15 @@ export class WakeService {
   }
 
   /** One fire of the agent's Routine (claimFire has just recorded it), and how it went, kept for its owner. */
-  private async fire(agent: AgentRecord, text: string): Promise<WakeCheck> {
+  private async fire(agent: AgentRecord, text: string, previous?: { at: string; ok: boolean }): Promise<WakeCheck> {
     const at = agent.wake!.lastFire!.at;
     try {
-      const { sessionUrl } = await this.waker!.fire(agent, text);
+      const { sessionUrl, skipped } = await this.waker!.fire(agent, text);
+      // Nothing started (no turn to run): hand the claim back, so the next message that can mint a turn fires at once.
+      if (skipped) {
+        await this.registry.unclaimFire(agent.id, at, previous);
+        return { ok: true };
+      }
       await this.registry.recordFire(agent.id, at, { sessionUrl });
       return { ok: true, ...(sessionUrl ? { sessionUrl } : {}) };
     } catch (err) {

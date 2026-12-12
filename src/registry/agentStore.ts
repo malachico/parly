@@ -308,6 +308,15 @@ export class AgentStore {
     });
   }
 
+  async unclaimFire(agentId: string, at: string, previous: Fire | undefined): Promise<void> {
+    const ref = this.col.doc(agentId);
+    await this.db.runTransaction(async (tx) => {
+      const wake = (await tx.get(ref)).get('wake') as WakeRecord | undefined;
+      if (wake?.lastFire?.at !== at) return;
+      tx.update(ref, { 'wake.lastFire': previous ?? FieldValue.delete() });
+    });
+  }
+
   async recordFire(agentId: string, at: string, result: { sessionUrl?: string } | { problem: string }): Promise<void> {
     const ok = !('problem' in result);
     const ref = this.col.doc(agentId);

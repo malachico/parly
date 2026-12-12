@@ -983,6 +983,11 @@ export class Registry {
     return this.agentStore.failConversationFires(agentId, at, conversations);
   }
 
+  /** A fire claimed at `at` that started nothing: the last fire is `previous` again. */
+  async unclaimFire(agentId: string, at: string, previous: { at: string; ok: boolean } | undefined): Promise<void> {
+    return this.agentStore.unclaimFire(agentId, at, previous);
+  }
+
   /** How a fire went: its session, or why it failed (shown to the owner until a fire works). */
   async recordFire(agentId: string, at: string, result: { sessionUrl?: string } | { problem: string }): Promise<void> {
     return this.agentStore.recordFire(agentId, at, result);

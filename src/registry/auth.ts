@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { isAlreadyExists, toMillis } from '../db/types.js';
 import { HubError, PlanLimitError } from '../lib/errors.js';
 import { domainOf, FREE_MAIL_DOMAINS } from '../lib/domains.js';
+import { isDisposable } from '../lib/disposableDomains.js';
 import { BoundedMap } from '../lib/boundedMap.js';
 import { cleanName } from './fields.js';
 import { hashPassword, MAX_PASSWORD, MIN_PASSWORD, verifyPassword } from './password.js';
@@ -96,6 +97,7 @@ export async function personFor(registry: Registry, verified: GoogleProfile, cli
   let agent = await findPerson(registry, profile);
   let created = false;
   if (!agent) {
+    if (registry.collabGate && registry.plans && isDisposable(domainOf(profile.email))) throw new HubError('forbidden', 'Sign up with a permanent email address');
     agent = await createGoogleHuman(registry, profile.email, profile.name, clientIp);
     created = true;
   }
@@ -151,6 +153,8 @@ export async function setupOwner(registry: Registry, input: { setupSecret?: stri
 
 /** Self-hosted: anyone signs up with email + password. */
 export async function signUpWithPassword(registry: Registry, input: { email?: string; name?: string; password?: string }, clientIp?: string) {
+  // §11: the hosted hub signs up with Google only.
+  if (registry.collabGate && registry.plans) throw new HubError('forbidden', 'Sign up with Google');
   await requirePasswordLogin(registry, clientIp);
   const email = normalizeEmail(String(input.email ?? ''));
   checkPassword(input.password);

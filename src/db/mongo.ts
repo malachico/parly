@@ -550,6 +550,8 @@ export const MONGO_INDEXES: { collection: string; keys: Record<string, 1 | -1> }
   { collection: 'status_log', keys: { agentId: 1, at: -1 } },
   { collection: 'delegated_actions', keys: { personId: 1, at: -1 } },
   { collection: 'cursors', keys: { agentId: 1, handedUntilMs: 1 } },
+  // Computer uptime meter: turns live or ended recently (billing/store.ts turnsSince).
+  { collection: 'turns', keys: { exp: 1 } },
   { collection: 'agentUsage', keys: { period: 1, micros: -1 } },
   { collection: 'agentUsage', keys: { agentId: 1, period: 1 } },
   // Live activity: by agent / conversation / channel (equality only, no sort) and the feed by time.

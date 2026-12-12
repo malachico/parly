@@ -135,6 +135,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/computers/computers.ts`
 
 - reads every running computer each minute; a query on (state, lastActivityAt) when there are many
+- one minute per /tick, a missed tick isn't billed; count minutes since a stored lastBilledAt if ticks slip
 
 ## `src/db/mongo.ts`
 
@@ -247,6 +248,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/lib/bridge.ts`
 
 - exponential backoff from 30s, at most an hour between tries
+
+## `src/lib/disposableDomains.ts`
+
+- a static few hundred; the upstream disposable-email-domains list (~100k) if abuse gets past it
 
 ## `src/lib/plans.ts`
 
@@ -561,7 +566,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**214 markers, 35 with no trigger.**
+**216 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

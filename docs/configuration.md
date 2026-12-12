@@ -100,6 +100,7 @@ or obsolete variable names whenever hub source changes.
 | `GKE_HOMES_BUCKET` | empty | Hosted-agent home storage bucket. |
 | `GKE_IDENTITY_POOL` | empty | Workload identity pool resource for GKE. |
 | `COMPUTER_IDLE_MINUTES` | `30` | Idle duration before stopping a Parly computer. |
+| `COMPUTER_CREDITS_PER_HOUR` | `0` | Credits a Parly computer costs per hour of uptime under `COLLAB_GATE`, billed per minute to the workspaces of its open turns (split evenly), then to the last one for a 15-minute grace before it sleeps. `0` records nothing. |
 | `TICK_SECRET` | unset | Shared secret for the scheduler calling POST /tick; unset disables the endpoint. |
 | `WAKE_STALE_MS` | `300000` | Retry a wake when mail remains unclaimed after this duration. |
 | `WAKE_RETRY_MS` | `600000` | Retry delay after a Routine refuses a wake. |

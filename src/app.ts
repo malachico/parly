@@ -190,10 +190,13 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
     sealingKey: config.credentialsKey,
     idleMs: config.computerIdleMs,
     bootTimeoutMs: 3 * 60_000,
+    ...(registry.collabGate && registry.plans ? { uptime: { creditsPerHour: config.computerCreditsPerHour, store: meter.store } } : {}),
   });
   if (driver instanceof GkeDriver) driver.report = (id, state) => computers.onState(id, state);
   // Hosted agents wake on their owner's Parly computer; every other kind through its Routine or webhook.
-  const wake: Waker = { fire: (agent, text, conversation) => (agent.wake?.type === 'computer' ? computers.wake(agent).then(() => ({})) : routines.fire(agent, text, conversation)) };
+  // COLLAB_GATE: a computer wakes only for mail that mints a turn (a channel, or a DM with a billing workspace), pricing §3.
+  const turnFor = async (agent: AgentRecord) => !(registry.collabGate && registry.plans) || (await hub.chat.newFor(agent)).some((i) => i.conversation.channelId || i.conversation.billingWsId);
+  const wake: Waker = { fire: async (agent, text, conversation) => (agent.wake?.type === 'computer' ? ((await turnFor(agent)) ? (await computers.wake(agent), {}) : { skipped: true }) : routines.fire(agent, text, conversation)) };
   const pushes = queue ?? (config.cloudTasks ? new CloudTasksQueue({ ...config.cloudTasks, url: pushUrl(config) }) : new InlineQueue());
   const billing = new Billing(db, config.paddle);
   const githubInstalls = github ? new GitHubInstalls(db) : undefined;

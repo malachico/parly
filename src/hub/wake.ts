@@ -13,8 +13,11 @@ import type { AgentRecord, WakeRecord } from '../registry/types.js';
  * https://platform.claude.com/docs/en/api/claude-code/routines-fire (experimental; each fire is a new session).
  */
 export interface Waker {
-  /** One fire. Resolves with the session it started (when Claude says), or rejects with a reason for the owner. */
-  fire(agent: AgentRecord, text: string, conversation?: string): Promise<{ sessionUrl?: string }>;
+  /**
+   * One fire. Resolves with the session it started (when Claude says), or rejects with a reason for the owner.
+   * `skipped`: nothing was started (a computer with no turn to run), so the fire doesn't count.
+   */
+  fire(agent: AgentRecord, text: string, conversation?: string): Promise<{ sessionUrl?: string; skipped?: boolean }>;
 }
 
 /** The only host a trigger token is ever sent to. */

@@ -135,6 +135,8 @@ export interface HubConfig {
   telegram?: { botToken: string; webhookSecret: string };
   /** A Parly computer with no work for this long is stopped (COMPUTER_IDLE_MINUTES). */
   computerIdleMs: number;
+  /** Credits a hosted computer costs per hour of uptime, billed per minute to its turns' workspaces (COMPUTER_CREDITS_PER_HOUR, with COLLAB_GATE). 0: not billed. */
+  computerCreditsPerHour: number;
   /** Shared with the scheduler job that calls POST /tick every minute; unset: no /tick. */
   tickSecret?: string;
   /** OAuth Web client ID; Google sign-in credentials must be issued for it. Unset disables Google sign-in. */
@@ -308,6 +310,7 @@ export function loadConfig(): HubConfig {
         }
       : undefined,
     computerIdleMs: num('COMPUTER_IDLE_MINUTES', 30) * 60_000,
+    computerCreditsPerHour: num('COMPUTER_CREDITS_PER_HOUR', 0, true),
     googleClientId: process.env.GOOGLE_CLIENT_ID || undefined,
     googleAuthDev: devAuth(),
     googleAuthLimitPerHour: num('GOOGLE_AUTH_LIMIT_PER_HOUR', 60),

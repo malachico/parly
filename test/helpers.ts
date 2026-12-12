@@ -112,6 +112,7 @@ export function testConfig(overrides: Partial<HubConfig> = {}): HubConfig {
     graphChannelQuietMinutes: 30,
     graphThreadQuietMinutes: 5,
     computerIdleMs: 30 * 60_000,
+    computerCreditsPerHour: 0,
     githubAppSlug: 'parly-dev',
     ...overrides,
   };

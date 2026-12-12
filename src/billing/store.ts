@@ -897,13 +897,18 @@ export class BillingStore {
     return open === id ? { ...turn, id } : undefined;
   }
 
-  /** The run ended: closed for good (a racing slideTurn only moves exp, never clears this). */
+  /** The run ended: closed for good (a racing slideTurn only moves exp, never clears this). exp stays the close time: the computer meter's grace starts there. */
   async closeTurn(id: string): Promise<void> {
-    await this.db.collection(MINTED_TURNS).doc(id).set({ closed: true, exp: 0 }, { merge: true });
+    await this.db.collection(MINTED_TURNS).doc(id).set({ closed: true, exp: Date.now() }, { merge: true });
   }
 
   async slideTurn(id: string, exp: number): Promise<void> {
     await this.db.collection(MINTED_TURNS).doc(id).set({ exp }, { merge: true });
+  }
+
+  /** Minted turns live, or ended, after `since` (ms): what the computer uptime meter bills. */
+  async turnsSince(since: number): Promise<(MintedTurn & { closed?: boolean })[]> {
+    return (await this.db.collection(MINTED_TURNS).where('exp', '>', since).get()).docs.map((d) => ({ ...(d.data() as Omit<MintedTurn, 'id'>), id: d.id }));
   }
 
   async getAgentUsage(agentId: string, period: string): Promise<AgentUsage> {
