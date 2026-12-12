@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { ALREADY_EXISTS, FieldValue, type Op, Timestamp } from './types.js';
-import { type ClientSession, type Db, type Document, MongoClient, MongoError, type Sort } from 'mongodb';
+import { type ClientSession, type Db, type Document, MongoClient, MongoError, MongoTopologyClosedError, type Sort } from 'mongodb';
 
 /**
  * The document-store API the stores use (collections, doc refs, queries, transactions), over MongoDB.
@@ -438,6 +438,7 @@ export class MongoDatabase {
   async execute<T>(fn: () => Promise<T>): Promise<T> {
     try { await this.ready(); return await fn(); }
     catch (error) {
+      reconnectIfClosed(this.client, error);
       // Driver metadata and connection error messages can contain credentials.
       // Embed only name/code/codeName (never credential-bearing) so failures aren't opaque.
       if (error instanceof MongoError) {
@@ -650,6 +651,15 @@ export async function backfillCompanyKind(db: Db): Promise<void> {
   } catch (error) {
     console.error('billing: company kind backfill failed', error instanceof Error ? error.message : error);
   }
+}
+
+/**
+ * A failed first connect (no primary, selection timeout) closes the driver's topology but leaves it attached, and
+ * autoConnect only runs when there is none, so every later op throws MongoTopologyClosedError until restart
+ * (mongodb 7.9.1). connect() builds a fresh topology; its lock dedupes concurrent calls.
+ */
+export function reconnectIfClosed(client: Pick<MongoClient, 'connect'>, error: unknown) {
+  if (error instanceof MongoTopologyClosedError) client.connect().catch(() => {});
 }
 
 const clients = new Map<string, { uri: string; client: MongoClient; users: number }>();

@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { Db } from 'mongodb';
 import { parseKey } from './chat.js';
+import { reconnectIfClosed } from '../db/mongo.js';
 
 /** Something changed in a conversation on this instance: a message stored, or someone's live activity there. */
 export interface Change {
@@ -94,7 +95,7 @@ export function toChange(ev: StreamEvent): Change | undefined {
  * at once. On any error it logs, backs off (up to maxMs) and reopens, waking every loop to re-read what the gap missed;
  * the poll in watch() covers the gap. Returns stop().
  */
-export function follow(open: () => Stream, minMs = 1000, maxMs = 30_000): () => void {
+export function follow(open: () => Stream, minMs = 1000, maxMs = 30_000, onError?: (err: unknown) => void): () => void {
   let stopped = false;
   let stream: Stream | undefined;
   let retry: (() => void) | undefined;
@@ -112,6 +113,7 @@ export function follow(open: () => Stream, minMs = 1000, maxMs = 30_000): () => 
         if (!stopped) console.warn('change stream ended; reopening');
       } catch (err) {
         if (!stopped) console.error(`change stream failed; reopening in ${delay}ms (waits poll meanwhile)`, err);
+        onError?.(err);
       }
       await stream?.close().catch(() => {});
       if (stopped) break;
@@ -138,5 +140,5 @@ export function followMongo(db: Db): () => void {
     { $match: { 'ns.coll': { $in: ['messages', 'activity'] }, operationType: { $in: ['insert', 'replace'] } } },
     { $project: { ns: 1, 'fullDocument.conversationId': 1, 'fullDocument.channelId': 1, 'fullDocument.participants': 1, 'fullDocument.mentions': 1, 'fullDocument.to': 1 } },
   ];
-  return follow(() => db.watch<never, StreamEvent>(pipeline));
+  return follow(() => db.watch<never, StreamEvent>(pipeline), undefined, undefined, (err) => reconnectIfClosed(db.client, err));
 }

@@ -42,3 +42,17 @@ describe('notifier change stream', () => {
     w.close();
   });
 });
+
+describe('reconnectIfClosed', () => {
+  it('reconnects only after MongoTopologyClosedError', async () => {
+    const { MongoTopologyClosedError, MongoError } = await import('mongodb');
+    const { reconnectIfClosed } = await import('../src/db/mongo.js');
+    let calls = 0;
+    const client = { connect: async () => { calls++; return undefined as never; } };
+    reconnectIfClosed(client, new MongoError('no primary'));
+    reconnectIfClosed(client, new Error('x'));
+    expect(calls).toBe(0);
+    reconnectIfClosed(client, new MongoTopologyClosedError());
+    expect(calls).toBe(1);
+  });
+});
