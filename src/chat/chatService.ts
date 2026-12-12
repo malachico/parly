@@ -1086,12 +1086,16 @@ export class ChatService {
     // ponytail: per-stage ms in one log line, to see which read costs the time; drop once /conversations is fast
     const t0 = Date.now();
     const ms: Record<string, number> = {};
-    const timed = <T>(k: string, p: Promise<T>) => p.then((v) => ((ms[k] = Date.now() - t0 - (ms.conversationsOf ?? 0)), v));
-    const all = await this.conversationsOf(viewer);
-    ms.conversationsOf = Date.now() - t0;
-    const [cursors, channels, others] = await Promise.all([
+    let phase = t0;
+    const timed = <T>(k: string, p: Promise<T>) => p.then((v) => ((ms[k] = Date.now() - phase), v));
+    // Channels need only viewer.channels, so they load alongside conversationsOf rather than after it.
+    const [all, channels] = await Promise.all([
+      this.conversationsOf(viewer).then((v) => ((ms.conversationsOf = Date.now() - t0), v)),
+      this.registry.channelsById(viewer.channels ?? []).then((v) => ((ms.channelsById = Date.now() - t0), v)),
+    ]);
+    phase = Date.now();
+    const [cursors, others] = await Promise.all([
       timed('cursorsOf', this.store.cursorsOf(viewer.id, all.map((c) => c.id))),
-      timed('channelsById', this.registry.channelsById(viewer.channels ?? [])),
       timed('getMany', this.registry.getMany([...new Set(all.flatMap((c) => (c.kind === 'dm' ? c.participants : [])))].filter((id) => id !== viewer.id))),
     ]);
     const t1 = Date.now();
