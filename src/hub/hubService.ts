@@ -382,13 +382,8 @@ export class HubService {
 
   /** The web app's conversation list (see ChatService.conversations). */
   async conversationViews(viewer: AgentRecord, opts: { workspace?: string; limit?: number } = {}): Promise<ConversationView[]> {
-    const summaries = await this.chat.conversations(viewer, opts);
-    const others = summaries.flatMap((s) => (s.conversation.kind === 'dm' ? [dmWith(s.conversation.id, viewer.id)!] : []));
-    const [agents, channels] = await Promise.all([
-      this.registry.getMany(others),
-      this.registry.channelsById(summaries.flatMap((s) => (s.conversation.channelId ? [s.conversation.channelId] : []))),
-    ]);
-    const byId = new Map(agents.map((a) => [a.id, a]));
+    // Channels and DM peers come from the same reads conversations made (every channel row is one of viewer.channels).
+    const { summaries, channels, agents: byId } = await this.chat.conversationsWith(viewer, opts);
     return summaries.map(({ conversation: c, unread, mentions, thread }) => {
       const base = { last: { from: c.lastFromName, fromId: c.lastFrom, text: c.lastText, at: c.lastAt }, updatedAt: c.lastAt, unread, mentions, ...(thread ? { thread } : {}) };
       if (c.kind === 'channel') {

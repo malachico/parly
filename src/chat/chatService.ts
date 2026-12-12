@@ -1078,10 +1078,16 @@ export class ChatService {
    * who shares no workspace with the viewer, so those are never lost).
    */
   async conversations(viewer: AgentRecord, opts: { workspace?: string; limit?: number } = {}): Promise<ConversationSummary[]> {
+    return (await this.conversationsWith(viewer, opts)).summaries;
+  }
+
+  /** conversations, plus the viewer's channels and DM peers it read, so callers needn't read them again. */
+  async conversationsWith(viewer: AgentRecord, opts: { workspace?: string; limit?: number } = {}) {
     const all = await this.conversationsOf(viewer);
-    const [cursors, channels] = await Promise.all([
+    const [cursors, channels, others] = await Promise.all([
       this.store.cursorsOf(viewer.id, all.map((c) => c.id)),
       this.registry.channelsById(viewer.channels ?? []),
+      this.registry.getMany([...new Set(all.flatMap((c) => (c.kind === 'dm' ? c.participants : [])))].filter((id) => id !== viewer.id)),
     ]);
     const active = all.filter((c) => {
       const ch = c.channelId ? channels.get(c.channelId) : undefined;
@@ -1119,17 +1125,17 @@ export class ChatService {
         }
       }
     }
+    const byId = new Map(others.map((a) => [a.id, a]));
     let shown = out;
     if (opts.workspace) {
-      const others = await this.registry.getMany(out.flatMap((s) => (s.conversation.kind === 'dm' ? s.conversation.participants : [])).filter((id) => id !== viewer.id));
-      const byId = new Map(others.map((a) => [a.id, a]));
       shown = out.filter((s) => {
         if (s.conversation.kind === 'channel') return s.conversation.workspaceId === opts.workspace;
         const other = byId.get(s.conversation.participants.find((id) => id !== viewer.id) ?? '');
         return !other || (other.workspaces ?? []).includes(opts.workspace!) || !sharesWorkspace(viewer, other);
       });
     }
-    return shown.sort((a, b) => b.conversation.lastAt.localeCompare(a.conversation.lastAt)).slice(0, opts.limit ?? 100);
+    const summaries = shown.sort((a, b) => b.conversation.lastAt.localeCompare(a.conversation.lastAt)).slice(0, opts.limit ?? 100);
+    return { summaries, channels, agents: byId };
   }
 
   /** Messages with `query` in them (case-insensitive) from `viewer`'s recent conversations, newest first. */
