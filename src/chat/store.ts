@@ -592,16 +592,17 @@ export class ChatStore {
     await this.activityCol.doc(docId).update({ untilMs });
   }
 
+  // Live (unexpired) activity only: expired docs are never deleted, so reading them all cost ~2s per channel open.
   async listActivityByAgent(agentId: string): Promise<ActivityDoc[]> {
-    return (await this.activityCol.where('agentId', '==', agentId).get()).docs.map((d) => d.data() as ActivityDoc);
+    return (await this.activityCol.where('agentId', '==', agentId).where('untilMs', '>', Date.now()).get()).docs.map((d) => d.data() as ActivityDoc);
   }
 
   async listActivityByConversation(conversationId: string): Promise<ActivityDoc[]> {
-    return (await this.activityCol.where('conversationId', '==', conversationId).get()).docs.map((d) => d.data() as ActivityDoc);
+    return (await this.activityCol.where('conversationId', '==', conversationId).where('untilMs', '>', Date.now()).get()).docs.map((d) => d.data() as ActivityDoc);
   }
 
   async listActivityByChannel(channelId: string): Promise<ActivityDoc[]> {
-    return (await this.activityCol.where('channelId', '==', channelId).get()).docs.map((d) => d.data() as ActivityDoc);
+    return (await this.activityCol.where('channelId', '==', channelId).where('untilMs', '>', Date.now()).get()).docs.map((d) => d.data() as ActivityDoc);
   }
 
   /** Activity since `afterMs` in `channels` or with `agentId` among its participants, oldest first. */

@@ -552,9 +552,9 @@ export const MONGO_INDEXES: { collection: string; keys: Record<string, 1 | -1> }
   { collection: 'agentUsage', keys: { period: 1, micros: -1 } },
   { collection: 'agentUsage', keys: { agentId: 1, period: 1 } },
   // Live activity: by agent / conversation / channel (equality only, no sort) and the feed by time.
-  { collection: 'activity', keys: { agentId: 1 } },
-  { collection: 'activity', keys: { conversationId: 1 } },
-  { collection: 'activity', keys: { channelId: 1 } },
+  { collection: 'activity', keys: { agentId: 1, untilMs: 1 } },
+  { collection: 'activity', keys: { conversationId: 1, untilMs: 1 } },
+  { collection: 'activity', keys: { channelId: 1, untilMs: 1 } },
   { collection: 'activity', keys: { atMs: 1 } },
   { collection: 'activity', keys: { channelId: 1, atMs: 1 } },
   { collection: 'activity', keys: { participants: 1, atMs: 1 } },

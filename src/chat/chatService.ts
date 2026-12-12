@@ -880,6 +880,14 @@ export class ChatService {
     convP.catch(() => {});
     activityP.catch(() => {});
     chP.catch(() => {});
+    // The free-history cutoff needs only the workspace, known from the channel record already being read.
+    const fromP = (async () => {
+      const c = await convP;
+      if (!c) return undefined;
+      const ch = await chP;
+      return this.historyFrom({ workspaceId: c.workspaceId ?? ch?.workspaceId, channelId: ch ? undefined : c.channelId });
+    })();
+    fromP.catch(() => {});
     if (!(await this.canRead(viewer, id))) throw new HubError('not_found', `No conversation "${key}"`);
     const conv = await convP;
     // Nothing said yet (a thread nobody has answered): still say whether the viewer has opened it.
@@ -905,7 +913,7 @@ export class ChatService {
       })(),
     ]);
     let { messages, older } = got;
-    const from = await this.historyFrom(conv);
+    const from = await fromP;
     if (from && messages[0] && messages[0].at < from) {
       messages = messages.filter((m) => m.at >= from);
       older = false;
