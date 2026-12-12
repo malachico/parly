@@ -1,6 +1,7 @@
 'use server';
 
 import { agentKey, channelKey, hub, HubError, me, type Agent, type MessageView } from '../hub';
+import { hubFailure } from './helpers';
 
 /** `upgrade`: refused for a plan (HTTP 402): the composer links to billing. */
 type SendResult = { ok: true; key: string; message?: MessageView } | { ok: false; error: string; upgrade?: boolean };
@@ -107,8 +108,7 @@ export async function startUpload(input: { name: string; mediaType: string; size
     const res = await hub<{ file: { id: string }; upload: { url: string; headers: Record<string, string> } }>('/files', { method: 'POST', body: input });
     return { ok: true, id: res.file.id, url: res.upload.url, headers: res.upload.headers };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }
 
@@ -119,7 +119,6 @@ export async function completeUpload(id: string): Promise<{ ok: true } | { ok: f
     await hub(`/files/${encodeURIComponent(id)}/complete`, { method: 'POST', timeoutMs: 45_000 });
     return { ok: true };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }

@@ -1,9 +1,9 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { hub, HubError, type AgentDayView, type CanvasBox, type CanvasNote, type Channel } from '../hub';
+import { hub, type AgentDayView, type CanvasBox, type CanvasNote, type Channel } from '../hub';
 import { conversationRevalidateTarget, wsHref } from '../routes';
-import { attempt } from './helpers';
+import { attempt, hubFailure } from './helpers';
 
 // ---- crew canvas (PLAN-CANVAS.md) -------------------------------------------------------
 
@@ -19,8 +19,7 @@ export async function saveChannelCanvas(
     });
     return { ok: true, canvas: res.canvas };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }
 
@@ -60,8 +59,7 @@ export async function canvasMembershipChange(input: {
     revalidatePath(wsHref(input.ws), 'layout');
     return { ok: true };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }
 
@@ -74,8 +72,7 @@ export async function fetchAgentDay(
     const day = await hub<AgentDayView>(`/agents/${encodeURIComponent(agentId)}/day?${new URLSearchParams({ limit: '20', ...(before ? { before } : {}) })}`);
     return { ok: true, day };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }
 
@@ -96,8 +93,7 @@ export async function replyCanvasWaiting(
     revalidatePath(rev.path, rev.type);
     return { ok: true };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }
 
@@ -112,8 +108,7 @@ export async function markCanvasWaitingRead(
     revalidatePath(wsHref(ws), 'layout');
     return { ok: true };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }
 
@@ -155,8 +150,7 @@ export async function createCanvasTeam(
     revalidatePath(wsHref(ws), 'layout');
     return { ok: true, channelId };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }
 
@@ -174,8 +168,7 @@ export async function saveCanvasNote(ws: string, input: { text?: string; files?:
     revalidatePath(wsHref(ws), 'layout');
     return { ok: true, note: result.note };
   } catch (error) {
-    if (error instanceof HubError) return { ok: false, error: error.message };
-    throw error;
+    return hubFailure(error);
   }
 }
 
@@ -185,7 +178,6 @@ export async function deleteCanvasNote(ws: string, note: Pick<CanvasNote, 'id' |
     revalidatePath(wsHref(ws), 'layout');
     return { ok: true };
   } catch (error) {
-    if (error instanceof HubError) return { ok: false, error: error.message };
-    throw error;
+    return hubFailure(error);
   }
 }

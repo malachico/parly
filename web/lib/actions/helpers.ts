@@ -20,6 +20,12 @@ export async function attempt<T>(back: string, fn: () => Promise<T>): Promise<T>
   }
 }
 
+/** A hub error as an action's failed result; anything else is thrown on. */
+export function hubFailure(err: unknown): { ok: false; error: string } {
+  if (err instanceof HubError) return { ok: false, error: err.message };
+  throw err;
+}
+
 export async function setToken(value: string) {
   const [jar, requestHeaders] = await Promise.all([cookies(), headers()]);
   const { name, ...policy } = authCookie(requestHeaders.get('host') ?? '');

@@ -9,7 +9,7 @@ import { writeApps } from '../appAccounts';
 import { chatHref, WORKSPACE_COOKIE, wsHref } from '../routes';
 import { CHANNEL_TEMPLATES, agentName, type ChannelTemplate } from '../channelTemplates';
 import { rememberWorkspace } from './auth';
-import { attempt, channelDetails, field, setFlash, workspaceDetails } from './helpers';
+import { attempt, channelDetails, field, hubFailure, setFlash, workspaceDetails } from './helpers';
 
 export async function createWorkspace(form: FormData) {
   const workspace = await attempt('/?workspace=new', () => hub<Workspace>('/workspaces', { method: 'POST', body: { name: field(form, 'name') } }));
@@ -115,8 +115,7 @@ export async function createChannelFromTemplate(
   try {
     channel = await hub<Channel>(`/workspaces/${encodeURIComponent(ws)}/channels`, { method: 'POST', body: { name } });
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
   const id = encodeURIComponent(channel.id);
   const failed: TemplateFailure[] = [];
@@ -219,8 +218,7 @@ export async function generateTeamTemplate(description: string): Promise<{ ok: t
   try {
     return { ok: true, template: (await hub<{ template: ChannelTemplate }>('/me/team-template/generate', { method: 'POST', body: { description }, timeoutMs: MODEL_TIMEOUT_MS })).template };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }
 
@@ -229,8 +227,7 @@ export async function editTeamTemplate(template: ChannelTemplate, instruction: s
   try {
     return { ok: true, template: (await hub<{ template: ChannelTemplate }>('/me/team-template/edit', { method: 'POST', body: { template, instruction }, timeoutMs: MODEL_TIMEOUT_MS })).template };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }
 
@@ -279,8 +276,7 @@ export async function setThreadPublic(ws: string, channelId: string, post: strin
     revalidatePath(chatHref(ws, channelKey(channelId)), 'page');
     return { ok: true };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }
 
@@ -304,8 +300,7 @@ export async function updateThreadTask(ws: string, channelId: string, post: stri
     revalidatePath(chatHref(ws, channelKey(channelId)), 'page');
     return { ok: true };
   } catch (err) {
-    if (err instanceof HubError) return { ok: false, error: err.message };
-    throw err;
+    return hubFailure(err);
   }
 }
 
