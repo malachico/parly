@@ -1,6 +1,7 @@
 import { parseKey, threadKey } from '../chat/chat.js';
 import type { HubService } from '../hub/hubService.js';
 import { HubError } from '../lib/errors.js';
+import { textOf } from '../lib/wire.js';
 import type { AgentRecord } from '../registry/types.js';
 import { type MergedNode, mergedReadableGraph } from './acl.js';
 import { conversationFilter, type GraphEdgeDoc, type GraphNodeDoc, type GraphNodeKind } from './store.js';
@@ -31,7 +32,7 @@ export const findDecisions = (hub: HubService, caller: AgentRecord, query: strin
   searchEntries(hub, caller, query, { ...opts, kind: 'decision' });
 
 /** Entries (of `kind`, or any) matching `query` in the conversations the caller can read (or one channel of theirs), best match first. */
-async function searchEntries(hub: HubService, caller: AgentRecord, query: string, opts: { channel?: string; thread?: string; workspaceId?: string; limit?: number; kind?: GraphNodeKind } = {}): Promise<(MergedNode & { replacedBy?: string })[]> {
+async function searchEntries(hub: HubService, caller: AgentRecord, query: string, opts: { channel?: string; thread?: string; workspaceId?: string; limit?: number; kind?: GraphNodeKind; since?: string } = {}): Promise<(MergedNode & { replacedBy?: string })[]> {
   const { graph, graphSearch: search } = hub;
   if (!graph || !search) return [];
   const ch = opts.channel ? await hub.registry.resolveMemberChannel(caller, opts.channel) : undefined;
@@ -40,12 +41,16 @@ async function searchEntries(hub: HubService, caller: AgentRecord, query: string
   const results = await Promise.all(scopes.map((s) => search(s, query, { limit: SEARCH_POOL, kind: opts.kind })));
   // Only ids and scores from the hits: their titles and text are unchecked.
   const score = new Map(results.flatMap((r) => r.hits).filter((h) => !opts.kind || h.kind === opts.kind).map((h) => [h.nodeId, h.score]));
-  const docs = await graph.nodes(caller.workspaces, { _id: { $in: [...score.keys()] }, ...(opts.kind ? { kind: opts.kind } : {}) }, score.size || 1);
+  const docs = await graph.nodes(caller.workspaces, { _id: { $in: [...score.keys()] }, ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.since ? { createdAt: { $gte: opts.since } } : {}) }, score.size || 1);
   const { nodes } = await visible(hub, caller, docs);
   const page = nodes.sort((a, b) => (score.get(b.id) ?? 0) - (score.get(a.id) ?? 0)).slice(0, opts.limit ?? 10);
-  // A replaced decision names its replacement, when the caller can read where it was made. One edge read per page.
+  return withReplacedBy(hub, caller, page);
+}
+
+/** A replaced entry names its replacement, when the caller can read where it was made. One edge read per page. */
+async function withReplacedBy(hub: HubService, caller: AgentRecord, page: MergedNode[]): Promise<(MergedNode & { replacedBy?: string })[]> {
   const ids = page.flatMap((n) => n.sources.map((s) => s.nodeId));
-  const supersedes = ids.length ? await graph.edgesOf(caller.workspaces, ids, ids.length * 2, { kind: 'supersedes', to: { $in: ids }, fromConversationId: readableFilter(caller) }) : [];
+  const supersedes = ids.length && hub.graph ? await hub.graph.edgesOf(caller.workspaces, ids, ids.length * 2, { kind: 'supersedes', to: { $in: ids }, fromConversationId: readableFilter(caller) }) : [];
   const readable = supersedes.length ? await hub.chat.readableConversations(caller, supersedes.map((e) => e.fromConversationId)) : new Set<string>();
   const replacedBy = new Map(supersedes.filter((e) => readable.has(e.fromConversationId)).map((e) => [e.to, e.from]));
   return page.map((n) => {
@@ -99,24 +104,50 @@ async function edgesAmong(hub: HubService, caller: AgentRecord, entries: MergedN
   return (await visible(hub, caller, docs, edges)).edges.filter((e) => kept.has(e.from) && kept.has(e.to)).map((e) => ({ kind: e.kind, from: e.from, to: e.to }));
 }
 
+type Quote = { messageId: string; conversationId: string; author: string; text: string; at: string };
+
 /** An entry as the explorer shows it: each source as the channel, thread and messages the web deep-links to. */
-const explorerNodeView = (n: MergedNode) => ({
-  id: n.id,
-  workspaceId: n.workspaceId,
-  kind: n.kind as GraphNodeKind,
-  title: n.title,
-  ...(n.sources.find((s) => s.text) ? { summary: n.sources.find((s) => s.text)!.text } : {}),
-  sources: n.sources.map((s) => {
-    const k = parseKey(s.conversationId);
-    return { channelId: k.kind === 'dm' ? '' : k.channelId, ...(k.kind === 'thread' ? { thread: k.post } : {}), messageIds: s.messageIds ?? [] };
-  }),
-});
+const explorerNodeView = (n: MergedNode & { replacedBy?: string; quotes?: Quote[] }) => {
+  const created = n.sources.map((s) => s.createdAt).filter((t): t is string => !!t).sort()[0];
+  return {
+    id: n.id,
+    workspaceId: n.workspaceId,
+    kind: n.kind as GraphNodeKind,
+    title: n.title,
+    ...(n.sources.find((s) => s.text) ? { summary: n.sources.find((s) => s.text)!.text } : {}),
+    ...(created ? { createdAt: created } : {}),
+    ...(n.replacedBy ? { replacedBy: n.replacedBy } : {}),
+    ...(n.quotes ? { quotes: n.quotes } : {}),
+    sources: n.sources.map((s) => {
+      const k = parseKey(s.conversationId);
+      return { conversationId: s.conversationId, channelId: k.kind === 'dm' ? '' : k.channelId, ...(k.kind === 'thread' ? { thread: k.post } : {}), messageIds: s.messageIds ?? [] };
+    }),
+  };
+};
+
+const QUOTES_PER_SOURCE = 3;
+const QUOTES_MAX = 10;
+const QUOTE_CHARS = 300;
+
+// A thread's root post lives in its channel, not in the thread.
+const fromSource = (m: { id: string; conversationId: string }, conversationId: string) => {
+  if (m.conversationId === conversationId) return true;
+  const k = parseKey(conversationId);
+  return k.kind === 'thread' && m.id === k.post && m.conversationId === `channel:${k.channelId}`;
+};
+
+/** What was said where an entry was recorded: each source message the caller can read, and only if it is in that source's conversation. */
+export async function quotesOf(hub: HubService, caller: AgentRecord, n: MergedNode): Promise<Quote[]> {
+  const wanted = n.sources.flatMap((s) => (s.messageIds ?? []).slice(0, QUOTES_PER_SOURCE).map((messageId) => ({ messageId, conversationId: s.conversationId }))).slice(0, QUOTES_MAX);
+  const got = await Promise.all(wanted.map((w) => hub.chat.readable(caller, w.messageId).then(({ message }) => (fromSource(message, w.conversationId) ? message : null), () => null)));
+  return got.flatMap((m) => (m ? [{ messageId: m.id, conversationId: m.conversationId, author: m.from, text: textOf(m).slice(0, QUOTE_CHARS), at: m.at }] : []));
+}
 
 /**
- * The caller's readable entries (of `kind`, in `channel` or one `workspace` of theirs), newest first, or best match first with `q`, and how many of each kind there are, with the edges between the entries returned.
+ * The caller's readable entries (of `kind`, in `channel` or one `workspace` of theirs, created since `since`: the newest copy counts, while `createdAt` shows the earliest readable one), newest first (most linked first with sort=linked), or best match first with `q`, and how many of each kind there are, with the edges between the entries returned.
  * `cursor` is an offset; search has no next page.
  */
-export async function listEntries(hub: HubService, caller: AgentRecord, args: { channel?: string; thread?: string; workspace?: string; kind?: GraphNodeKind; q?: string; limit: number; cursor?: number }) {
+export async function listEntries(hub: HubService, caller: AgentRecord, args: { channel?: string; thread?: string; workspace?: string; kind?: GraphNodeKind; q?: string; limit: number; cursor?: number; since?: string; sort?: 'recent' | 'linked' }) {
   if (args.thread && !args.channel) throw new HubError('invalid', 'A thread needs a channel.');
   const graph = hub.graph;
   if (!graph) return { entries: [], edges: [], counts: {}, nextCursor: null };
@@ -129,18 +160,19 @@ export async function listEntries(hub: HubService, caller: AgentRecord, args: { 
   // Counts come with the first page only; later pages keep the first page's.
   const counts = args.cursor ? {} : await graph.countByKind(workspaces, scope);
   if (args.q) {
-    const found = await searchEntries(hub, caller, args.q, { channel: args.channel, thread: args.thread, workspaceId: ws, kind: args.kind, limit: args.limit });
+    const found = await searchEntries(hub, caller, args.q, { channel: args.channel, thread: args.thread, workspaceId: ws, kind: args.kind, limit: args.limit, since: args.since });
     return { entries: found.map(explorerNodeView), edges: await edgesAmong(hub, caller, found), counts, nextCursor: null };
   }
   const skip = args.cursor ?? 0;
   // ponytail: offset paging, so a node updated between pages can repeat or be skipped; keyset on (updatedAt, _id) if that shows.
-  const page = await graph.nodes(workspaces, { ...scope, ...(args.kind ? { kind: args.kind } : {}) }, args.limit, { newestFirst: true, skip });
+  const filter = { ...scope, ...(args.kind ? { kind: args.kind } : {}), ...(args.since ? { createdAt: { $gte: args.since } } : {}) };
+  const page = args.sort === 'linked' ? await graph.linkedNodes(workspaces, filter, readableFilter(caller), args.limit, skip) : await graph.nodes(workspaces, filter, args.limit, { newestFirst: true, skip });
   const rank = new Map(page.map((n, i) => [n._id, i]));
   const { nodes } = await visible(hub, caller, await withReadableDupes(hub, caller, page));
   // A group may show up on more than one page (its members' updatedAt differ); within a page it is one entry, at its newest member.
   const at = (n: MergedNode) => Math.min(...n.sources.map((s) => rank.get(s.nodeId) ?? Infinity));
   const shown = nodes.filter((n) => at(n) < Infinity).sort((a, b) => at(a) - at(b));
-  return { entries: shown.map(explorerNodeView), edges: await edgesAmong(hub, caller, shown), counts, nextCursor: page.length === args.limit ? String(skip + page.length) : null };
+  return { entries: (await withReplacedBy(hub, caller, shown)).map(explorerNodeView), edges: await edgesAmong(hub, caller, shown), counts, nextCursor: page.length === args.limit ? String(skip + page.length) : null };
 }
 
 /**
@@ -169,10 +201,11 @@ export async function nodeDetails(hub: HubService, caller: AgentRecord, id: stri
     if (e.from === node.id && e.to !== node.id) (neighbours[e.kind] ??= []).push({ id: e.to, direction: 'out' });
     else if (e.to === node.id && e.from !== node.id) (neighbours[e.kind] ??= []).push({ id: e.from, direction: 'in' });
   }
+  const [marked, quotes] = await Promise.all([withReplacedBy(hub, caller, [...nodes.values()]), quotesOf(hub, caller, node)]);
   return {
-    node: explorerNodeView(node),
+    node: explorerNodeView({ ...marked[0]!, quotes }),
     neighbours,
-    nodes: [...nodes.values()].filter((n) => n.id !== node.id).map(explorerNodeView),
+    nodes: marked.slice(1).map(explorerNodeView),
     edges: kept.map((e) => ({ kind: e.kind, from: e.from, to: e.to })),
   };
 }

@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { channelKey, threadKey } from '../src/chat/chat.js';
+import { channelKey, dmKey, threadKey } from '../src/chat/chat.js';
 import type { GraphStore } from '../src/graph/store.js';
 import { crew, freePort, testConfig, testDb } from './helpers.js';
 
@@ -26,6 +26,7 @@ describe('graph explorer routes', () => {
   let channel: string;
   let privateChannel: string;
   let otherChannel: string;
+  let dm: string;
   const titlesOf = (nodes: { title: string }[]) => nodes.map((n) => n.title).sort();
 
   beforeAll(async () => {
@@ -51,6 +52,7 @@ describe('graph explorer routes', () => {
     await hub.registry.addToChannel(other.owner, other.channel.id, w.owner.id);
     await hub.registry.addToWorkspace(other.owner, other.workspace.id, both.agent.id);
     await hub.registry.addToChannel(other.owner, other.channel.id, both.agent.id);
+    dm = dmKey(member.agent.id, w.owner.id);
     tokens = { member: member.token, outsider: outsider.token, elsewhere: elsewhere.token, both: both.token };
     wsIds = { mine: w.workspace.id, other: other.workspace.id };
     otherChannel = other.channel.id;
@@ -104,7 +106,7 @@ describe('graph explorer routes', () => {
   it('entries: kind filter, channel scope and cursor paging', async () => {
     const decisions = await app.get(tokens.member, '/graph/entries?kind=decision');
     expect(titlesOf(decisions.body.entries)).toEqual(['Mongo secret migration plan', 'Use Mongo for storage']);
-    expect(decisions.body.entries.find((e: any) => e.id === ids.priv).sources).toEqual([{ channelId: privateChannel, thread: 'p1', messageIds: ['m2'] }]);
+    expect(decisions.body.entries.find((e: any) => e.id === ids.priv).sources).toEqual([{ channelId: privateChannel, thread: 'p1', conversationId: threadKey(privateChannel, 'p1'), messageIds: ['m2'] }]);
     expect(decisions.body.entries.find((e: any) => e.id === ids.pub)).toMatchObject({ kind: 'decision', summary: 'public reasoning', sources: [{ channelId: channel, messageIds: ['m1'] }] });
     expect(titlesOf((await app.get(tokens.member, `/graph/entries?channel=${privateChannel}`)).body.entries)).toEqual(['Mongo secret migration plan']);
     const p1 = await app.get(tokens.member, '/graph/entries?kind=doc&limit=20');
@@ -149,6 +151,40 @@ describe('graph explorer routes', () => {
     // Only edges with both ends on the page: decisions alone have the one between them.
     expect((await app.get(tokens.member, '/graph/entries?kind=decision')).body.edges).toEqual([{ kind: 'supersedes', from: ids.priv, to: ids.pub }]);
     expect((await app.get(tokens.outsider, '/graph/entries?kind=decision')).body.edges).toEqual([]);
+  });
+
+  it('entries: replacedBy only from a readable entry, since and sort=linked, bad values are 400', async () => {
+    const pub = (body: any) => body.entries.find((e: any) => e.id === ids.pub);
+    expect(pub((await app.get(tokens.member, '/graph/entries?kind=decision')).body).replacedBy).toBe(ids.priv);
+    expect(pub((await app.get(tokens.outsider, '/graph/entries?kind=decision')).body).replacedBy).toBeUndefined();
+    expect(pub((await app.get(tokens.member, '/graph/entries?kind=decision')).body).createdAt).toEqual(expect.any(String));
+    expect((await app.get(tokens.member, '/graph/entries?since=2999-01-01')).body.entries).toEqual([]);
+    expect((await app.get(tokens.member, '/graph/entries?since=2000-01-01&limit=100')).body.entries.length).toBe((await app.get(tokens.member, '/graph/entries?limit=100')).body.entries.length);
+    const linked = (await app.get(tokens.member, '/graph/entries?sort=linked&limit=100')).body.entries.map((e: any) => e.title);
+    expect(linked.sort()).toEqual((await app.get(tokens.member, '/graph/entries?limit=100')).body.entries.map((e: any) => e.title).sort());
+    // The outsider sees none of priv's links, so pub (linked to dana) outranks an unlinked entry.
+    const out = (await app.get(tokens.outsider, '/graph/entries?sort=linked&kind=decision')).body.entries;
+    expect(out[0].id).toBe(ids.pub);
+    expect((await app.get(tokens.member, '/graph/entries?since=nope')).status).toBe(400);
+    expect((await app.get(tokens.member, '/graph/entries?sort=nope')).status).toBe(400);
+  });
+
+  it('entries: a DM copy never appears in sources or counts, even for a DM member', async () => {
+    const graph = app.hub.graph as GraphStore;
+    const workspaceId = wsIds.mine;
+    await graph.upsertNode({ workspaceId, conversationId: channelKey(channel), kind: 'person', title: 'Rhea' });
+    await graph.upsertNode({ workspaceId, conversationId: dm, kind: 'person', title: 'Rhea', text: 'dm-only note' });
+    await graph.upsertNode({ workspaceId, conversationId: dm, kind: 'person', title: 'Quinn dm-only' });
+    const people = async (token: string) => (await app.get(token, '/graph/entries?kind=person&limit=100')).body;
+    const rhea = (body: any) => body.entries.find((e: any) => e.title === 'Rhea');
+    const mine = await people(tokens.member);
+    const out = await people(tokens.outsider);
+    for (const body of [mine, out]) {
+      expect(rhea(body).sources.map((s: any) => s.conversationId)).toEqual([channelKey(channel)]);
+      expect(body.counts.person).toBe(body.entries.length);
+      expect(JSON.stringify(body)).not.toContain('dm-only');
+    }
+    expect(out.counts.person).toBe(mine.counts.person);
   });
 
   it('node: summary, sources and neighbours by relation; unreadable or unknown is 404', async () => {

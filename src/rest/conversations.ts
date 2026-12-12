@@ -338,7 +338,8 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
 
   /**
    * The graph explorer's list: entries of every kind (or `kind`) in conversations you can read (or one `channel` or `workspace` of yours),
-   * newest first, or best match first for `q` (2+ characters). `limit` ≤ 100; `cursor` is the last page's `nextCursor`.
+   * newest first (`sort=linked`: most links you can see first), or best match first for `q` (2+ characters); `since` (a date) keeps entries created from then on.
+   * `limit` ≤ 100; `cursor` is the last page's `nextCursor`. Entries carry `createdAt`, and `replacedBy` when an entry you can read replaced them.
    * `counts` is entries per kind in the same scope, ignoring `kind` and `q`, on the first page only (`{}` with a `cursor`); `edges` are those between the entries returned. Empty when the graph is off.
    */
   router.get(
@@ -351,11 +352,16 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
       if (cursor !== undefined && !/^\d{1,9}$/.test(cursor)) throw new HubError('invalid', 'Bad cursor.');
       const q = (str(req.query.q) ?? '').trim().slice(0, 500);
       const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 50, 1), 100);
-      return listEntries(hub, agentOf(req)!, { channel: str(req.query.channel), thread: str(req.query.thread), workspace: str(req.query.workspace), kind: kind as GraphNodeKind | undefined, q: q.length >= 2 ? q : undefined, limit, cursor: cursor ? Number(cursor) : undefined });
+      const sinceArg = str(req.query.since);
+      if (sinceArg !== undefined && Number.isNaN(Date.parse(sinceArg))) throw new HubError('invalid', 'since must be a date.');
+      const since = sinceArg === undefined ? undefined : new Date(sinceArg).toISOString();
+      const sort = str(req.query.sort) ?? 'recent';
+      if (sort !== 'recent' && sort !== 'linked') throw new HubError('invalid', 'sort must be recent or linked.');
+      return listEntries(hub, agentOf(req)!, { channel: str(req.query.channel), thread: str(req.query.thread), workspace: str(req.query.workspace), kind: kind as GraphNodeKind | undefined, q: q.length >= 2 ? q : undefined, limit, cursor: cursor ? Number(cursor) : undefined, since, sort });
     }),
   );
 
-  /** One graph entry you can read, with its neighbours by relation; `depth=2` adds theirs (30 entries at most). 404 if you can't read it. */
+  /** One graph entry you can read, with its neighbours by relation and `quotes` from the source messages you can read; `depth=2` adds theirs (30 entries at most). 404 if you can't read it. */
   router.get(
     '/graph/node/:id',
     requireAgent,

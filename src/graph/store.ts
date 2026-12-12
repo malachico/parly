@@ -263,6 +263,28 @@ export class GraphStore {
       .sort(page.newestFirst ? { updatedAt: -1, _id: 1 } : { _id: 1 }).skip(page.skip ?? 0).limit(limit).toArray());
   }
 
+  /**
+   * Like nodes(), most-linked first: degree counts only edges whose other end is in a conversation matching `edgeConversations`,
+   * so hidden links don't sway the order. Unchecked: show them only through graph/acl.ts.
+   * ponytail: degree computed per request over every matching node (fine at ~1k nodes/edges); store a degree field or index edges.from/to when it isn't.
+   */
+  async linkedNodes(workspaceIds: string[], filter: Record<string, unknown>, edgeConversations: unknown, limit: number, skip = 0): Promise<GraphNodeDoc[]> {
+    if (!this.options.enabled) return [];
+    const side = (end: 'from' | 'to', other: 'fromConversationId' | 'toConversationId') => ({
+      $lookup: { from: EDGES, let: { id: '$_id' }, as: end, pipeline: [{ $match: { $expr: { $eq: [`$${end}`, '$$id'] }, workspaceId: { $in: workspaceIds }, [other]: edgeConversations } }, { $project: { _id: 1 } }] },
+    });
+    return this.db.execute(() => this.db.mongoDb.collection<GraphNodeDoc>(NODES).aggregate<GraphNodeDoc>([
+      { $match: { ...filter, workspaceId: { $in: workspaceIds } } },
+      side('from', 'toConversationId'),
+      side('to', 'fromConversationId'),
+      { $addFields: { deg: { $add: [{ $size: '$from' }, { $size: '$to' }] } } },
+      { $sort: { deg: -1, _id: 1 } },
+      { $skip: skip },
+      { $limit: limit },
+      { $project: { _id: 1, workspaceId: 1, conversationId: 1, kind: 1, title: 1, text: 1, canonicalId: 1, sourceMessageIds: 1, createdAt: 1, updatedAt: 1 } },
+    ]).toArray());
+  }
+
   /** How many entries (a canonical group counts once) of each kind match `filter` in `workspaceIds`. Unchecked: pass a filter no wider than the caller's ACL. */
   async countByKind(workspaceIds: string[], filter: Record<string, unknown>): Promise<Record<string, number>> {
     if (!this.options.enabled) return {};

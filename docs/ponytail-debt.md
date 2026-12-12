@@ -177,6 +177,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - soft cap (check, then record after the call), so concurrent extractions can overshoot by one call each; reserve-then-settle if that matters.
 - lexical only; compare entity embeddings with a cosine threshold once entity nodes are embedded.
 - matches against the 500 most recently updated entries of the kind, read then written, so two concurrent extractions can split one entity into two groups; a unique index on (workspaceId, kind, key) groups if that bites.
+- degree computed per request over every matching node (fine at ~1k nodes/edges); store a degree field or index edges.from/to when it isn't.
 
 ## `src/hub/canvasService.ts`
 
@@ -566,7 +567,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**216 markers, 35 with no trigger.**
+**217 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 
