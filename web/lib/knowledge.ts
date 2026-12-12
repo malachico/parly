@@ -1,4 +1,4 @@
-import type { GraphEntries, GraphEntry, GraphKind, GraphNodeDetails } from './actions/graph';
+import type { GraphEntries, GraphEntry, GraphKind, GraphNodeDetails, GraphQuote } from './actions/graph';
 import { channelHref, knowledgeHref } from './routes';
 
 /** The kinds the Knowledge page lists, in its order: skills have their own library. */
@@ -20,20 +20,66 @@ export const isFillingIn = (data: Pick<GraphEntries, 'entries' | 'counts'>) =>
 export const groupByKind = (entries: GraphEntry[]) =>
   KNOWLEDGE_KINDS.map((kind) => ({ kind, entries: entries.filter((e) => e.kind === kind) })).filter((g) => g.entries.length > 0);
 
+/** `entries` with each id once, first one kept (a merged group can show up twice). */
+export const dedupe = (entries: GraphEntry[]) => entries.filter((e, i) => entries.findIndex((x) => x.id === e.id) === i);
+
 /** A next page appended to `prev`: an entry already shown (a merged group can span pages) is not repeated. */
-export const appendPage = (prev: GraphEntry[], next: GraphEntry[]) => [...prev, ...next.filter((e) => !prev.some((p) => p.id === e.id))];
+export const appendPage = (prev: GraphEntry[], next: GraphEntry[]) => dedupe([...prev, ...next]);
+
+export const TIMES = ['7d', '30d', '90d'] as const;
+export type KnowledgeTime = (typeof TIMES)[number];
+export type KnowledgeSort = 'recent' | 'linked';
+
+/** The page's state from its URL: unknown values read as unset, so a hand-edited link still opens. */
+export function parseKnowledgeParams(p: URLSearchParams) {
+  const kind = p.get('kind');
+  const time = p.get('time');
+  return {
+    entry: p.get('entry') || undefined,
+    q: p.get('q') ?? '',
+    kind: (KNOWLEDGE_KINDS as readonly string[]).includes(kind ?? '') ? (kind as KnowledgeKind) : undefined,
+    time: (TIMES as readonly string[]).includes(time ?? '') ? (time as KnowledgeTime) : undefined,
+    sort: (p.get('sort') === 'linked' ? 'linked' : 'recent') as KnowledgeSort,
+  };
+}
+export type KnowledgeState = ReturnType<typeof parseKnowledgeParams>;
+
+/** The hub's `since` for a time chip: that many days back from `now`, or none for Any. */
+export const sinceOf = (time: KnowledgeTime | undefined, now = Date.now()) =>
+  time ? new Date(now - Number.parseInt(time, 10) * 86_400_000).toISOString() : undefined;
+
+/** What to ask the hub for the list in `s` (Load more adds its cursor). */
+export const listOpts = (s: Pick<KnowledgeState, 'kind' | 'q' | 'time' | 'sort'>, now = Date.now()) => ({
+  kind: s.kind,
+  q: searchQuery(s.q),
+  since: sinceOf(s.time, now),
+  sort: s.sort === 'linked' ? ('linked' as const) : undefined,
+});
+
+/** The Knowledge page URL with `changes` applied to the params in `search` (an empty value removes it). */
+export function knowledgeUrl(ws: string, search: string, changes: Record<string, string | undefined>): string {
+  const params = new URLSearchParams(search);
+  for (const [k, v] of Object.entries(changes)) {
+    if (v) params.set(k, v);
+    else params.delete(k);
+  }
+  const qs = params.toString();
+  return `${knowledgeHref(ws)}${qs ? `?${qs}` : ''}`;
+}
+
+/** A quote's "Open in chat" link: its message in the channel or thread; a DM (or a key it can't read) has none. */
+export function quoteHref(ws: string, q: Pick<GraphQuote, 'conversationId' | 'messageId'>): string | null {
+  const [type, a, b] = q.conversationId.split(':');
+  if (type === 'channel' && a) return channelHref(ws, a, { at: q.messageId });
+  if (type === 'thread' && a && b) return channelHref(ws, a, { thread: b, at: q.messageId });
+  return null;
+}
 
 /** Every kind's singular label, skills included (a neighbour can be one). */
 export const KIND_NAME: Record<GraphKind, string> = { decision: 'Decision', person: 'Person', topic: 'Topic', doc: 'Doc', skill: 'Skill' };
 
 /** The Knowledge page URL with `?entry=` set to `id` (or cleared), the other params in `search` kept. */
-export function entryUrl(ws: string, search: string, id: string | null): string {
-  const params = new URLSearchParams(search);
-  if (id) params.set('entry', id);
-  else params.delete('entry');
-  const qs = params.toString();
-  return `${knowledgeHref(ws)}${qs ? `?${qs}` : ''}`;
-}
+export const entryUrl = (ws: string, search: string, id: string | null) => knowledgeUrl(ws, search, { entry: id ?? undefined });
 
 /** Each source message as a chat link, in its thread when it has one (as the canvas opens a message); a DM (no channel) has none to give. */
 export const sourceLinks = (ws: string, sources: GraphEntry['sources']) =>

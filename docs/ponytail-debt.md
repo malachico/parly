@@ -465,10 +465,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - `no-trigger` a deleted app's rooms (appId, no app) show nowhere in the menu; they stay reachable by link.
 - `no-trigger` English label for "הפעל התראות"; the app has no i18n yet.
 
-## `web/components/Knowledge.tsx`
-
-- lines between pages are not drawn; ask the hub for edges among all loaded ids if that matters.
-
 ## `web/components/Composer.tsx`
 
 - `no-trigger` prefix-then-substring match over the member list; fine for channels of tens.
@@ -576,7 +572,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**223 markers, 36 with no trigger.**
+**222 markers, 36 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

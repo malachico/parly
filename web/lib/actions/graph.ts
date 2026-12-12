@@ -13,8 +13,16 @@ export type GraphEntry = {
   title: string;
   summary?: string;
   /** Where it was said: deep-link to `channelId` (and `thread`), the messages by id. */
-  sources: { channelId: string; thread?: string; messageIds: string[] }[];
+  sources: { channelId: string; thread?: string; conversationId?: string; messageIds: string[] }[];
+  createdAt?: string;
+  /** The entry that replaced this one, by id. */
+  replacedBy?: string;
+  /** The messages it came from, word for word (only on `graphNode`'s node). */
+  quotes?: GraphQuote[];
 };
+
+/** `conversationId` is a chat key: `channel:<id>`, `thread:<channel>:<post>` or `dm:...`. */
+export type GraphQuote = { messageId: string; conversationId: string; author: string; text: string; at: string };
 
 export type GraphEdge = { kind: string; from: string; to: string };
 
@@ -31,7 +39,7 @@ export type GraphNodeDetails = {
 };
 
 /** The explorer's list in workspace `ws`: newest first, or matching `q`; failed loads carry `error`. */
-export async function listGraphEntries(ws: string, opts: { channel?: string; thread?: string; kind?: GraphKind; q?: string; limit?: number; cursor?: string } = {}): Promise<GraphEntries> {
+export async function listGraphEntries(ws: string, opts: { channel?: string; thread?: string; kind?: GraphKind; q?: string; limit?: number; cursor?: string; since?: string; sort?: 'recent' | 'linked' } = {}): Promise<GraphEntries> {
   const params = new URLSearchParams({ workspace: ws });
   for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== '') params.set(k, String(v));
   return hub<GraphEntries>(`/graph/entries?${params}`).catch(() => ({ entries: [], edges: [], counts: {}, nextCursor: null, error: true }));
