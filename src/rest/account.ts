@@ -33,8 +33,14 @@ export function mySpend(meId: string, rows: { agentId: string; micros: number }[
 
 export function accountRoutes(router: Router, hub: HubService): void {
 
-  router.get('/health', (_req, res) => {
-    res.json({ ok: true });
+  // Pings Mongo, so an instance whose client is stuck (2026-12-12) reports 503 instead of a healthy 200.
+  router.get('/health', async (_req, res) => {
+    try {
+      await hub.registry.db.ping();
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
   });
 
   router.get(

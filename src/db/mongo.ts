@@ -251,7 +251,6 @@ export class MongoQuery {
 }
 
 class MongoCollection extends MongoQuery {
-  readonly mongo;
   constructor(
     readonly db: MongoDatabase,
     readonly id: string,
@@ -260,7 +259,10 @@ class MongoCollection extends MongoQuery {
   ) {
     super(undefined as unknown as MongoCollection);
     (this as { col: MongoCollection }).col = this;
-    this.mongo = db.mongoDb.collection(id);
+  }
+  /** Re-resolved per use, so a rebuilt client (MongoDatabase.recover) is picked up. */
+  get mongo() {
+    return this.db.mongoDb.collection(this.id);
   }
   get path() {
     return this.parent ? `${this.parent}/${this.id}` : this.id;
@@ -436,9 +438,10 @@ export class MongoDatabase {
     return this.initialized ??= ensureIndexes(this.mongoDb).then(() => backfillCompanyKind(this.mongoDb)).catch((error) => { this.initialized = undefined; throw error; });
   }
   async execute<T>(fn: () => Promise<T>): Promise<T> {
+    const client = this.client;
     try { await this.ready(); return await fn(); }
     catch (error) {
-      reconnectIfClosed(this.client, error);
+      this.recover(error, client);
       // Driver metadata and connection error messages can contain credentials.
       // Embed only name/code/codeName (never credential-bearing) so failures aren't opaque.
       if (error instanceof MongoError) {
@@ -470,11 +473,36 @@ export class MongoDatabase {
       throw error;
     }
   }
-  constructor(
-    readonly client: MongoClient,
-    readonly mongoDb: Db,
-    private readonly pool: { uri: string; users: number },
-  ) {}
+  constructor(private readonly pool: Pool, private readonly dbName: string) {}
+  get client() { return this.pool.client; }
+  get mongoDb() { return this.client.db(this.dbName); }
+  /**
+   * A failed connect (no primary during an election) can close the driver's topology but leave it attached, and
+   * autoConnect only runs when there is none, so every later op throws MongoTopologyClosedError until restart
+   * (mongodb 7.9.1; connect() on it did not help, 2026-12-12). So drop that client and build a fresh one for the next
+   * call. Single-flight: only the first caller holding the failed client swaps it. An ordinary selection timeout on a
+   * live topology is left to the driver. A client closed by terminate() stays closed: no rebuild after shutdown.
+   */
+  recover(error: unknown, failed: MongoClient = this.client) {
+    const topology = (failed as unknown as { topology?: { isDestroyed(): boolean } }).topology;
+    const closed = error instanceof MongoTopologyClosedError || topology?.isDestroyed();
+    if (!closed || this.pool.closed || this.pool.client !== failed) return;
+    console.error(`mongo: client unusable (${(error as Error)?.name}); rebuilding`);
+    this.pool.client = this.pool.make();
+    failed.close().catch(() => {});
+  }
+  /** For /health: a round trip to the server within `ms`. */
+  async ping(ms = 2000) {
+    const client = this.client;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        this.mongoDb.command({ ping: 1 }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('ping timed out')), ms); }),
+      ]);
+    } catch (error) { this.recover(error, client); throw error; }
+    finally { clearTimeout(timer); }
+  }
   collection(name: string) {
     return new MongoCollection(this, name);
   }
@@ -530,7 +558,7 @@ export class MongoDatabase {
   }
   async terminate() {
     // Pools are shared by adapters (test databases included).
-    if (--this.pool.users === 0) { clients.delete(this.pool.uri); await this.client.close(); }
+    if (--this.pool.users === 0) { this.pool.closed = true; clients.delete(this.pool.uri); await this.client.close(); }
   }
 }
 
@@ -655,16 +683,8 @@ export async function backfillCompanyKind(db: Db): Promise<void> {
   }
 }
 
-/**
- * A failed first connect (no primary, selection timeout) closes the driver's topology but leaves it attached, and
- * autoConnect only runs when there is none, so every later op throws MongoTopologyClosedError until restart
- * (mongodb 7.9.1). connect() builds a fresh topology; its lock dedupes concurrent calls.
- */
-export function reconnectIfClosed(client: Pick<MongoClient, 'connect'>, error: unknown) {
-  if (error instanceof MongoTopologyClosedError) client.connect().catch(() => {});
-}
-
-const clients = new Map<string, { uri: string; client: MongoClient; users: number }>();
+type Pool = { uri: string; users: number; client: MongoClient; make: () => MongoClient; closed?: boolean };
+const clients = new Map<string, Pool>();
 
 /** The document-store client over MongoDB. One connection pool per URI per process. */
 export function createMongoDb(uri: string, dbName = 'parly'): MongoDatabase {
@@ -679,7 +699,7 @@ export function createMongoDb(uri: string, dbName = 'parly'): MongoDatabase {
             ((k.startsWith('tlsallowinvalid') || k === 'tlsinsecure') && value.toLowerCase() !== 'false') ||
             (k === 'authmechanism' && value !== 'SCRAM-SHA-1' && value !== 'SCRAM-SHA-256')) throw new Error();
       }
-      pool = { uri, users: 0, client: new MongoClient(uri, {
+      const make = () => new MongoClient(uri, {
         ignoreUndefined: true, promoteBuffers: true,
         // Conservative pool/timeouts: Cloud Run runs many instances, each with its own pool, so keep per-instance
         // bounds small (total Atlas conns ≈ instances × (maxPoolSize+2) × members). The one change stream (followMongo)
@@ -690,10 +710,11 @@ export function createMongoDb(uri: string, dbName = 'parly'): MongoDatabase {
         // Let the driver negotiate the SCRAM mechanism (the prod Atlas user has only a SHA-1 verifier); TLS still enforced below.
         ...(!local ? { tls: true } : {}),
         tlsAllowInvalidCertificates: false, tlsAllowInvalidHostnames: false,
-      }) };
+      });
+      pool = { uri, users: 0, client: make(), make };
     } catch { throw fsError(3, 'Invalid or insecure MongoDB connection configuration'); }
     clients.set(uri, pool);
   }
   pool.users++;
-  return new MongoDatabase(pool.client, pool.client.db(dbName), pool);
+  return new MongoDatabase(pool, dbName);
 }

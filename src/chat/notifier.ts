@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { Db } from 'mongodb';
 import { parseKey } from './chat.js';
-import { reconnectIfClosed } from '../db/mongo.js';
+import type { MongoDatabase } from '../db/mongo.js';
 
 /** Something changed in a conversation on this instance: a message stored, or someone's live activity there. */
 export interface Change {
@@ -135,10 +135,11 @@ export function follow(open: () => Stream, minMs = 1000, maxMs = 30_000, onError
 }
 
 /** follow() on a Mongo replica set's new messages and activity (Atlas is one). Needs no index: a stream tails the oplog. */
-export function followMongo(db: Db): () => void {
+export function followMongo(db: MongoDatabase): () => void {
   const pipeline = [
     { $match: { 'ns.coll': { $in: ['messages', 'activity'] }, operationType: { $in: ['insert', 'replace'] } } },
     { $project: { ns: 1, 'fullDocument.conversationId': 1, 'fullDocument.channelId': 1, 'fullDocument.participants': 1, 'fullDocument.mentions': 1, 'fullDocument.to': 1 } },
   ];
-  return follow(() => db.watch<never, StreamEvent>(pipeline), undefined, undefined, (err) => reconnectIfClosed(db.client, err));
+  let open: Db | undefined;
+  return follow(() => (open = db.mongoDb).watch<never, StreamEvent>(pipeline), undefined, undefined, (err) => db.recover(err, open?.client));
 }

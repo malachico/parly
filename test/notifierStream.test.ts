@@ -6,7 +6,7 @@ import { testDb } from './helpers.js';
 it("a message written by another instance wakes this one's waits through the change stream", async () => {
   const db = testDb() as MongoDatabase;
   const w = watch((c) => c.conversationId === 'channel:far' && c.channelId === 'far');
-  const stop = followMongo(db.mongoDb);
+  const stop = followMongo(db);
   try {
     // A raw write, as another instance's store makes it: no changed() on this bus. Retried, since the stream opens lazily.
     let woke = false;

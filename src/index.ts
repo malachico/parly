@@ -10,7 +10,7 @@ if (!config.credentialsKey) console.warn(config.requireCredentialsKey ? 'CREDENT
 if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is required: set it to your MongoDB connection string (see docs/configuration.md)');
 const db = createMongoDb(process.env.MONGODB_URI);
 // Posts on other instances wake this one's waits at once.
-followMongo(db.mongoDb);
+followMongo(db);
 const { app, hub } = createApp({ db, config });
 
 const server = app.listen(config.port, () => {
