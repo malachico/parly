@@ -19,6 +19,8 @@ export interface AvatarShape {
   color?: string;
   /** Stroke width, when not the avatar's own. */
   width?: number;
+  /** A stroke color of its own (accessories). */
+  stroke?: string;
 }
 
 interface AvatarArt {
@@ -247,7 +249,7 @@ function top(r: Rand, b: Body, behind: AvatarShape[], front: AvatarShape[]) {
 }
 
 /** Eyes like the crew's: white, inked round, both pupils glancing the same way. */
-function eyes(r: Rand, b: Body, shapes: AvatarShape[]): number {
+function eyes(r: Rand, b: Body, shapes: AvatarShape[]): [number, (typeof BOT_EYES)[number]] {
   const ey = b.eyeY;
   const look = r() * Math.PI * 2;
   const far = r() < 0.2 ? 0 : 0.4 + r() * 0.6;
@@ -261,43 +263,44 @@ function eyes(r: Rand, b: Body, shapes: AvatarShape[]): number {
     if (sleepy) shapes.push({ d: `M${n(x - rx - 0.2)} ${n(y + 0.3)}A${n(rx + 0.2)} ${n(ry + 0.2)} 0 0 1 ${n(x + rx + 0.2)} ${n(y + 0.3)}Z`, fill: 'tint', width: 1.5 });
   };
   const gap = Math.min(4.6 + r() * 2.2, b.half - 5.4);
-  switch (pick(r, BOT_EYES)) {
+  const kind = pick(r, BOT_EYES);
+  switch (kind) {
     case 'pair':
       eye(20 - gap, ey, 3.3);
       eye(20 + gap, ey, 3.3);
-      return gap;
+      return [gap, kind];
     case 'big': {
       const g = Math.max(gap, 5);
       eye(20 - g, ey - 0.4, 4.1);
       eye(20 + g, ey - 0.4, 4.1);
-      return g;
+      return [g, kind];
     }
     case 'odd': {
       const big = r() < 0.5 ? -1 : 1;
       eye(20 + big * gap, ey - 0.5, 4);
       eye(20 - big * gap, ey + 0.3, 2.7);
-      return gap;
+      return [gap, kind];
     }
     case 'cyclops':
       eye(20, ey - 0.4, 5, 5.3);
-      return 4.5;
+      return [4.5, kind];
     case 'three':
       eye(20 - 6.2, ey + 0.4, 2.6);
       eye(20, ey - 1.6, 2.9);
       eye(20 + 6.2, ey + 0.4, 2.6);
-      return 6;
+      return [6, kind];
     case 'sleepy':
       eye(20 - gap, ey, 3.4, 3.6, true);
       eye(20 + gap, ey, 3.4, 3.6, true);
-      return gap;
+      return [gap, kind];
     case 'happy': {
       const arc = (x: number) => ({ d: smooth([[x - 2.6, ey + 1], [x, ey - 1.6], [x + 2.6, ey + 1]], false) });
       shapes.push(arc(20 - gap), arc(20 + gap));
-      return gap;
+      return [gap, kind];
     }
     case 'dots':
       shapes.push(dot(20 - gap, ey, 1.9), dot(20 + gap, ey, 1.9), { ...dot(20 - gap + 0.7, ey - 0.7, 0.6), fill: 'shine' }, { ...dot(20 + gap + 0.7, ey - 0.7, 0.6), fill: 'shine' });
-      return gap;
+      return [gap, kind];
   }
 }
 
@@ -342,12 +345,12 @@ function mouth(r: Rand, b: Body, shapes: AvatarShape[]) {
  * Bots are little creatures, like the crew on the login page: a body (blob, box, ghost, puffball…),
  * maybe ears or an antenna, white eyes with pupils, a mouth, sometimes cheeks.
  */
-function bot(r: Rand): { outline: string; fill: string; behind: AvatarShape[]; shapes: AvatarShape[] } {
+function bot(r: Rand): { outline: string; fill: string; behind: AvatarShape[]; shapes: AvatarShape[]; g: G } {
   const b = body(r, pick(r, BOT_BODIES));
   const behind: AvatarShape[] = [];
   const shapes: AvatarShape[] = [];
   top(r, b, behind, shapes);
-  const gap = eyes(r, b, shapes);
+  const [gap, kind] = eyes(r, b, shapes);
   mouth(r, b, shapes);
   if (r() < 0.5) {
     const x = Math.min(gap + 4, b.half - 3);
@@ -355,7 +358,8 @@ function bot(r: Rand): { outline: string; fill: string; behind: AvatarShape[]; s
     // Under the eyes and mouth.
     shapes.unshift(cheek(20 - x), cheek(20 + x));
   }
-  return { outline: b.outline, fill: b.fill, behind, shapes };
+  const g = { ey: b.eyeY, lx: 20 - gap, rx: 20 + gap, er: ER[kind] ?? 3.3, top: b.top, my: b.mouthY, half: b.half, one: kind === 'cyclops' };
+  return { outline: b.outline, fill: b.fill, behind, shapes, g };
 }
 
 const SKINS = ['#fde4d0', '#f8d5b8', '#efc29c', '#dca77c', '#bd855b', '#8f5d3d'] as const;
@@ -436,7 +440,7 @@ function hair(r: Rand, color: string, behind: AvatarShape[], front: AvatarShape[
   }
 }
 
-function human(r: Rand): { outline: string; shapes: AvatarShape[]; fill: string; behind: AvatarShape[]; skin: string } {
+function human(r: Rand): { outline: string; shapes: AvatarShape[]; fill: string; behind: AvatarShape[]; skin: string; g: G } {
   const skin = pick(r, SKINS);
   const hairColor = pick(r, HAIR_COLORS);
   const face = outline(loop(r, HX, HY, HRX, HRY, { power: 2.1, wobble: 0.02, count: 10, overshoot: 0.45 }), 10);
@@ -525,19 +529,167 @@ function human(r: Rand): { outline: string; shapes: AvatarShape[]; fill: string;
       shapes.push({ ...dot(6.6, 26.4, 1.1), color: '#f1c84b', width: 1 }, { ...dot(33.4, 26.4, 1.1), color: '#f1c84b', width: 1 });
       break;
   }
-  return { outline: face.stroke, fill: face.fill, behind, shapes, skin };
+  return { outline: face.stroke, fill: face.fill, behind, shapes, skin, g: HUMAN_G };
 }
 
 /** A random seed (8 url-safe characters), for offering new faces to pick from. Works in the browser and on the server. */
 export function randomSeed(): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(6));
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
+  const seed = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
+  if (Math.random() >= 0.3) return seed;
+  const any = <T>(xs: readonly T[]) => xs[Math.floor(Math.random() * xs.length)]!;
+  const acc = any(Object.keys(ACCESSORIES));
+  const { types, colors } = ACCESSORIES[acc]!;
+  return `${seed}.${acc}-${any(types)}${colors.length ? `-${any(colors)}` : ''}`;
 }
 
 /** The avatar for a seed: the same seed always draws the same face. */
 export function avatarArt(seed: string, kind: AvatarKind): AvatarArt {
-  const r = random(`${kind}:${seed}`);
+  const dot = seed.indexOf('.');
+  const r = random(`${kind}:${dot < 0 ? seed : seed.slice(0, dot)}`);
   const tint = Math.floor(r() * TINTS);
-  const drawn = kind === 'human' ? human(r) : bot(r);
+  const { g, ...drawn } = kind === 'human' ? human(r) : bot(r);
+  const a = dot < 0 ? null : parseAccessory(seed.slice(dot + 1));
+  if (a) drawn.shapes.push(...ACC[a.acc]!.types[a.type]!(g, a.acc === 'sunglasses' ? INK : PAL[a.color]!).map(toShape));
   return { tint, ...drawn };
 }
+
+// Accessories: a seed may end in `.<acc>-<type>-<color>` (sunglasses take no color). Only the part
+// before the first "." is hashed, so the face underneath never changes. Shapes use no randomness.
+const ER: Record<string, number> = { pair: 3.3, big: 4.1, cyclops: 5, odd: 4, three: 2.6, sleepy: 3.4 };
+const HUMAN_G: G = { ey: 21.4, lx: 14.6, rx: 25.4, er: 3, top: 5.5, my: 27.4, half: 13.2, one: false };
+const INK = '#17161c', W = '#fff';
+type S = { d: string; fill?: string; width?: number; stroke?: string };
+type G = { ey: number; lx: number; rx: number; er: number; top: number; my: number; half: number; one: boolean };
+const P = (s: TemplateStringsArray, ...v: number[]) => s.reduce((a, x, i) => a + x + (i < v.length ? n(v[i]!) : ''), '');
+const circle = (cx: number, cy: number, r: number) => P`M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+const rrect = (x: number, y: number, w: number, h: number, r: number) => P`M${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x + r}Q${x} ${y + h} ${x} ${y + h - r}V${y + r}Q${x} ${y} ${x + r} ${y}Z`;
+const heart = (x: number, y: number, s: number) => P`M${x} ${y + s}C${x - s * 2.2} ${y - s * 0.2} ${x - s} ${y - s * 1.6} ${x} ${y - s * 0.5}C${x + s} ${y - s * 1.6} ${x + s * 2.2} ${y - s * 0.2} ${x} ${y + s}Z`;
+const xsOf = (g: G) => (g.one ? [20] : [g.lx, g.rx]);
+const lensW = (g: G) => (g.one ? 6.5 : Math.min(4.3, g.rx - 20 - 0.6));
+const on = (c: string) => (c === INK ? '#d8584a' : INK); // contrasting trim
+const PAL: Record<string, string> = { ink: INK, red: '#d8584a', orange: '#f0954a', gold: '#f6c85f', green: '#6fbf8a', blue: '#7fa6e0', purple: '#9b86e0', pink: '#f29bb8',
+  brown: '#8b5a34', gray: '#9aa0a6', silver: '#cfd4da', white: W, ginger: '#c4622d', blonde: '#e8c26a', bronze: '#c07a45', rose: '#e8a99a', cream: '#efe4c8', dark: '#4a2e1c' };
+
+type Acc = { colors: string[]; types: Record<string, (g: G, c: string) => S[]> };
+const ACC: Record<string, Acc> = {
+  glasses: { colors: ['ink', 'red', 'blue', 'gold', 'green', 'purple', 'pink', 'brown'], types: {
+    round: (g, c) => { const r = g.er + 1;
+      if (g.one) return [{ d: circle(20, g.ey, r + 0.6), width: 1.6, stroke: c }, { d: P`M${20 - r - 0.6} ${g.ey}H${20 - g.half + 0.5}M${20 + r + 0.6} ${g.ey}H${20 + g.half - 0.5}`, width: 1.4, stroke: c }];
+      return [{ d: circle(g.lx, g.ey, r), width: 1.6, stroke: c }, { d: circle(g.rx, g.ey, r), width: 1.6, stroke: c }, { d: P`M${g.lx + r} ${g.ey - 0.6}Q20 ${g.ey - 2.2} ${g.rx - r} ${g.ey - 0.6}`, width: 1.4, stroke: c }]; },
+    square: (g, c) => { const w = g.one ? g.er + 2 : g.er + 1, xs = xsOf(g);
+      return [...xs.map((x) => ({ d: rrect(x - w, g.ey - w + 0.4, 2 * w, 2 * w - 0.8, 1.2), width: 1.7, stroke: c })), { d: g.one ? P`M${20 - w} ${g.ey}H${20 - g.half + 0.5}M${20 + w} ${g.ey}H${20 + g.half - 0.5}` : P`M${g.lx + w} ${g.ey - 0.8}H${g.rx - w}`, width: 1.4, stroke: c }]; },
+    cateye: (g, c) => { const r = g.er + 1, xs = xsOf(g);
+      return [...xs.map((x) => { const o = g.one ? 1 : Math.sign(x - 20); const a = x - o * (r + 1.8), b = x + o * (r + 1.8);
+        return { d: P`M${a} ${g.ey - r * 0.5}Q${x} ${g.ey - r - 0.8} ${b} ${g.ey - r - 0.9}Q${x + o * r * 0.9} ${g.ey + r + 0.6} ${x} ${g.ey + r * 0.9}Q${x - o * r} ${g.ey + r * 0.8} ${a} ${g.ey - r * 0.5}Z`, width: 1.7, stroke: c }; }),
+        ...(g.one ? [] : [{ d: P`M${g.lx + r * 0.8} ${g.ey - 1}Q20 ${g.ey - 2} ${g.rx - r * 0.8} ${g.ey - 1}`, width: 1.4, stroke: c }])]; },
+    halfrim: (g, c) => { const r = g.er + 1, xs = xsOf(g);
+      return [...xs.map((x) => ({ d: P`M${x - r - 0.4} ${g.ey - 0.2}Q${x} ${g.ey - r - 1.4} ${x + r + 0.4} ${g.ey - 0.2}`, width: 2.4, stroke: c })), ...xs.map((x) => ({ d: P`M${x - r} ${g.ey + 0.4}Q${x} ${g.ey + r + 1.2} ${x + r} ${g.ey + 0.4}`, width: 0.7, stroke: c })),
+        ...(g.one ? [] : [{ d: P`M${g.lx + r} ${g.ey - 1.2}H${g.rx - r}`, width: 1.4, stroke: c }])]; },
+  } },
+  sunglasses: { colors: [], // lenses are always ink
+    types: {
+    classic: (g, c) => { const w = lensW(g), xs = xsOf(g);
+      return [{ d: P`M${xs[0]! - w - 2.5} ${g.ey - 2}H${xs[xs.length - 1]! + w + 2.5}`, width: 1.6 }, ...xs.flatMap((x) => [{ d: P`M${x - w} ${g.ey - 2.6}H${x + w}Q${x + w + 0.2} ${g.ey + 3.4} ${x} ${g.ey + 3.4}Q${x - w - 0.2} ${g.ey + 3.4} ${x - w} ${g.ey - 2.6}Z`, fill: c }, { d: P`M${x - w * 0.55} ${g.ey - 1}l1.6 0`, width: 1.1, stroke: W }])]; },
+    aviator: (g, c) => { const w = lensW(g) + 0.3, xs = xsOf(g);
+      return [{ d: P`M${xs[0]!} ${g.ey - 2.8}H${xs[xs.length - 1]!}`, width: 1.2 }, ...xs.flatMap((x) => { const o = g.one ? 0 : Math.sign(x - 20) * 0.8;
+        return [{ d: P`M${x - w} ${g.ey - 2.6}H${x + w}Q${x + w + 0.6 + o} ${g.ey + 4.6} ${x + o} ${g.ey + 4.2}Q${x - w - 0.4 + o} ${g.ey + 3.8} ${x - w} ${g.ey - 2.6}Z`, fill: c, width: 1.2 }, { d: P`M${x - w * 0.5} ${g.ey - 1}l1.4 0`, width: 1, stroke: W }]; })]; },
+    round: (g, c) => { const r = g.er + 1.3;
+      return [...(g.one ? [] : [{ d: P`M${g.lx + r} ${g.ey - 0.6}Q20 ${g.ey - 2.2} ${g.rx - r} ${g.ey - 0.6}`, width: 1.4 }]), ...xsOf(g).flatMap((x) => [{ d: circle(x, g.ey, r), fill: c, width: 1.5 }, { d: P`M${x - r * 0.5} ${g.ey - r * 0.3}q0.6 -0.9 1.6 -1`, width: 1, stroke: W }])]; },
+    shield: (g, c) => { const s = g.half - 0.8;
+      return [{ d: P`M${20 - s} ${g.ey - 3}H${20 + s}Q${20 + s} ${g.ey + 3.6} ${20 + s - 3.5} ${g.ey + 3.6}Q${21.5} ${g.ey + 3.6} 20 ${g.ey + 1.6}Q${18.5} ${g.ey + 3.6} ${20 - s + 3.5} ${g.ey + 3.6}Q${20 - s} ${g.ey + 3.6} ${20 - s} ${g.ey - 3}Z`, fill: c, width: 1.5 }, { d: P`M${20 - s + 2} ${g.ey - 1.4}l2.2 0M${20 - s + 2.2} ${g.ey + 0.4}l1 0`, width: 1, stroke: W }]; },
+    heart: (g, c) => [...(g.one ? [] : [{ d: P`M${g.lx + 3} ${g.ey - 1.4}H${g.rx - 3}`, width: 1.3 }]), ...xsOf(g).map((x) => ({ d: heart(x, g.ey + 0.6, g.one ? 3.6 : 2.9), fill: c, width: 1.4 }))],
+  } },
+  monocle: { colors: ['gold', 'silver', 'bronze', 'rose', 'ink', 'red'], types: {
+    chain: (g, c) => { const x = g.one ? 20 : g.rx, r = g.er + 1.4;
+      return [{ d: circle(x, g.ey, r), width: 1.9, stroke: c }, { d: P`M${x + r * 0.7} ${g.ey + r * 0.7}C${x + r + 2.5} ${g.ey + 7} ${x + 2} ${g.my + 4} ${x + 4.5} ${Math.max(g.my + 9, 37)}`, width: 1, stroke: c }, { d: P`M${x - r * 0.45} ${g.ey - r * 0.3}q1 -1.3 2.4 -1.5`, width: 1, stroke: W }]; },
+    plain: (g, c) => { const x = g.one ? 20 : g.rx, r = g.er + 1.4; return [{ d: circle(x, g.ey, r), width: 1.9, stroke: c }, { d: P`M${x - r * 0.45} ${g.ey - r * 0.3}q1 -1.3 2.4 -1.5`, width: 1, stroke: W }]; },
+    square: (g, c) => { const x = g.one ? 20 : g.rx, r = g.er + 1.3;
+      return [{ d: rrect(x - r, g.ey - r, 2 * r, 2 * r, 1.4), width: 1.9, stroke: c }, { d: P`M${x + r} ${g.ey + r - 1}C${x + r + 2.5} ${g.ey + 7} ${x + 2} ${g.my + 4} ${x + 4.5} ${Math.max(g.my + 9, 37)}`, width: 1, stroke: c }]; },
+  } },
+  eyepatch: { colors: ['ink', 'red', 'purple', 'blue', 'green', 'brown'], types: {
+    classic: (g, c) => { const x = g.one ? 20 : g.lx; return [{ d: P`M${20 - g.half + 0.8} ${g.ey - 1}L${20 + g.half - 1.5} ${g.ey - 7.5}`, width: 1.5 }, { d: P`M${x - g.er - 1} ${g.ey - g.er}H${x + g.er + 1}Q${x + g.er + 1} ${g.ey + g.er + 1.2} ${x} ${g.ey + g.er + 1.2}Q${x - g.er - 1} ${g.ey + g.er + 1.2} ${x - g.er - 1} ${g.ey - g.er}Z`, fill: c }]; },
+    round: (g, c) => { const x = g.one ? 20 : g.lx; return [{ d: P`M${20 - g.half + 0.8} ${g.ey - 4}H${20 + g.half - 0.8}`, width: 1.5 }, { d: circle(x, g.ey, g.er + 1.3), fill: c }, { d: circle(x, g.ey, 0.9), fill: W, stroke: 'none' }]; },
+    heart: (g, c) => { const x = g.one ? 20 : g.lx; return [{ d: P`M${20 - g.half + 0.8} ${g.ey - 1}L${20 + g.half - 1.5} ${g.ey - 7.5}`, width: 1.5 }, { d: heart(x, g.ey + 0.8, g.er + 0.6), fill: c }]; },
+  } },
+  hat: { colors: ['ink', 'red', 'blue', 'green', 'purple', 'brown', 'gray', 'gold'], types: {
+    top: (g, c) => { const b = g.top + 1.6, h = Math.min(10, b - 0.8); return [{ d: P`M14.5 ${b}L15 ${b - h}H25L25.5 ${b}Z`, fill: c }, { d: P`M15 ${b - 2.4}H25`, width: 1.6, stroke: on(c) }, { d: P`M10.5 ${b + 0.3}Q20 ${b - 1.2} 29.5 ${b + 0.3}`, width: 2.6 }]; },
+    bowler: (g, c) => { const b = g.top + 1.8; return [{ d: P`M13.5 ${b}C13.5 ${b - 9} 26.5 ${b - 9} 26.5 ${b}Z`, fill: c }, { d: P`M14 ${b - 2}Q20 ${b - 3} 26 ${b - 2}`, width: 1.4, stroke: on(c) }, { d: P`M10.5 ${b + 0.6}Q20 ${b - 1.4} 29.5 ${b + 0.6}`, width: 2.4 }]; },
+    fedora: (g, c) => { const b = g.top + 1.8; return [{ d: P`M14 ${b}L15 ${b - 7}Q17.5 ${b - 8.5} 20 ${b - 6.5}Q22.5 ${b - 8.5} 25 ${b - 7}L26 ${b}Z`, fill: c }, { d: P`M14.4 ${b - 2.2}H25.6`, width: 1.6, stroke: on(c) }, { d: P`M8.5 ${b + 1.2}Q12 ${b - 1} 20 ${b - 0.6}Q28 ${b - 1} 31.5 ${b - 1.4}`, width: 2.4 }]; },
+    cowboy: (g, c) => { const b = g.top + 1.8; return [{ d: P`M14.5 ${b}L15 ${b - 6.5}Q17 ${b - 8.5} 20 ${b - 6}Q23 ${b - 8.5} 25 ${b - 6.5}L25.5 ${b}Z`, fill: c }, { d: P`M7 ${b - 3.5}Q9 ${b + 1.8} 20 ${b + 0.8}Q31 ${b + 1.8} 33 ${b - 3.5}`, width: 2.4 }, { d: P`M15 ${b - 1.6}H25`, width: 1.3, stroke: on(c) }]; },
+    cap: (g, c) => { const b = g.top + 2.4, w = Math.min(g.half, 12); return [{ d: P`M${20 - w} ${b}C${20 - w} ${b - 10} ${20 + w} ${b - 10} ${20 + w} ${b}Z`, fill: c }, { d: P`M${20 + w - 3} ${b}Q${20 + w + 4} ${b - 1.5} ${20 + w + 6.5} ${b + 0.8}Q${20 + w + 2} ${b + 2} ${20 + w - 3} ${b}Z`, fill: c, width: 1.6 }, { d: P`M20 ${b - 7.5}V${b - 1}`, width: 1, stroke: on(c) }, { d: circle(20, b - 7.9, 0.9), fill: on(c), stroke: 'none' }]; },
+    beret: (g, c) => { const b = g.top + 2.2; return [{ d: P`M11.5 ${b}Q10 ${b - 6} 18 ${b - 6.5}Q28.5 ${b - 7} 29 ${b - 1.5}Q29 ${b + 0.6} 26 ${b}Q20 ${b - 1} 11.5 ${b}Z`, fill: c }, { d: P`M19.5 ${b - 6.5}l0.6 -2`, width: 1.8 }]; },
+    wizard: (g, c) => { const b = g.top + 1.8, a = Math.max(-3, b - 15); return [{ d: P`M14 ${b}L19 ${a + 4}Q22 ${a - 1} 26.5 ${a + 1}Q23 ${a + 3} 23 ${a + 6}L26 ${b}Z`, fill: c }, { d: P`M9.5 ${b + 0.6}Q20 ${b - 1.6} 30.5 ${b + 0.6}`, width: 2.4 }, { d: P`M18.5 ${b - 4}l0 -2M17.5 ${b - 5}l2 0M22.5 ${b - 8}l0 -1.6M21.7 ${b - 8.8}l1.6 0`, width: 0.9, stroke: c === '#f6c85f' ? W : '#f6c85f' }]; },
+  } },
+  partyhat: { colors: ['purple', 'red', 'blue', 'green', 'pink', 'gold', 'orange', 'ink'], types: {
+    striped: (g, c) => { const b = g.top + 2, a = Math.max(2.2, b - 11); return [{ d: P`M14 ${b}L21.5 ${a}L26.5 ${b - 0.6}Q20 ${b + 1} 14 ${b}Z`, fill: c }, { d: P`M16.5 ${b - 3.4}L24.2 ${b - 4.6}M18.8 ${b - 7}L23.2 ${b - 7.7}`, width: 1.3, stroke: W }, { d: circle(21.5, a, 1.9), fill: c === '#f6c85f' ? W : '#f6c85f' }]; },
+    dotted: (g, c) => { const b = g.top + 2, a = Math.max(2.2, b - 11); return [{ d: P`M14 ${b}L21.5 ${a}L26.5 ${b - 0.6}Q20 ${b + 1} 14 ${b}Z`, fill: c }, ...[[18, b - 2], [23.2, b - 2.6], [20.8, b - 5.6], [22.2, b - 8.4]].map(([x, y]) => ({ d: circle(x!, y!, 0.8), fill: W, stroke: 'none' })), { d: circle(21.5, a, 1.9), fill: W }]; },
+    plain: (g, c) => { const b = g.top + 2, a = Math.max(2.2, b - 11); return [{ d: P`M14 ${b}L21.5 ${a}L26.5 ${b - 0.6}Q20 ${b + 1} 14 ${b}Z`, fill: c }, { d: P`M${21.5} ${a}l-1.6 -2.2M${21.5} ${a}l0.4 -2.6M${21.5} ${a}l2.2 -1.6`, width: 1.2 }]; },
+  } },
+  crown: { colors: ['gold', 'silver', 'rose', 'bronze', 'ink', 'purple'], types: {
+    classic: (g, c) => { const b = g.top + 1.8, t = Math.max(1, b - 7); return [{ d: P`M13.5 ${b}L13 ${t + 1}L16.8 ${b - 3}L20 ${t}L23.2 ${b - 3}L27 ${t + 1}L26.5 ${b}Q20 ${b + 1} 13.5 ${b}Z`, fill: c }, { d: circle(20, b - 1.4, 0.9), fill: '#d8584a' }]; },
+    tall: (g, c) => { const b = g.top + 1.8, t = Math.max(0, b - 9); return [{ d: P`M13 ${b}L12.5 ${t + 1.5}L15.5 ${b - 4}L17.8 ${t}L20 ${b - 4}L22.2 ${t}L24.5 ${b - 4}L27.5 ${t + 1.5}L27 ${b}Q20 ${b + 1} 13 ${b}Z`, fill: c }, ...[[12.5, t + 1.5], [17.8, t], [22.2, t], [27.5, t + 1.5]].map(([x, y]) => ({ d: circle(x!, y!, 0.9), fill: W, width: 1 })), { d: P`M13.2 ${b - 2}Q20 ${b - 1} 26.8 ${b - 2}`, width: 1.1 }]; },
+    tiara: (g, c) => { const b = g.top + 1.6; return [{ d: P`M13 ${b}Q20 ${b - 2.6} 27 ${b}`, width: 2, stroke: c }, { d: P`M15.5 ${b - 1.4}L17 ${b - 4}L18.2 ${b - 1.9}M21.8 ${b - 1.9}L23 ${b - 4}L24.5 ${b - 1.4}M18.5 ${b - 2}L20 ${b - 6.2}L21.5 ${b - 2}Z`, fill: c, width: 1.2 }, { d: circle(20, b - 3.4, 0.9), fill: '#7fa6e0', width: 0.8 }]; },
+  } },
+  beanie: { colors: ['blue', 'red', 'green', 'purple', 'orange', 'pink', 'gray', 'ink'], types: {
+    pompom: (g, c) => beanie(g, c, true, false),
+    plain: (g, c) => beanie(g, c, false, false),
+    striped: (g, c) => beanie(g, c, true, true),
+  } },
+  headphones: { colors: ['red', 'ink', 'blue', 'green', 'purple', 'pink', 'gold', 'white'], types: {
+    classic: (g, c) => { const s = g.half + 0.6, y = g.ey; return [{ d: P`M${20 - s} ${y - 1}C${20 - s} ${g.top - 5} ${20 + s} ${g.top - 5} ${20 + s} ${y - 1}`, width: 2.2 }, { d: P`M${20 - s - 2.2} ${y - 3.5}h3.6v8h-3.6Z`, fill: c }, { d: P`M${20 + s - 1.4} ${y - 3.5}h3.6v8h-3.6Z`, fill: c }]; },
+    headset: (g, c) => { const s = g.half + 0.6, y = g.ey; return [{ d: P`M${20 - s} ${y - 1}C${20 - s} ${g.top - 5} ${20 + s} ${g.top - 5} ${20 + s} ${y - 1}`, width: 2.2 }, { d: P`M${20 - s - 0.4} ${y + 2}Q${20 - s + 1} ${g.my + 2} ${16} ${g.my + 1}`, width: 1.3 }, { d: circle(15.6, g.my + 1, 1.2), fill: INK }, { d: P`M${20 - s - 2.4} ${y - 4}h4v9h-4Z`, fill: c }, { d: P`M${20 + s - 1.6} ${y - 4}h4v9h-4Z`, fill: c }]; },
+    earmuffs: (g, c) => { const s = g.half + 0.4, y = g.ey; return [{ d: P`M${20 - s} ${y - 2}C${20 - s} ${g.top - 4} ${20 + s} ${g.top - 4} ${20 + s} ${y - 2}`, width: 1.6 }, { d: circle(20 - s, y, 3.6), fill: c, width: 1.6 }, { d: circle(20 + s, y, 3.6), fill: c, width: 1.6 }, { d: P`M${20 - s - 1.5} ${y - 1.4}l0.8 -0.8M${20 + s - 1.5} ${y - 1.4}l0.8 -0.8`, width: 1, stroke: W }]; },
+  } },
+  tie: { colors: ['red', 'blue', 'ink', 'green', 'purple', 'gold', 'pink', 'orange'], types: {
+    bow: (g, c) => { const y = Math.min(g.my + 6.5, 35.5); return [{ d: P`M20 ${y}L15.5 ${y - 2.6}V${y + 2.6}Z M20 ${y}L24.5 ${y - 2.6}V${y + 2.6}Z`, fill: c, width: 1.5 }, { d: circle(20, y, 1.3), fill: INK }]; },
+    polkabow: (g, c) => { const y = Math.min(g.my + 6.5, 35.5); return [{ d: P`M20 ${y}L15.5 ${y - 2.6}V${y + 2.6}Z M20 ${y}L24.5 ${y - 2.6}V${y + 2.6}Z`, fill: c, width: 1.5 }, ...[[16.8, y - 0.8], [17.2, y + 1.2], [23.2, y - 0.8], [22.8, y + 1.2]].map(([x, yy]) => ({ d: circle(x!, yy!, 0.45), fill: W, stroke: 'none' })), { d: circle(20, y, 1.3), fill: INK }]; },
+    necktie: (g, c) => { const y = Math.min(g.my + 5, 34); return [{ d: P`M18.6 ${y}H21.4L20.9 ${y + 1.8}H19.1Z`, fill: c, width: 1.3 }, { d: P`M19.1 ${y + 1.8}H20.9L22 ${y + 7.5}L20 ${y + 9.2}L18 ${y + 7.5}Z`, fill: c, width: 1.3 }, { d: P`M19.4 ${y + 4}l1.4 -0.8M19.1 ${y + 6}l2 -1.1`, width: 0.8, stroke: W }]; },
+  } },
+  scarf: { colors: ['red', 'blue', 'green', 'gold', 'purple', 'pink', 'orange', 'gray'], types: {
+    knit: (g, c) => scarf(g, c, false),
+    striped: (g, c) => scarf(g, c, true),
+    bandana: (g, c) => { const y = Math.min(g.my + 5, 34), w = g.half - 0.8; return [{ d: P`M${20 - w} ${y - 1}Q20 ${y + 1.5} ${20 + w} ${y - 1}L20 ${y + 7}Z`, fill: c, width: 1.6 }, ...[[17, y + 1.2], [23, y + 1.2], [20, y + 4]].map(([x, yy]) => ({ d: circle(x!, yy!, 0.55), fill: W, stroke: 'none' }))]; },
+  } },
+  mustache: { colors: ['ink', 'brown', 'ginger', 'blonde', 'gray', 'white'], types: {
+    classic: (g, c) => { const y = g.my - 2; return [{ d: P`M20 ${y}C18.5 ${y - 1.8} 15 ${y - 1.8} 13.6 ${y + 0.6}C13.2 ${y + 1.3} 13.6 ${y + 1.5} 14.2 ${y + 1}C15.8 ${y + 2.4} 18.4 ${y + 1.8} 20 ${y + 0.6}C21.6 ${y + 1.8} 24.2 ${y + 2.4} 25.8 ${y + 1}C26.4 ${y + 1.5} 26.8 ${y + 1.3} 26.4 ${y + 0.6}C25 ${y - 1.8} 21.5 ${y - 1.8} 20 ${y}Z`, fill: c, width: 1.4 }]; },
+    handlebar: (g, c) => { const y = g.my - 2; return [{ d: P`M20 ${y}C18 ${y - 1.6} 15.5 ${y - 1} 14.2 ${y + 0.6}C12.8 ${y + 1.4} 11.2 ${y + 0.4} 11.6 ${y - 1.6}C11.9 ${y - 2.6} 13 ${y - 2.5} 13.1 ${y - 1.7}C12.5 ${y - 0.6} 13.8 ${y + 0.2} 14.6 ${y - 0.4}C16.3 ${y + 1.7} 18.6 ${y + 1.5} 20 ${y + 0.6}C21.4 ${y + 1.5} 23.7 ${y + 1.7} 25.4 ${y - 0.4}C26.2 ${y + 0.2} 27.5 ${y - 0.6} 26.9 ${y - 1.7}C27 ${y - 2.5} 28.1 ${y - 2.6} 28.4 ${y - 1.6}C28.8 ${y + 0.4} 27.2 ${y + 1.4} 25.8 ${y + 0.6}C24.5 ${y - 1} 22 ${y - 1.6} 20 ${y}Z`, fill: c, width: 1.2 }]; },
+    walrus: (g, c) => { const y = g.my - 2.6; return [{ d: P`M20 ${y - 0.4}C17 ${y - 2.2} 14 ${y - 1.4} 13.8 ${y + 1.4}L14 ${y + 4}L15.2 ${y + 2.8}L16.4 ${y + 4.2}L17.6 ${y + 2.9}L18.8 ${y + 4.2}L20 ${y + 3}L21.2 ${y + 4.2}L22.4 ${y + 2.9}L23.6 ${y + 4.2}L24.8 ${y + 2.8}L26 ${y + 4}L26.2 ${y + 1.4}C26 ${y - 1.4} 23 ${y - 2.2} 20 ${y - 0.4}Z`, fill: c, width: 1.3 }]; },
+    pencil: (g, c) => { const y = g.my - 1.4; return [{ d: P`M15.5 ${y + 0.2}Q17.5 ${y - 1} 19.6 ${y - 0.2}M20.4 ${y - 0.2}Q22.5 ${y - 1} 24.5 ${y + 0.2}`, width: 1.5, stroke: c === W ? '#bfb9b1' : c }]; },
+  } },
+  pipe: { colors: ['brown', 'dark', 'red', 'ink', 'cream', 'gold'], types: {
+    classic: (g, c) => { const y = g.my + 1; return [{ d: P`M22.5 ${y}L28.2 ${y + 1.8}`, width: 2 }, { d: P`M27 ${y - 2.5}H31.6V${y + 1}Q31.6 ${y + 3.6} 29.3 ${y + 3.6}Q27 ${y + 3.6} 27 ${y + 1}Z`, fill: c, width: 1.6 }, smoke(29.3, y - 4.5)]; },
+    bent: (g, c) => { const y = g.my + 1; return [{ d: P`M22.5 ${y}Q26 ${y + 0.6} 27.2 ${y + 4}`, width: 2 }, { d: P`M26.4 ${y + 0.8}H31.4V${y + 4.4}Q31.4 ${y + 7} 28.9 ${y + 7}Q26.4 ${y + 7} 26.4 ${y + 4.4}Z`, fill: c, width: 1.6 }, smoke(28.9, y - 1)]; },
+    long: (g, c) => { const y = g.my + 1; return [{ d: P`M22.5 ${y}L31.5 ${y + 3}`, width: 1.6 }, { d: P`M30.6 ${y}H34.2V${y + 3}Q34.2 ${y + 5} 32.4 ${y + 5}Q30.6 ${y + 5} 30.6 ${y + 3}Z`, fill: c, width: 1.5 }, smoke(32.4, y - 2)]; },
+  } },
+};
+function smoke(x: number, y: number): S { return { d: P`M${x} ${y}q-1.4 -1.5 0 -3q1.4 -1.5 0 -3`, width: 1, stroke: '#bfb9b1' }; }
+function beanie(g: G, c: string, pom: boolean, stripes: boolean): S[] {
+  const b = g.top + 3.8, w = Math.min(g.half - 0.5, 12.5), out: S[] = [{ d: P`M${20 - w} ${b}C${20 - w} ${g.top - 5} ${20 + w} ${g.top - 5} ${20 + w} ${b}Z`, fill: c }];
+  if (stripes) out.push({ d: P`M${20 - w + 1.2} ${b - 4.4}Q20 ${b - 6} ${20 + w - 1.2} ${b - 4.4}`, width: 1.4, stroke: W });
+  out.push({ d: P`M${20 - w - 0.6} ${b - 2.4}Q20 ${b - 4} ${20 + w + 0.6} ${b - 2.4}L${20 + w + 0.6} ${b + 0.6}Q20 ${b - 1} ${20 - w - 0.6} ${b + 0.6}Z`, fill: c, width: 1.8 }, { d: P`M${20 - w + 2} ${b - 2.4}v2M${20 - w + 5} ${b - 3}v2M${20 + w - 2} ${b - 2.4}v2M${20 + w - 5} ${b - 3}v2M20 ${b - 3.2}v2`, width: 0.8, stroke: INK });
+  if (pom) out.push({ d: circle(20, Math.max(1, g.top - 2.6), 2), fill: c === W ? '#f29bb8' : W });
+  return out;
+}
+function scarf(g: G, c: string, stripes: boolean): S[] {
+  const y = Math.min(g.my + 5.5, 34.5), w = g.half - 0.3;
+  const out: S[] = [{ d: P`M${20 - w} ${y - 1.5}Q20 ${y + 1.5} ${20 + w} ${y - 1.5}L${20 + w} ${y + 2.5}Q20 ${y + 5.5} ${20 - w} ${y + 2.5}Z`, fill: c, width: 1.6 }, { d: P`M${20 + w * 0.35} ${y + 2.5}L${20 + w * 0.3} ${y + 9}H${20 + w * 0.7}L${20 + w * 0.68} ${y + 1.8}`, fill: c, width: 1.6 }];
+  out.push(stripes ? { d: P`M${20 - w * 0.55} ${y}v3.4M${20 - w * 0.15} ${y + 0.9}v3.2M${20 + w * 0.36} ${y + 6}h${w * 0.33}`, width: 1.2, stroke: W } : { d: P`M${20 - w * 0.4} ${y + 0.4}v2.6M${20 - w * 0.1} ${y + 0.9}v2.6`, width: 1, stroke: W });
+  return out;
+}
+
+/** Accessory names, types and colors; the first type and color are the defaults. */
+export const ACCESSORIES: Record<string, { types: string[]; colors: string[] }> = Object.fromEntries(
+  Object.entries(ACC).map(([k, a]) => [k, { types: Object.keys(a.types), colors: a.colors }]),
+);
+
+/** `<acc>[-<type>[-<color>]]`, filled with the defaults; null when anything is unknown. */
+export function parseAccessory(suffix: string): { acc: string; type: string; color: string } | null {
+  const [acc = '', type, color, ...rest] = suffix.split('-');
+  const a = Object.hasOwn(ACC, acc) ? ACCESSORIES[acc]! : undefined;
+  if (!a || rest.length || (type !== undefined && !a.types.includes(type))) return null;
+  if (color !== undefined && !a.colors.includes(color)) return null;
+  return { acc, type: type ?? a.types[0]!, color: color ?? a.colors[0] ?? '' };
+}
+
+const toShape = (s: S): AvatarShape => ({ d: s.d, width: s.width, ...(s.fill && { color: s.fill }), ...(s.stroke && { stroke: s.stroke }) });

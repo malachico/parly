@@ -161,7 +161,7 @@ const FILLS: Record<NonNullable<AvatarShape['fill']>, { fill?: string; stroke?: 
 
 function Shape({ shape, tint }: { shape: AvatarShape; tint: string }) {
   const look = shape.fill ? FILLS[shape.fill] : {};
-  return <path d={shape.d} fill={shape.color ?? (shape.fill === 'tint' ? tint : look.fill)} stroke={look.stroke} opacity={look.opacity} strokeWidth={shape.width} />;
+  return <path d={shape.d} fill={shape.color ?? (shape.fill === 'tint' ? tint : look.fill)} stroke={shape.stroke ?? look.stroke} opacity={look.opacity} strokeWidth={shape.width} />;
 }
 
 /** Overlapping avatars for a group, with "+N" past `max`. */

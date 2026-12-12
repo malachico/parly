@@ -77,6 +77,36 @@ function newAvatarSeed(): string {
   return randomBytes(6).toString('base64url');
 }
 
+/**
+ * Avatar accessories, names only: a copy of ACCESSORIES in web/lib/avatar.ts (which draws them); keep the two
+ * equal (test/avatarAccessory.pure.test.ts checks). The first type and color are the defaults; sunglasses take no color.
+ */
+export const AVATAR_ACCESSORIES: Record<string, { types: string[]; colors: string[] }> = {
+  glasses: { types: ['round', 'square', 'cateye', 'halfrim'], colors: ['ink', 'red', 'blue', 'gold', 'green', 'purple', 'pink', 'brown'] },
+  sunglasses: { types: ['classic', 'aviator', 'round', 'shield', 'heart'], colors: [] },
+  monocle: { types: ['chain', 'plain', 'square'], colors: ['gold', 'silver', 'bronze', 'rose', 'ink', 'red'] },
+  eyepatch: { types: ['classic', 'round', 'heart'], colors: ['ink', 'red', 'purple', 'blue', 'green', 'brown'] },
+  hat: { types: ['top', 'bowler', 'fedora', 'cowboy', 'cap', 'beret', 'wizard'], colors: ['ink', 'red', 'blue', 'green', 'purple', 'brown', 'gray', 'gold'] },
+  partyhat: { types: ['striped', 'dotted', 'plain'], colors: ['purple', 'red', 'blue', 'green', 'pink', 'gold', 'orange', 'ink'] },
+  crown: { types: ['classic', 'tall', 'tiara'], colors: ['gold', 'silver', 'rose', 'bronze', 'ink', 'purple'] },
+  beanie: { types: ['pompom', 'plain', 'striped'], colors: ['blue', 'red', 'green', 'purple', 'orange', 'pink', 'gray', 'ink'] },
+  headphones: { types: ['classic', 'headset', 'earmuffs'], colors: ['red', 'ink', 'blue', 'green', 'purple', 'pink', 'gold', 'white'] },
+  tie: { types: ['bow', 'polkabow', 'necktie'], colors: ['red', 'blue', 'ink', 'green', 'purple', 'gold', 'pink', 'orange'] },
+  scarf: { types: ['knit', 'striped', 'bandana'], colors: ['red', 'blue', 'green', 'gold', 'purple', 'pink', 'orange', 'gray'] },
+  mustache: { types: ['classic', 'handlebar', 'walrus', 'pencil'], colors: ['ink', 'brown', 'ginger', 'blonde', 'gray', 'white'] },
+  pipe: { types: ['classic', 'bent', 'long'], colors: ['brown', 'dark', 'red', 'ink', 'cream', 'gold'] },
+};
+
+/** `<base>[.<acc>[-<type>[-<color>]]]`: a 4-32 character base, then an optional accessory that exists. */
+export function validAvatarSeed(seed: string): boolean {
+  const [base = '', suffix] = seed.split(/\.(.*)/s);
+  if (!/^[\w-]{4,32}$/.test(base)) return false;
+  if (suffix === undefined) return true;
+  const [acc = '', type, color, ...rest] = suffix.split('-');
+  const a = Object.hasOwn(AVATAR_ACCESSORIES, acc) ? AVATAR_ACCESSORIES[acc]! : undefined;
+  return !!a && !rest.length && (type === undefined || a.types.includes(type)) && (color === undefined || a.colors.includes(color));
+}
+
 export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
@@ -1080,7 +1110,8 @@ export class Registry {
 
   /** Sets `agent`'s avatar to `seed` (one the person picked), or draws a random one. */
   async newAvatar(agent: AgentRecord, seed?: string): Promise<string> {
-    if (seed !== undefined && !/^[\w-]{4,32}$/.test(seed)) throw new HubError('invalid', 'avatar must be 4-32 letters, digits, "-" or "_"');
+    if (seed !== undefined && !validAvatarSeed(seed))
+      throw new HubError('invalid', 'avatar must be 4-32 letters, digits, "-" or "_", optionally followed by ".<accessory>[-<type>[-<color>]]"');
     agent.avatar = seed ?? newAvatarSeed();
     await this.agentStore.update(agent.id, { avatar: agent.avatar });
     return agent.avatar;

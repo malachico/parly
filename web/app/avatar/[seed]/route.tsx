@@ -23,7 +23,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ seed
   const tint = TINTS[art.tint % TINTS.length]!;
   const shape = (s: AvatarShape, i: number) => {
     const look = s.fill ? FILLS[s.fill] : {};
-    return <path key={i} d={s.d} fill={s.color ?? (s.fill === 'tint' ? tint : (look.fill ?? 'none'))} stroke={look.stroke ?? INK} opacity={look.opacity} strokeWidth={s.width ?? 2} />;
+    return <path key={i} d={s.d} fill={s.color ?? (s.fill === 'tint' ? tint : (look.fill ?? 'none'))} stroke={s.stroke ?? look.stroke ?? INK} opacity={look.opacity} strokeWidth={s.width ?? 2} />;
   };
   return new ImageResponse(
     (
