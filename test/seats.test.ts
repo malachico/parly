@@ -308,6 +308,17 @@ describe('seats', () => {
       expect(await seat(db, 'ws', P1, 'p2')).toMatchObject({ status: 'refunded' });
     });
 
+    it('annual seats charge and refund at the annual rate', async () => {
+      const { db, billing, posts } = await setup({ interval: 'year' });
+      expect(await billing.chargeSeats(IN_P2)).toBe(1);
+      expect(posts[0].body.items.map((i: any) => [i.quantity, i.price.unit_price.amount])).toEqual([[2, '800'], [1, '400']]);
+      await billing.handle(txnEvent('transaction.completed', posts));
+      const refund = { event_id: 'evt_adj', event_type: 'adjustment.created', data: { id: 'adj_1', transaction_id: 'txn_1', status: 'approved', action: 'refund', totals: { subtotal: '2000' } } };
+      expect(await billing.handle(refund)).toBe('done');
+      expect((await grants(db, 'ws', P1)).seatMicros).toBe(0);
+      expect(await seat(db, 'ws', P1, 'p2')).toMatchObject({ status: 'refunded' });
+    });
+
     it('a refund of the Usage line leaves seat credit; seats go after it', async () => {
       const { db, billing, posts } = await setup();
       await db.collection('usage').doc(`ws_${P1}`).set({ paygMicros: 2_000_000 });

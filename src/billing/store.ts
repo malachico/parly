@@ -34,6 +34,8 @@ export type WorkspaceBilling = {
   frozenTopupMicros?: number;
   goodStanding?: boolean;
   paddleSubscriptionId?: string;
+  /** 'year': seats bill at the annual rate (still monthly in arrears). */
+  interval?: 'month' | 'year';
   paddleCustomerId?: string;
   /** When a seat batch's payment failed: the workspace turns free 7 days later. */
   failedAt?: string;
@@ -46,6 +48,7 @@ const SEATS = 'seats';
 export type SeatKind = 'person' | 'agent';
 /** A seat's monthly price and the credit it grants (pricing §2). */
 export const SEAT_PRICE_CENTS: Record<SeatKind, number> = { person: 1000, agent: 500 };
+export const ANNUAL_SEAT_PRICE_CENTS: Record<SeatKind, number> = { person: 800, agent: 400 };
 export const SEAT_CREDIT_MICROS: Record<SeatKind, number> = { person: 500 * CREDIT_MICROS, agent: 250 * CREDIT_MICROS };
 /** `seats/{wsId}|{period}|{memberId}`: one per active member per paid period, charged in arrears. `provisional`: the micros granted up front. */
 type Seat = {
@@ -67,7 +70,7 @@ const SEAT_BATCH_LEASE_MS = 5 * 60_000;
 const LAPSE_AFTER_FAILURE_MS = 7 * 86_400_000;
 type SeatBatch = { wsId: string; period: string; batchId: string; state: 'claimed' | 'sent'; leaseUntil: number; paygMicros?: number };
 /** `paddleEvents/seattxn_{txnId}`: a completed seat charge and the seat credit it still stands for (refunds take it down). */
-type SeatTxn = { wsId: string; period: string; batchId: string; micros: number; paygMicros?: number };
+type SeatTxn = { wsId: string; period: string; batchId: string; micros: number; paygMicros?: number; annual?: boolean };
 /** The paid period before `period` (a `YYYY-MM-DD` anniversary start). */
 const prevPeriod = (billing: WorkspaceBilling, period: string) => periodOfWs(billing, new Date(Date.parse(period) - 1));
 /** A usage period: the UTC calendar month. */
@@ -90,10 +93,8 @@ const REFERRALS_MAX = 10;
 export const AI_MARKUP = 2;
 /** What a model call that cost us `cost` micro-dollars costs its payer, in micro-dollars. */
 export const markedUpMicros = (cost: number) => Math.ceil(Math.max(0, cost) * AI_MARKUP);
-// ponytail: ×1.3 over cost pending Malachi's call at the gate flip (×1.3 or ×2); change this one constant.
-const PAYG_MARKUP = 1.3;
-/** What `micros` of spend past the pool (already at AI_MARKUP) bills as pay-as-you-go: cost × PAYG_MARKUP. */
-export const paygBilledMicros = (micros: number) => Math.ceil((micros / AI_MARKUP) * PAYG_MARKUP);
+/** What `micros` of spend past the pool (already at AI_MARKUP) bills as pay-as-you-go: the same cost ×2. */
+export const paygBilledMicros = (micros: number) => micros;
 
 export type ShowcaseAwardArgs = {
   poolId: string;
@@ -364,8 +365,9 @@ export class BillingStore {
         if (seatTxn) {
           // ponytail: a refund pays back the Usage line first, then seats; Paddle's per-line split isn't read. Refund seats with Usage → refund the whole charge.
           const payg = Math.min(refundMicros, seatTxn.paygMicros ?? 0);
-          // Seat credit is 5000 micros per cent charged, for either kind.
-          const reversed = Math.min(Math.round(((refundMicros - payg) * SEAT_CREDIT_MICROS.person) / (SEAT_PRICE_CENTS.person * CREDIT_MICROS)), seatTxn.micros);
+          // Seat credit per cent charged is the same for either kind, at the rate the charge was made.
+          const cents = (seatTxn.annual ? ANNUAL_SEAT_PRICE_CENTS : SEAT_PRICE_CENTS).person;
+          const reversed = Math.min(Math.round(((refundMicros - payg) * SEAT_CREDIT_MICROS.person) / (cents * CREDIT_MICROS)), seatTxn.micros);
           if (payg > 0) tx.set(seatTxnRef!, { paygMicros: FieldValue.increment(-payg) }, { merge: true });
           if (reversed <= 0) {
             if (payg <= 0) return done('ignored');
@@ -456,7 +458,7 @@ export class BillingStore {
         const paygMicros = batchSnap.data()?.paygMicros as number | undefined;
         // The Usage line in refund units (cents × CREDIT_MICROS), as billed: refunds of it don't touch seat credit.
         const paygRefundable = paygMicros ? Math.ceil(paygBilledMicros(paygMicros) / 10_000) * CREDIT_MICROS : 0;
-        tx.create(txnRef, { wsId, period, batchId, micros: credit, ...(paygRefundable ? { paygMicros: paygRefundable } : {}) } satisfies SeatTxn);
+        tx.create(txnRef, { wsId, period, batchId, micros: credit, ...(paygRefundable ? { paygMicros: paygRefundable } : {}), ...(billing.interval === 'year' ? { annual: true } : {}) } satisfies SeatTxn);
         return done('done');
       }
       for (const s of seats) if ((s.data() as Seat).status === 'charging') tx.update(s.ref, { status: 'failed' });
@@ -656,7 +658,7 @@ export class BillingStore {
       const fromTopup = this.writeSpend(tx, s.usageRef, s.billingRef, wsId, s.period, micros, s.used, { monthlyMicros: s.cap, extraMicros: s.topup }, at.toISOString(), 'topupMicros');
       // Past pool and top-up: pay-as-you-go, clamped to what the owner's cap has left (a turn that overshoots is not billed past it).
       const over = Math.max(0, s.used + micros - s.cap) - Math.max(0, s.used - s.cap) - fromTopup;
-      const left = Math.max(0, Math.floor(((s.paygCap - paygBilledMicros(s.payg)) * AI_MARKUP) / PAYG_MARKUP));
+      const left = Math.max(0, s.paygCap - s.payg);
       const payg = Math.min(over, left);
       if (payg > 0) tx.set(s.usageRef, { paygMicros: FieldValue.increment(payg) }, { merge: true });
     });
@@ -733,7 +735,7 @@ export class BillingStore {
   }
 
   /** Paid workspaces whose last period's seats aren't sent to Paddle yet (past_due and cancelled ones wait: Paddle can't charge them). */
-  async seatBatchesDue(now: Date): Promise<{ wsId: string; period: string; subscriptionId: string }[]> {
+  async seatBatchesDue(now: Date): Promise<{ wsId: string; period: string; subscriptionId: string; annual: boolean }[]> {
     const due = [];
     for (const d of (await this.col().where('kind', '==', 'workspace').where('plan', '==', 'paid').get()).docs) {
       const b = d.data() as WorkspaceBilling;
@@ -742,7 +744,7 @@ export class BillingStore {
       const period = prevPeriod(b, periodOfWs(b, now));
       if (period < periodOfWs(b, new Date(b.anchorAt))) continue;
       if (((await this.db.collection(SEAT_BATCHES).doc(`${d.id}|${period}`).get()).data() as SeatBatch | undefined)?.state === 'sent') continue;
-      due.push({ wsId: d.id, period, subscriptionId: b.paddleSubscriptionId });
+      due.push({ wsId: d.id, period, subscriptionId: b.paddleSubscriptionId, annual: b.interval === 'year' });
     }
     return due;
   }

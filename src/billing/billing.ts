@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Database } from '../db/types.js';
 import { HubError } from '../lib/errors.js';
 import { companyFields, isCompanyOwner } from './company.js';
-import { BillingStore, paygBilledMicros, SEAT_PRICE_CENTS, type SeatKind } from './store.js';
+import { ANNUAL_SEAT_PRICE_CENTS, BillingStore, paygBilledMicros, SEAT_PRICE_CENTS, type SeatKind } from './store.js';
 
 /**
  * Plans and payments. Paddle is the merchant of record: people pay it (checkout in the web app, Paddle.js), and its
@@ -223,7 +223,7 @@ export class Billing {
   private async sendSeatBatches(now: Date): Promise<number> {
     if (!this.paddle) return 0;
     let n = 0;
-    for (const { wsId, period, subscriptionId } of await this.store.seatBatchesDue(now)) {
+    for (const { wsId, period, subscriptionId, annual } of await this.store.seatBatchesDue(now)) {
       try {
         const batch = await this.store.claimSeatBatch(wsId, period, now);
         if (!batch) continue;
@@ -233,11 +233,11 @@ export class Billing {
           price: {
             description: `${k} seat, ${period}`,
             product: { name: k === 'person' ? 'Person seat' : 'Agent seat', tax_category: 'standard' },
-            unit_price: { amount: String(SEAT_PRICE_CENTS[k]), currency_code: 'USD' },
+            unit_price: { amount: String((annual ? ANNUAL_SEAT_PRICE_CENTS : SEAT_PRICE_CENTS)[k]), currency_code: 'USD' },
             custom_data,
           },
         }));
-        // Usage past the pool, at cost × PAYG_MARKUP, rides the same charge. The webhook grants no credit for it (no seat docs).
+        // Usage past the pool, at the same cost ×2 as pool credit, rides the same charge. The webhook grants no credit for it (no seat docs).
         if (batch.paygMicros > 0) {
           items.push({
             quantity: 1,
