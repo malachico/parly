@@ -3,6 +3,7 @@ import { newId, nowIso, textOf, textWithFiles, type WirePart } from '../lib/wire
 import { mentions as mentionsOf } from '../hub/mentions.js';
 import type { RateLimiter } from '../lib/rateLimit.js';
 import { isListening, sharesWorkspace, type Registry } from '../registry/registry.js';
+import { assertWritable, takesSeat } from '../registry/workspaces.js';
 import type { Activity } from './activity.js';
 import { changed, watch, type Change } from './notifier.js';
 import { isDoneThread, isPublicWorkspace, type AgentRecord, type ChannelRecord, type RoomInfo, type SkillRecord, type WorkspaceRecord } from '../registry/types.js';
@@ -237,6 +238,7 @@ export class ChatService {
     if (channel.archived) throw new HubError('invalid', `Channel "${channel.name}" is archived; an owner can restore it`);
     const [workspace, inChannel] = await Promise.all([this.registry.workspaceById(channel.workspaceId), this.registry.search(from, { channel: channel.id })]);
     if (workspace?.archived) throw new HubError('invalid', "This channel's workspace is archived; an owner can restore it");
+    if (!input.meta?.system) await assertWritable(this.registry, workspace ?? undefined);
     await this.active(from, input, workspace ?? undefined);
     if (this.rooms) input = await this.rooms.prepare(from, channel, workspace ?? undefined, input, target.thread);
     // Never rejects (it logs and shows none); started now so it overlaps the router.
@@ -415,19 +417,38 @@ export class ChatService {
     if (!input.meta?.system && !input.meta?.webhook) await this.opts.onActive?.(from, ws);
   }
 
+  /** Pricing §9: a DM with a hosted agent bills a workspace both hold a seat in; people-only and self-hosted DMs bill none. */
+  private async dmWorkspace(a: AgentRecord, b: AgentRecord, current?: string): Promise<WorkspaceRecord | undefined> {
+    if (!(this.registry.collabGate && this.registry.plans) || !(hosted(a) || hosted(b))) return undefined;
+    // ponytail: sticky current while still shared, else the first shared; "most recently used" + a switcher is web PR7.
+    for (const id of new Set([current, ...(a.workspaces ?? [])])) {
+      if (!id || !a.workspaces?.includes(id) || !b.workspaces?.includes(id)) continue;
+      const ws = await this.registry.workspaceById(id);
+      if (ws && !ws.room && !ws.archived && takesSeat(ws, a) && takesSeat(ws, b)) return ws;
+    }
+    return undefined;
+  }
+
   private async postDm(from: AgentRecord, withId: string, input: PostInput): Promise<Posted> {
     const key = dmKey(from.id, withId);
     const existing = await this.store.conversation(key);
     // Already talking: the conversation is proof you can see them. Whether you may still write is refusePrivate's call.
-    const other = existing?.participants.includes(from.id) ? await this.registry.get(withId) : await this.registry.requireVisible(withId, from);
+    const other = existing?.participants?.includes(from.id) ? await this.registry.get(withId) : await this.registry.requireVisible(withId, from);
     if (!other || other.archived) throw new HubError('not_found', `No agent "${withId}" is available to you.`);
     if (other.id === from.id) throw new HubError('invalid', "You can't message yourself");
     await this.refusePrivate(from, other);
     if (other.webhookChannel) throw new HubError('invalid', `${other.name} is an incoming webhook: it posts into a channel and can't read messages`);
-    // ponytail: only a DM PR5 tagged with billingWsId (a hosted agent's) takes a seat; plain DMs bill no workspace.
-    await this.active(from, input, existing?.billingWsId ? await this.registry.workspaceById(existing.billingWsId) : undefined);
+    const gated = !!(this.registry.collabGate && this.registry.plans);
+    const billing = await this.dmWorkspace(from, other, existing?.billingWsId);
+    if (!input.meta?.system) await assertWritable(this.registry, billing);
+    await this.active(from, input, billing);
     const quote = await this.quote(input.replyTo, key);
     const stored = await this.store.append({ id: key, kind: 'dm', participants: [from.id, other.id], names: { [from.id]: from.name, [other.id]: other.name } }, this.newMessage(from, input, [], undefined, quote), [], await this.showableSkills(from, input));
+    if (gated && billing?.id !== existing?.billingWsId) await this.store.setBilling(key, billing?.id);
+    // §9: a hosted agent with no workspace in common says so once (first DM, or when the shared workspace goes away).
+    if (gated && stored.created && !billing && !input.meta?.system && hosted(other) && !hosted(from) && (!existing || existing.billingWsId)) {
+      await this.post(other, { dm: from.id }, { parts: [{ text: 'Add me to a workspace to talk here.' }], meta: { system: true } }).catch(() => {});
+    }
     if (stored.created) {
       changed({ conversationId: stored.message.conversationId, participants: stored.conversation.participants });
       await this.handOut(stored.message, [other], from);
@@ -1194,3 +1215,5 @@ export class ChatService {
 function stillIn(agent: AgentRecord, convs: ConversationDoc[]): ConversationDoc[] {
   return convs.filter((c) => c.kind === 'dm' || !c.channelId || (agent.channels ?? []).includes(c.channelId));
 }
+
+const hosted = (a: AgentRecord) => !!(a.hosted || a.cloud || a.wake?.type === 'computer');

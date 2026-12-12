@@ -194,6 +194,11 @@ export class ChatStore {
     });
   }
 
+  /** Pricing §9: the workspace a DM bills, or none. */
+  async setBilling(id: string, wsId?: string): Promise<void> {
+    await this.conv(id).set({ billingWsId: wsId ?? FieldValue.delete() }, { merge: true });
+  }
+
   async conversation(id: string): Promise<ConversationDoc | undefined> {
     const snap = await this.conv(id).get();
     return snap.exists ? (snap.data() as ConversationDoc) : undefined;

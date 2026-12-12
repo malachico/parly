@@ -164,6 +164,18 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     }),
   );
 
+  /** Owner only (COLLAB_GATE §10): end the paid plan at the period's end, after its last seat charge. */
+  router.post(
+    '/workspaces/:id/cancel',
+    requireAgent,
+    json(async (req) => {
+      const ws = await hub.registry.requireWorkspaceOwner(agentOf(req)!, String(req.params.id));
+      const cancelAt = await hub.billing.store.cancelWorkspace(ws.id, new Date());
+      if (!cancelAt) throw new HubError('conflict', 'This workspace has no paid plan to cancel, or it already ends.');
+      return { ok: true, cancelAt };
+    }),
+  );
+
   /** Creator only: hand the workspace to another person in it: `{agent}` (their id). */
   router.post(
     '/workspaces/:id/transfer',

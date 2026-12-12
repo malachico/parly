@@ -69,10 +69,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - old collection name kept so existing leads stay listed; rename with a data migration if it matters.
 
-## `src/app.ts`
-
-- a DM or room has no billing workspace until billingWsId lands (pricing §3) — undefined, so a gated turn stays silent.
-
 ## `src/apps/appAgents.ts`
 
 - chunk size is a guess (the API's per-request question cap is unprobed); raise it once measured.
@@ -95,9 +91,9 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - PAYG run up before a cancel is scheduled is never billed (≤ the owner's cap); bill it in the final period if that loss matters.
 - a refund pays back the Usage line first, then seats; Paddle's per-line split isn't read. Refund seats with Usage → refund the whole charge.
 - a partial refund leaves the seats charged (and their members' next provisional credit); per-seat refunds would need per-seat amounts.
-- the period's unbilled seats stay pending, never charged; §5's standalone transaction to the saved customer would bill them.
-- the Paddle subscription is left as is; after a failure, dunning may still charge it. Cancel it here if that happens.
-- readOnly over 5 members is PR5.
+- a workspace refund claws from topupMicros, else frozen; split across both if a refund ever spans a lapse.
+- unfrozen into topupMicros by the upgrade checkout, which isn't built yet (web PR7)
+- scans all workspaces (a re-subscribed one may still owe its old sub's cancel); index cancelSubId if there are many
 
 ## `src/chat/activity.ts`
 
@@ -110,7 +106,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - search calls this per conversation (up to 3 registry reads each); cache per workspace if gated search gets slow.
 - 2.5s, not 1.5s. Every read is indexed, but an idle web stream costs 5-6 of them per tick (changed conversations, channel docs, channel threads, the newest conversation's tail, activity, read cursors), so each open tab is ~2 queries/s here and would be ~4/s at 1.5s. Ceiling: a few hundred open streams. Kept at 2.5s since read cursors aren't streamed; raise it once they are.
 - an agent's thread reply the router can't place wakes the thread's agents only while fewer than this many agents' messages in a row precede it, so a router outage can't bounce two agents off each other; tune if real threads need longer guessed chains.
-- only a DM PR5 tagged with billingWsId (a hosted agent's) takes a seat; plain DMs bill no workspace.
+- sticky current while still shared, else the first shared; "most recently used" + a switcher is web PR7.
 - the newest 50 mentions, and 50 messages after each; a per-person "waiting" doc if that falls short.
 - `no-trigger` take() must not drain a thread/DM the agent never joined — channel membership (canRead) isn't enough; missing participants fails closed.
 - `no-trigger` the newest 50 channel messages after it; a reply buried under more than that is missed
@@ -212,7 +208,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - refused while its maker is out of the channel (rejoining turns it back on); delete it on leave if that surprises people.
 - one settings read per call (each /me); cache it if /me gets hot
-- a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s too; billingWsId later.
+- a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s.
 - a write naming no workspace (an upload, a schedule or skill by id) counts only for a one-workspace member; resolve the record's workspace if multi-workspace members dodge seats.
 
 ## `src/hub/schedules.ts`
@@ -341,7 +337,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - archives silently, no notice to owner or members, and paying again doesn't unarchive. Add a notice before the gate flips if users need one.
 - a fair-use ceiling, "unlimited" in product terms; raise it if a real team gets near it.
 - the newest 100 (Mongo index: room.appId + createdAt); add a cursor when an app needs more.
-- a paid workspace reports plan 'team' (the closest Plan); PR5 renames plans for workspace billing.
 - the account page doesn't show slots yet; return freeSlotsHeld here when it should.
 - an email to the owners stands in for the approve/deny card; the web card is a later PR (spec §13)
 - the creator can't leave, so a workspace always has an owner; co-owners can. They transfer it first (transferWorkspace)
@@ -384,6 +379,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - scans the not-done events; an index on (done, at) when there are many
 - reads up to 100 due posts a sweep; more often, or a bigger page, if Slack gets busy
+
+## `test/billingPr5.test.ts`
+
+- joining a public workspace is off under the gate; a guest who joined before it still holds membership.
 
 ## `test/e2e.test.ts`
 
@@ -562,7 +561,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**215 markers, 35 with no trigger.**
+**214 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

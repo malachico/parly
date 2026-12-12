@@ -34,7 +34,7 @@ import type { WebSearch } from './webSearch.js';
 import type { TeamTemplateEditor, TeamTemplateGenerator } from './teamTemplate.js';
 import type { Billing } from '../billing/billing.js';
 import { isSuperAdmin } from '../lib/admin.js';
-import { takesSeat } from '../registry/workspaces.js';
+import { assertWritable, takesSeat } from '../registry/workspaces.js';
 import type { Computers } from '../computers/computers.js';
 import type { LlmMeter, LlmPrices } from '../llm/llm.js';
 import { seal } from '../lib/sealing.js';
@@ -296,6 +296,16 @@ export class HubService {
   /** An MCP write by `caller`: its seat in the workspace the arguments name (workspace, room, channel, or a skill's scope). */
   async activeIn(caller: AgentRecord, args: unknown): Promise<void> {
     if (!(this.registry.collabGate && this.registry.plans)) return;
+    await this.seatActive(caller, await this.wsOfArgs(caller, args));
+  }
+
+  /** COLLAB_GATE §10: a write by `caller` into the workspace its arguments name throws if that workspace is read-only. */
+  async writableIn(caller: AgentRecord, args: unknown): Promise<void> {
+    if (!(this.registry.collabGate && this.registry.plans)) return;
+    await assertWritable(this.registry, await this.wsOfArgs(caller, args));
+  }
+
+  private async wsOfArgs(caller: AgentRecord, args: unknown): Promise<WorkspaceRecord | undefined> {
     const a = (args ?? {}) as Record<string, unknown>;
     const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
     const channelId = str(a.channel) ?? (a.scope === 'channel' ? str(a.id) : undefined);
@@ -304,7 +314,7 @@ export class HubService {
       (channelId ? (await this.registry.channelsById([channelId])).get(channelId)?.workspaceId : undefined) ??
       // ponytail: a write naming no workspace (an upload, a schedule or skill by id) counts only for a one-workspace member; resolve the record's workspace if multi-workspace members dodge seats.
       (caller.workspaces?.length === 1 ? caller.workspaces[0] : undefined);
-    if (wsId) await this.seatActive(caller, (await this.registry.workspaceById(wsId)) ?? undefined);
+    return wsId ? ((await this.registry.workspaceById(wsId)) ?? undefined) : undefined;
   }
 
   /** The channelTemplates flag: "Add channel" offers templates and a described team. */
@@ -352,20 +362,22 @@ export class HubService {
     const briefings = new Map<string, ReturnType<typeof briefing>>();
     const skillSets = new Map<string, ReturnType<typeof skillsOf>>();
     // COLLAB_GATE: a hosted agent's model calls need a turn, minted per conversation and billed to its workspace (pricing §3).
-    // A DM has no workspace: no turn, so the router refuses its model calls (fail closed, nobody billed).
-    // ponytail: a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s too; billingWsId later.
+    // A DM bills its billingWsId (pricing §9); an untagged DM gets no turn, so the router refuses its model calls (fail closed).
+    // ponytail: a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s.
     const gated = this.registry.collabGate && this.registry.plans && (!!agent.hosted || agent.wake?.type === 'computer');
+    const dmBilling = gated ? await this.chat.store.conversations(items.flatMap((i) => (i.message.channelId ? [] : [i.message.conversationId]))) : new Map();
     return Promise.all(
       items.map(async (item) => {
         const channel = item.message.channelId ? channels.get(item.message.channelId) : undefined;
         const key = channel?.id ?? '';
         if (channel && !briefings.has(key)) briefings.set(key, briefing(channel));
         const skip = shown?.(item.message.conversationId, channel?.context);
+        const wsId = channel?.workspaceId ?? dmBilling.get(item.message.conversationId)?.billingWsId;
         if (!skip && !skillSets.has(key)) skillSets.set(key, skillsOf(channel));
         const [room, skills, turnId] = await Promise.all([
           briefings.get(key),
           skip ? [] : skillSets.get(key)!,
-          gated && channel?.workspaceId ? this.llm.store.mintTurn({ agentId: agent.id, conversationId: item.message.conversationId, wsId: channel.workspaceId }) : undefined,
+          gated && wsId ? this.llm.store.mintTurn({ agentId: agent.id, conversationId: item.message.conversationId, wsId }) : undefined,
         ]);
         return inboxItemView(item, {
           turnId,

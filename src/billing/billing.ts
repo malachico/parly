@@ -65,6 +65,9 @@ export function verifyPaddleSignature(raw: Buffer, header: string | undefined, s
 
 type PaddleEvent = { event_id: string; event_type: string; occurred_at?: string; data: Record<string, any> };
 
+/** pending decision (a): YES. Flip to false to leave a past_due-lapsed workspace's Paddle subscription to dunning. */
+const CANCEL_SUB_ON_FAILED_LAPSE = true;
+
 export class Billing {
   private readonly fetchImpl: typeof fetch;
   readonly store: BillingStore;
@@ -213,11 +216,31 @@ export class Billing {
    */
   async chargeSeats(now = new Date(), onLapse?: (wsIds: string[]) => Promise<void>): Promise<number> {
     const n = await this.sendSeatBatches(now);
-    await this.store
-      .lapseWorkspaces(now)
-      .then((ids) => onLapse?.(ids))
-      .catch((err) => console.error('workspace lapse failed', err));
+    // pending decision (a): a workspace lapsed after 7 days past_due has its Paddle subscription cancelled too (a hub-side cancel always does).
+    const lapsed = await this.store.lapseWorkspaces(now, CANCEL_SUB_ON_FAILED_LAPSE).catch((err) => (console.error('workspace lapse failed', err), []));
+    await this.cancelSubs();
+    await onLapse?.(lapsed.map((l) => l.wsId)).catch((err) => console.error('workspace lapse failed', err));
     return n;
+  }
+
+  /** Cancels the Paddle subscriptions lapses left behind; one Paddle refuses for good (4xx, e.g. already cancelled) is dropped, others retry next sweep. */
+  private async cancelSubs(): Promise<void> {
+    if (!this.paddle) return;
+    const due = await this.store.subCancelsDue().catch((err) => (console.error('listing subscription cancels failed', err), []));
+    for (const { wsId, subscriptionId } of due) {
+      try {
+        const r = await this.fetchImpl(`${this.apiBase()}/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${this.paddle.apiKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ effective_from: 'immediately' }),
+        });
+        const final = r.ok || (r.status >= 400 && r.status < 500 && ![401, 403, 408, 429].includes(r.status));
+        if (!r.ok) console.error(`cancelling ${wsId}'s subscription: Paddle answered HTTP ${r.status}${final ? '' : ', retrying next sweep'}`);
+        if (final) await this.store.subCancelled(wsId, subscriptionId);
+      } catch (err) {
+        console.error(`cancelling ${wsId}'s subscription failed, retrying next sweep`, err);
+      }
+    }
   }
 
   private async sendSeatBatches(now: Date): Promise<number> {

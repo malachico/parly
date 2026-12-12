@@ -1217,7 +1217,7 @@ export class Registry {
   }
 
   /** Participants counted against `ws`'s cap, and the cap (null: no plans, i.e. self-hosted, or a super-admin viewer). */
-  async workspaceUsage(ws: WorkspaceRecord, viewer?: AgentRecord): Promise<{ count: number; max: number | null; plan: Plan }> {
+  async workspaceUsage(ws: WorkspaceRecord, viewer?: AgentRecord): Promise<{ count: number; max: number | null; plan: Plan | 'paid' }> {
     return registryWorkspaces.workspaceUsage(this, ws, viewer);
   }
 
@@ -1227,7 +1227,7 @@ export class Registry {
   }
 
   /** Active non-room workspaces `owner` owns, and their cap (null: no plans or a super-admin viewer). */
-  async ownedWorkspaceUsage(owner: AgentRecord, viewer?: AgentRecord): Promise<{ count: number; max: number | null; plan: Plan }> {
+  async ownedWorkspaceUsage(owner: AgentRecord, viewer?: AgentRecord): Promise<{ count: number; max: number | null; plan: Plan | 'paid' }> {
     return registryWorkspaces.ownedWorkspaceUsage(this, owner, viewer);
   }
 

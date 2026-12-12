@@ -31,6 +31,7 @@ export type WorkspaceBilling = {
   anchorAt?: string;
   status?: 'active' | 'cancelling' | 'past_due';
   topupMicros?: number;
+  // ponytail: unfrozen into topupMicros by the upgrade checkout, which isn't built yet (web PR7)
   frozenTopupMicros?: number;
   goodStanding?: boolean;
   paddleSubscriptionId?: string;
@@ -39,11 +40,23 @@ export type WorkspaceBilling = {
   paddleCustomerId?: string;
   /** When a seat batch's payment failed: the workspace turns free 7 days later. */
   failedAt?: string;
-  /** Cancelled: blocked now, free at this time (the period's end). */
+  /** Cancelled: free at this time (the period's end). Paddle-side (card gone, goodStanding false) blocks at once; hub-side (status 'cancelling') runs to the end. */
   cancelAt?: string;
+  /** Who cancelled: 'paddle' (the subscription ended there) blocks at once; else a hub-side cancel runs to cancelAt. */
+  canceledBy?: 'paddle';
+  /** A Paddle subscription the hub still has to cancel (a lapse); the sweep retries until Paddle takes it. */
+  cancelSubId?: string;
   /** Owner's hard cap on a period's pay-as-you-go bill, in billed micro-dollars (none → 0: no PAYG). Paid plan only. */
   paygCapMicros?: number;
+  /** When a paid workspace went free: over FREE_MEMBERS, it is read-only from then (§10). */
+  lapsedAt?: string;
 };
+/** A seat charge's outcome sets the workspace's standing, except once it lapsed (a late event) or after a Paddle-side cancel (the final charge can't un-cancel it). */
+const standingFollows = (b: WorkspaceBilling) => b.plan === 'paid' && !paddleCancelled(b);
+/** Paddle-side cancel (card gone): blocked now, its final charge tried once at cancelAt. */
+const paddleCancelled = (b: WorkspaceBilling) => !!b.cancelAt && b.canceledBy === 'paddle';
+/** When the period holding `now` ends. A period starts within 31 days, so 32 days past its start falls in the next one. */
+const periodEnd = (b: WorkspaceBilling, now: string) => new Date(periodOfWs(b, new Date(Date.parse(periodOfWs(b, new Date(now))) + 32 * 86_400_000))).toISOString();
 const SEATS = 'seats';
 export type SeatKind = 'person' | 'agent';
 /** A seat's monthly price and the credit it grants (pricing §2). */
@@ -329,11 +342,14 @@ export class BillingStore {
       const ref = this.col().doc(ownerId);
       const current = (await tx.get(ref)).data() as BillingRecord | undefined;
       if (transactionId) tx.set(this.db.collection(EVENTS).doc(`topup_${transactionId}`), { ownerId, micros, scale });
+      // COLLAB_GATE §6: a workspace's top-up spends past its cap; one bought while it isn't paid waits frozen for a re-subscribe.
+      const ws = (current as unknown as WorkspaceBilling | undefined)?.kind === 'workspace';
+      const field = !ws ? 'extraMicros' : (current as unknown as WorkspaceBilling).plan === 'paid' ? 'topupMicros' : 'frozenTopupMicros';
       tx.set(
         ref,
         {
           ownerId,
-          extraMicros: FieldValue.increment(micros),
+          [field]: FieldValue.increment(micros),
           ...(current?.plan ? {} : { plan: 'free' }),
           ...(customerId ? { paddleCustomerId: customerId } : {}),
           ...missingCompanyFields(current, company),
@@ -392,7 +408,10 @@ export class BillingStore {
         if (refundMicros > 0) {
           const ref = this.col().doc(payer);
           const current = (await tx.get(ref)).data() as BillingRecord | undefined;
-          const currentExtra = current?.extraMicros ?? 0;
+          const ws = current as unknown as WorkspaceBilling | undefined;
+          const field = ws?.kind !== 'workspace' ? 'extraMicros' : (ws.topupMicros ?? 0) > 0 ? 'topupMicros' : 'frozenTopupMicros';
+          // ponytail: a workspace refund claws from topupMicros, else frozen; split across both if a refund ever spans a lapse.
+          const currentExtra = (current as unknown as Record<string, number | undefined>)?.[field] ?? 0;
           const reversed = Math.min(Math.round(refundMicros * (topup?.scale ?? 1)), recordedMicros);
           const clawback = Math.min(reversed, currentExtra);
           if (adjRef) tx.create(adjRef, { type: eventType, at: now, clawback });
@@ -401,7 +420,7 @@ export class BillingStore {
             ref,
             {
               ownerId: payer,
-              extraMicros: FieldValue.increment(-clawback),
+              [field]: FieldValue.increment(-clawback),
               updatedAt: now,
             },
             { merge: true },
@@ -454,7 +473,8 @@ export class BillingStore {
         }
         const left = Math.max(0, ((grantsSnap.data()?.provisionalMicros as number | undefined) ?? 0) - provisional);
         tx.set(grantsRef, { seatMicros: FieldValue.increment(credit), provisionalMicros: left }, { merge: true });
-        tx.set(billingRef, { goodStanding: true, ...(billing.status === 'past_due' ? { status: 'active' } : {}), failedAt: FieldValue.delete() }, { merge: true });
+        if (standingFollows(billing))
+          tx.set(billingRef, { goodStanding: true, ...(billing.status === 'past_due' ? { status: 'active' } : {}), failedAt: FieldValue.delete() }, { merge: true });
         const paygMicros = batchSnap.data()?.paygMicros as number | undefined;
         // The Usage line in refund units (cents × CREDIT_MICROS), as billed: refunds of it don't touch seat credit.
         const paygRefundable = paygMicros ? Math.ceil(paygBilledMicros(paygMicros) / 10_000) * CREDIT_MICROS : 0;
@@ -464,7 +484,7 @@ export class BillingStore {
       for (const s of seats) if ((s.data() as Seat).status === 'charging') tx.update(s.ref, { status: 'failed' });
       for (const p of new Set([period, periodOfWs(billing, new Date(now))]))
         tx.set(this.db.collection(WS_GRANTS).doc(`${wsId}|${p}`), { provisionalMicros: 0 }, { merge: true });
-      tx.set(billingRef, { goodStanding: false, status: 'past_due', failedAt: billing.failedAt ?? now }, { merge: true });
+      if (standingFollows(billing)) tx.set(billingRef, { goodStanding: false, status: 'past_due', failedAt: billing.failedAt ?? now }, { merge: true });
       return done('done');
     });
   }
@@ -486,11 +506,11 @@ export class BillingStore {
       if (data.status === 'past_due') tx.set(ref, { status: 'past_due', goodStanding: false, failedAt: b.failedAt ?? now }, { merge: true });
       else if (data.status === 'canceled') {
         if (b.plan !== 'paid') return done('ignored');
-        // The card is gone (§10): blocked now, no more charges, free when the period ends. A period starts within 31 days, so 32 days past this period's start falls in the next one.
-        // ponytail: the period's unbilled seats stay pending, never charged; §5's standalone transaction to the saved customer would bill them.
-        const end = data.current_billing_period?.ends_at ?? new Date(periodOfWs(b, new Date(Date.parse(periodOfWs(b, new Date(now))) + 32 * 86_400_000))).toISOString();
-        tx.set(ref, { cancelAt: b.cancelAt ?? end, goodStanding: false }, { merge: true });
-      } else if (data.status === 'active' && !seatFailed)
+        // The card is gone (§10): blocked now, no more charges, free when the period ends.
+        // pending decision (b): at cancelAt, chargeSeats tries the final period's seats once on this subscription, then lapses the workspace either way.
+        const end = data.current_billing_period?.ends_at ?? periodEnd(b, now);
+        tx.set(ref, { cancelAt: b.cancelAt ?? end, canceledBy: 'paddle', goodStanding: false }, { merge: true });
+      } else if (data.status === 'active' && !seatFailed && !b.cancelAt)
         tx.set(ref, { status: data.scheduled_change?.action === 'cancel' ? 'cancelling' : 'active', goodStanding: true, failedAt: FieldValue.delete() }, { merge: true });
       else return done('ignored');
       return done('done');
@@ -642,10 +662,13 @@ export class BillingStore {
     };
   }
 
-  /** The workspace can't spend: a paid one out of good standing (payment failed or card gone), or its cap is reached and its top-up is empty. Read-only joins in PR5. */
+  /** Set by the app: the workspace is read-only (§10). */
+  readOnly?: (wsId: string) => Promise<boolean>;
+
+  /** The workspace can't spend: a paid one out of good standing (payment failed or card gone), a read-only one, or its cap is reached and its top-up is empty. */
   async wsBlocked(wsId: string, at = new Date()): Promise<boolean> {
     const s = await this.wsState(undefined, wsId, at);
-    return (s.billing?.plan === 'paid' && s.billing.goodStanding === false) || (s.used >= s.cap && s.topup <= 0 && paygBilledMicros(s.payg) >= s.paygCap);
+    return (s.billing?.plan === 'paid' && s.billing.goodStanding === false) || (s.used >= s.cap && s.topup <= 0 && paygBilledMicros(s.payg) >= s.paygCap) || (!!this.readOnly && (await this.readOnly(wsId)));
   }
 
   /** Adds `micros` to the workspace's period usage; the part past its cap comes out of `topupMicros`. With `key`, at most once per key. With `agentId`, that agent takes its seat (§4: spending is activity). */
@@ -700,20 +723,29 @@ export class BillingStore {
   }
 
   /**
-   * Paid workspaces that end now go free (§5, §10): 7 days after a failed payment, or at `cancelAt`. Their top-up freezes
-   * until they re-subscribe. Returns the ids that converted.
+   * Paid workspaces that end now go free (§5, §10): 7 days after a failed payment, or at `cancelAt` — a hub-side cancel
+   * once its final period's seats went to Paddle (or it had none, or 7 days on). Their top-up freezes until they
+   * re-subscribe; over FREE_MEMBERS they turn read-only (`lapsedAt`). Returns them with the Paddle subscription to cancel.
    */
-  async lapseWorkspaces(now: Date): Promise<string[]> {
-    const lapsed = (b: WorkspaceBilling) =>
-      b.plan === 'paid' && ((!!b.failedAt && Date.parse(b.failedAt) + LAPSE_AFTER_FAILURE_MS <= now.getTime()) || (!!b.cancelAt && Date.parse(b.cancelAt) <= now.getTime()));
-    const ids: string[] = [];
+  async lapseWorkspaces(now: Date, cancelOnFailed = true): Promise<{ wsId: string; subscriptionId?: string; failed: boolean }[]> {
+    const t = now.getTime();
+    const finalSent = async (wsId: string, b: WorkspaceBilling) => {
+      const period = periodOfWs(b, new Date(Date.parse(b.cancelAt!) - 1));
+      if (((await this.db.collection(SEAT_BATCHES).doc(`${wsId}|${period}`).get()).data() as SeatBatch | undefined)?.state === 'sent') return true;
+      return (await this.db.collection(SEATS).where('wsId', '==', wsId).where('period', '==', period).limit(1).get()).empty;
+    };
+    const lapsed = async (wsId: string, b: WorkspaceBilling) =>
+      b.plan === 'paid' &&
+      ((!!b.failedAt && Date.parse(b.failedAt) + LAPSE_AFTER_FAILURE_MS <= t) ||
+        (!!b.cancelAt && Date.parse(b.cancelAt) <= t && (paddleCancelled(b) || Date.parse(b.cancelAt) + LAPSE_AFTER_FAILURE_MS <= t || (await finalSent(wsId, b)))));
+    const out: { wsId: string; subscriptionId?: string; failed: boolean }[] = [];
     for (const d of (await this.col().where('kind', '==', 'workspace').where('plan', '==', 'paid').get()).docs) {
-      if (!lapsed(d.data() as WorkspaceBilling)) continue;
-      // ponytail: the Paddle subscription is left as is; after a failure, dunning may still charge it. Cancel it here if that happens.
-      // ponytail: readOnly over 5 members is PR5.
+      if (!(await lapsed(d.id, d.data() as WorkspaceBilling))) continue;
       const done = await this.db.runTransaction(async (tx) => {
         const b = (await tx.get(d.ref)).data() as WorkspaceBilling;
-        if (!lapsed(b)) return false; // a dunning payment got in first
+        if (b.plan !== 'paid' || !(b.failedAt || b.cancelAt)) return undefined; // a dunning payment got in first
+        const failed = !b.cancelAt;
+        const cancelSubId = paddleCancelled(b) || (failed && !cancelOnFailed) ? undefined : b.paddleSubscriptionId;
         tx.set(
           d.ref,
           {
@@ -723,25 +755,59 @@ export class BillingStore {
             status: FieldValue.delete(),
             failedAt: FieldValue.delete(),
             cancelAt: FieldValue.delete(),
+            canceledBy: FieldValue.delete(),
             goodStanding: FieldValue.delete(),
+            lapsedAt: now.toISOString(),
+            // A Paddle-side cancel already ended the subscription; pending decision (a) gates a failed one's.
+            ...(cancelSubId ? { cancelSubId } : {}),
           },
           { merge: true },
         );
-        return true;
+        return { wsId: d.id, subscriptionId: cancelSubId, failed };
       });
-      if (done) ids.push(d.id);
+      if (done) out.push(done);
     }
-    return ids;
+    return out;
   }
 
-  /** Paid workspaces whose last period's seats aren't sent to Paddle yet (past_due and cancelled ones wait: Paddle can't charge them). */
+  /** Paddle subscriptions a lapse still has to cancel. */
+  async subCancelsDue(): Promise<{ wsId: string; subscriptionId: string }[]> {
+    // ponytail: scans all workspaces (a re-subscribed one may still owe its old sub's cancel); index cancelSubId if there are many
+    return (await this.col().where('kind', '==', 'workspace').get()).docs
+      .map((d) => ({ wsId: d.id, subscriptionId: (d.data() as WorkspaceBilling).cancelSubId }))
+      .filter((c): c is { wsId: string; subscriptionId: string } => !!c.subscriptionId);
+  }
+
+  /** Paddle took the cancel: stop retrying it (unless a new one replaced it meanwhile). */
+  async subCancelled(wsId: string, subscriptionId: string): Promise<void> {
+    const ref = this.col().doc(wsId);
+    await this.db.runTransaction(async (tx) => {
+      if (((await tx.get(ref)).data() as WorkspaceBilling | undefined)?.cancelSubId === subscriptionId) tx.set(ref, { cancelSubId: FieldValue.delete() }, { merge: true });
+    });
+  }
+
+  /** Hub-side cancel (§10): the workspace runs to its period's end, is charged for it, then goes free. Undefined if not paid or already ending. */
+  async cancelWorkspace(wsId: string, now: Date): Promise<string | undefined> {
+    const ref = this.col().doc(wsId);
+    return this.db.runTransaction(async (tx) => {
+      const b = (await tx.get(ref)).data() as WorkspaceBilling | undefined;
+      if (b?.kind !== 'workspace' || b.plan !== 'paid' || b.cancelAt) return undefined;
+      const cancelAt = periodEnd(b, now.toISOString());
+      tx.set(ref, { status: 'cancelling', cancelAt }, { merge: true });
+      return cancelAt;
+    });
+  }
+
+  /** Paid workspaces whose last period's seats aren't sent to Paddle yet (past_due ones wait: Paddle can't charge them). Once cancelAt passes, the final period's. */
   async seatBatchesDue(now: Date): Promise<{ wsId: string; period: string; subscriptionId: string; annual: boolean }[]> {
     const due = [];
     for (const d of (await this.col().where('kind', '==', 'workspace').where('plan', '==', 'paid').get()).docs) {
       const b = d.data() as WorkspaceBilling;
-      if (b.status === 'past_due' || b.cancelAt || !b.paddleSubscriptionId || !b.anchorAt) continue;
+      if (b.status === 'past_due' || !b.paddleSubscriptionId || !b.anchorAt) continue;
+      const ended = !!b.cancelAt && Date.parse(b.cancelAt) <= now.getTime();
+      if (paddleCancelled(b) && !ended) continue; // pending decision (b): tried once, at cancelAt
       // ponytail: only the last period is billed; a sweep down for a whole period skips one. Walk back to the last sent batch if that happens.
-      const period = prevPeriod(b, periodOfWs(b, now));
+      const period = ended ? periodOfWs(b, new Date(Date.parse(b.cancelAt!) - 1)) : prevPeriod(b, periodOfWs(b, now));
       if (period < periodOfWs(b, new Date(b.anchorAt))) continue;
       if (((await this.db.collection(SEAT_BATCHES).doc(`${d.id}|${period}`).get()).data() as SeatBatch | undefined)?.state === 'sent') continue;
       due.push({ wsId: d.id, period, subscriptionId: b.paddleSubscriptionId, annual: b.interval === 'year' });
@@ -799,10 +865,15 @@ export class BillingStore {
 
   /** A minted turn, only while it is still its agent's open turn in its conversation. */
   async openTurn(id: string): Promise<MintedTurn | undefined> {
-    const turn = (await this.db.collection(MINTED_TURNS).doc(id).get()).data() as Omit<MintedTurn, 'id'> | undefined;
-    if (!turn) return undefined;
+    const turn = (await this.db.collection(MINTED_TURNS).doc(id).get()).data() as (Omit<MintedTurn, 'id'> & { closed?: boolean }) | undefined;
+    if (!turn || turn.closed) return undefined;
     const open = (await this.db.collection(OPEN_TURNS).doc(`${turn.agentId}_${turn.conversationId}`).get()).data()?.turnId;
     return open === id ? { ...turn, id } : undefined;
+  }
+
+  /** The run ended: closed for good (a racing slideTurn only moves exp, never clears this). */
+  async closeTurn(id: string): Promise<void> {
+    await this.db.collection(MINTED_TURNS).doc(id).set({ closed: true, exp: 0 }, { merge: true });
   }
 
   async slideTurn(id: string, exp: number): Promise<void> {

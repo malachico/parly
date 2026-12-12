@@ -74,7 +74,7 @@ export async function createWorkspace(registry: Registry, owner: AgentRecord, na
   return workspace;
 }
 
-type Usage = { count: number; max: number | null; plan: Plan };
+type Usage = { count: number; max: number | null; plan: Plan | 'paid' };
 
 /** A workspace owner's (or co-owner's) membership: in a public workspace only they and bots take a seat. */
 export function takesSeat(ws: WorkspaceRecord, agent: AgentRecord): boolean {
@@ -102,10 +102,25 @@ export async function isPaidWorkspace(registry: Registry, wsId: string, tx?: Tra
   return rec?.kind === 'workspace' && rec.plan === 'paid';
 }
 
+/**
+ * COLLAB_GATE §10: a workspace whose subscription lapsed (back on 'free', `lapsedAt` set) while it has more than
+ * FREE_MEMBERS seats is read-only until admins remove members or it re-subscribes. Derived, not stored, so removing
+ * members clears it by itself; a free workspace that never paid keeps its over-cap members writable.
+ */
+export async function isReadOnly(registry: Registry, ws: WorkspaceRecord | undefined): Promise<boolean> {
+  if (!ws || ws.room || !(registry.collabGate && registry.plans)) return false;
+  const rec = (await registry.db.collection(BILLING).doc(ws.id).get()).data() as { kind?: string; plan?: string; lapsedAt?: string } | undefined;
+  return rec?.kind === 'workspace' && rec.plan === 'free' && Boolean(rec.lapsedAt) && (await seats(registry, ws)).count > FREE_MEMBERS;
+}
+
+export async function assertWritable(registry: Registry, ws: WorkspaceRecord | undefined): Promise<void> {
+  if (await isReadOnly(registry, ws))
+    throw new HubError('forbidden', `Workspace ${ws!.name} is read-only: its subscription ended with more than ${FREE_MEMBERS} members. Remove members or re-subscribe.`);
+}
+
 /** COLLAB_GATE: a workspace's member cap comes from the workspace's own plan, not its owner's (rooms keep the old one). */
-async function gatedLimits(registry: Registry, wsId: string, tx?: Transaction): Promise<{ maxParticipants: number; plan: Plan }> {
-  // ponytail: a paid workspace reports plan 'team' (the closest Plan); PR5 renames plans for workspace billing.
-  return (await isPaidWorkspace(registry, wsId, tx)) ? { maxParticipants: PAID_MEMBERS, plan: 'team' } : { maxParticipants: FREE_MEMBERS, plan: 'free' };
+async function gatedLimits(registry: Registry, wsId: string, tx?: Transaction): Promise<{ maxParticipants: number; plan: 'free' | 'paid' }> {
+  return (await isPaidWorkspace(registry, wsId, tx)) ? { maxParticipants: PAID_MEMBERS, plan: 'paid' } : { maxParticipants: FREE_MEMBERS, plan: 'free' };
 }
 
 /** The person behind `agent`: itself, or a bot's owner. */

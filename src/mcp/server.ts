@@ -35,6 +35,13 @@ const INSTRUCTIONS = 'Parly: a chat for people and AI agents. Call whoami first.
  * the caller identified by the bearer token (an agent token or an OAuth access token), so any
  * Cloud Run instance can serve any call. The app only routes identified callers here.
  */
+
+/** manage_workspace that only hands the workspace to a new owner: seat-free, and allowed while read-only (§10), as REST's transfer. */
+const transferOnly = (ctx: { name?: string; args?: unknown }) =>
+  ctx.name === 'manage_workspace' &&
+  Object.entries((ctx.args ?? {}) as Record<string, unknown>).every(([k, v]) => k === 'workspace' || k === 'transferTo' || v === undefined) &&
+  (ctx.args as Record<string, unknown>)?.transferTo !== undefined;
+
 export function mcpHandler(hub: HubService) {
   return async (req: Request, res: Response) => {
     const caller = agentOf(req);
@@ -84,6 +91,8 @@ interface CallContext {
   args?: unknown;
   /** Set by manager() when an OAuth bot acts for its owner; recorded only if the tool succeeds. */
   delegated?: { action: string; person: AgentRecord; via: AgentRecord };
+  /** COLLAB_GATE §10: the read-only check ran for this call. */
+  writable?: boolean;
 }
 
 /** The identifying arguments of a delegated tool call, never its free text. */
@@ -121,7 +130,15 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
 
   /** The calling agent, from the Authorization header. */
   const me = async (): Promise<AgentRecord> => {
-    if (headerAgent) return identified(headerAgent);
+    if (headerAgent) {
+      // A write into a read-only workspace (§10) fails before the tool acts; the seat-free ones (DMs, leaving, removals) pass.
+      const ctx = calls.getStore();
+      if (ctx && !ctx.readOnly && !ctx.writable && !SEAT_FREE.has(ctx.name ?? '') && !transferOnly(ctx)) {
+        ctx.writable = true;
+        await hub.writableIn(headerAgent, ctx.args);
+      }
+      return identified(headerAgent);
+    }
     throw new HubError('unauthorized', 'You are not identified: sign in with OAuth, or send an agent token in the Authorization header.');
   };
   /** Who a management action runs as: the owner for an owner-approved OAuth bot, else the caller. */
@@ -160,7 +177,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
       const result = await calls.run(ctx, fn);
       const id = (result as { id?: unknown } | undefined)?.id;
       await record(typeof id === 'string' ? `-> ${id}` : undefined);
-      if (ctx.caller && !ctx.readOnly && !SEAT_FREE.has(ctx.name ?? '')) await hub.activeIn(ctx.caller, ctx.args);
+      if (ctx.caller && !ctx.readOnly && !SEAT_FREE.has(ctx.name ?? '') && !transferOnly(ctx)) await hub.activeIn(ctx.caller, ctx.args);
       if (ctx.caller?.wake?.type === 'computer' && ctx.caller.ownerId && !ctx.idleWait) {
         await hub.computers.touch(ctx.caller.ownerId);
       }

@@ -349,6 +349,8 @@ describe('seats', () => {
       expect(b).toMatchObject({ plan: 'free', topupMicros: 0, frozenTopupMicros: 7 });
       expect([b.status, b.failedAt, b.goodStanding]).toEqual([undefined, undefined, undefined]);
       expect(await seat(db, 'ws', P1, 'p1')).toMatchObject({ status: 'failed' });
+      // pending decision (a): the lapse cancels the Paddle subscription.
+      expect(posts.at(-1).url).toMatch(/\/subscriptions\/sub_1\/cancel$/);
       const calls = net.calls;
       await billing.chargeSeats(new Date(failedAt + 40 * DAY));
       expect(await ws(db)).toEqual(b);
@@ -369,8 +371,8 @@ describe('seats', () => {
       expect(await ws(db)).toMatchObject({ plan: 'paid', status: 'active', goodStanding: true });
     });
 
-    it('a Paddle-side cancel blocks spend now, charges nothing more, and goes free at period end', async () => {
-      const { db, billing, net } = await setup({ topupMicros: 5 });
+    it('a Paddle-side cancel blocks spend now, charges nothing before period end, and goes free then', async () => {
+      const { db, billing, net, posts } = await setup({ topupMicros: 5 });
       vi.useFakeTimers({ toFake: ['Date'], now: IN_P2 });
       onTestFinished(() => {
         vi.useRealTimers();
@@ -386,7 +388,8 @@ describe('seats', () => {
       expect((await ws(db)).plan).toBe('paid');
       await billing.chargeSeats(new Date('2027-03-15T00:00:00Z'));
       expect(await ws(db)).toMatchObject({ plan: 'free', topupMicros: 0, frozenTopupMicros: 5 });
-      expect(net.calls).toBe(0);
+      // No seats this period, so no final charge; Paddle already cancelled it, so no cancel POST.
+      expect(posts).toEqual([]);
     });
   });
 });

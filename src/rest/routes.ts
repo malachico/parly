@@ -25,7 +25,7 @@ const REST_SEAT_FREE: RegExp[] = [
   /^POST \/conversations\/[^/]+\/messages$|^POST \/messages\/[^/]+\/reply$/, // Hook 1 (chatService.post) bills these, DMs included
   /^POST \/(workspaces|rooms)$|^POST \/(workspaces|channels)\/[^/]+\/join$/, // creating (a room is a workspace) or joining: no work done there yet
   /^DELETE \/(workspaces|channels)\/[^/]+\/members\/[^/]+$|^DELETE \/workspaces\/[^/]+\/invites\/[^/]+$/, // leaving, removing someone
-  /^PUT \/workspaces\/[^/]+\/archived$/, // archiving
+  /^PUT \/workspaces\/[^/]+\/archived$|^POST \/workspaces\/[^/]+\/transfer$/, // archiving, handing it to a new owner (allowed while read-only, §10)
   /^\w+ \/agents(\/(?!cloud$)|$)|^POST \/(routines|pairings(\/redeem)?)$/, // the caller's own agents (bots, tokens, avatars, their schedules, triggers, skills): an agent bills when it works in a workspace. Not /agents/cloud: it can add the agent to a team (seatArgs)
   /^POST \/(github|slack)\/install$/, // returns an install URL; linking it to a channel (/channels/:id/slack) bills
   /^POST \/tick$|^POST \/hooks\//, // the secret-guarded sweep, and inbound webhooks (Hook 1 skips webhook messages)
@@ -65,6 +65,13 @@ export function restRouter(hub: HubService, stream: { sealingKey?: Buffer; publi
     const path = req.path.replace(/\/+$/, '');
     if (agent && /^(POST|PUT|PATCH|DELETE)$/.test(req.method) && !REST_SEAT_FREE.some((r) => r.test(`${req.method} ${path.toLowerCase()}`))) {
       const args = await seatArgs(hub, path, req.body ?? {}).catch(() => undefined);
+      if (args) {
+        try {
+          await hub.writableIn(agent, args);
+        } catch (err) {
+          return next(err);
+        }
+      }
       if (args) res.on('finish', () => void (res.statusCode < 400 && hub.activeIn(agent, args).catch(console.error)));
     }
     next();

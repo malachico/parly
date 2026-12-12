@@ -340,7 +340,7 @@ export function llmRouter(
       if (!who) return void res.status(401).end();
       const id = typeof req.params.turn === 'string' && TURN_ID.test(req.params.turn) ? req.params.turn : undefined;
       const turn = id ? await meter.store.openTurn(id) : undefined;
-      if (turn && turn.agentId === who.agentId) await meter.store.slideTurn(turn.id, 0);
+      if (turn && turn.agentId === who.agentId) await meter.store.closeTurn(turn.id);
       res.status(204).end();
     })().catch((err) => failed(res, err));
   });

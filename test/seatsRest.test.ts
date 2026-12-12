@@ -22,8 +22,12 @@ describe('seat hooks', () => {
     await paid(db, workspace.id);
     await hub.send(owner, { to: members[0]!.id }, [{ text: 'hi' }]);
     expect(await seatsOf(db, workspace.id, owner.id)).toHaveLength(0);
+    // §9: a self-hosted bot's DM bills nothing, even hand-tagged; a hosted agent's DM bills the shared workspace.
     await db.collection('conversations').doc(dmKey(owner.id, members[0]!.id)).set({ billingWsId: workspace.id }, { merge: true });
     await hub.send(owner, { to: members[0]!.id }, [{ text: 'again' }]);
+    expect(await seatsOf(db, workspace.id, owner.id)).toHaveLength(0);
+    await db.collection('agents').doc(members[0]!.id).update({ hosted: true });
+    await hub.send(owner, { to: members[0]!.id }, [{ text: 'hosted now' }]);
     expect(await seatsOf(db, workspace.id, owner.id)).toHaveLength(1);
   });
 

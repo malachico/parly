@@ -54,6 +54,7 @@ import { mcpHandler } from './mcp/server.js';
 import { createOAuth, type HubOAuth } from './oauth/index.js';
 import { OAuthStore } from './oauth/store.js';
 import { Registry, type CardFetcher } from './registry/registry.js';
+import { isReadOnly } from './registry/workspaces.js';
 import type { AgentRecord } from './registry/types.js';
 import { googleVerifier, type GoogleVerifier } from './registry/google.js';
 import { v1Router } from './rest/v1.js';
@@ -129,6 +130,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
     purgeGraph: (scope) => graph.purgeGraphFor(scope),
     syncGraph: (change) => syncGraphSource(graph, graphReaders, change),
   });
+  meter.store.readOnly = async (id) => isReadOnly(registry, await registry.workspaceById(id)); // §10: read-only workspaces don't spend
   const roomStore = new RoomStore(db);
   const graphReaders = {
     channelDoc: (id: string) => registry.channelDoc(id),
@@ -343,10 +345,10 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
       },
       // The person who brought the pitch: the human author of the thread's root post (or the channel post itself on a root turn; never a relaying crew bot).
       humanId: async (id) => activeHumanId(await registry.get(id)),
-      // ponytail: a DM or room has no billing workspace until billingWsId lands (pricing §3) — undefined, so a gated turn stays silent.
+      // A DM bills its billingWsId (pricing §9); a room or untagged DM has none — undefined, so a gated turn stays silent.
       workspaceOf: async (conversationId) => {
         const key = parseKey(conversationId);
-        const wsId = key.kind === 'dm' ? undefined : (await registry.channelDoc(key.channelId))?.workspaceId;
+        const wsId = key.kind === 'dm' ? (await hub.chat.store.conversation(conversationId))?.billingWsId : (await registry.channelDoc(key.channelId))?.workspaceId;
         return wsId && !(await registry.workspaceDoc(wsId))?.room ? wsId : undefined;
       },
       name: (id) => payerName(id, { agent: (a) => registry.get(a), workspace: (w) => registry.workspaceDoc(w) }),
