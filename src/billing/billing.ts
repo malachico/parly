@@ -37,7 +37,7 @@ export interface PaddleOptions {
   clientToken?: string;
   environment: 'sandbox' | 'production';
   /** Price ids: Pro monthly (and yearly), Team per seat, and one-time top-ups by their dollar value. */
-  prices: { pro?: string; proYearly?: string; team?: string; topups?: Record<string, string> };
+  prices: { pro?: string; proYearly?: string; team?: string; wsYearly?: { person: string; agent: string }; topups?: Record<string, string> };
   fetchImpl?: typeof fetch;
 }
 
@@ -246,17 +246,17 @@ export class Billing {
   private async sendSeatBatches(now: Date): Promise<number> {
     if (!this.paddle) return 0;
     let n = 0;
-    for (const { wsId, period, subscriptionId, annual } of await this.store.seatBatchesDue(now)) {
+    for (const { wsId, period, subscriptionId } of await this.store.seatBatchesDue(now)) {
       try {
         const batch = await this.store.claimSeatBatch(wsId, period, now);
         if (!batch) continue;
         const custom_data = { kind: 'seats', wsId, period, batchId: batch.batchId };
-        const items = (['person', 'agent'] as SeatKind[]).filter((k) => batch.counts[k] > 0).map((k) => ({
-          quantity: batch.counts[k],
+        const items = (['person', 'agent'] as SeatKind[]).filter((k) => batch.billed[k] > 0).map((k) => ({
+          quantity: batch.billed[k],
           price: {
             description: `${k} seat, ${period}`,
             product: { name: k === 'person' ? 'Person seat' : 'Agent seat', tax_category: 'standard' },
-            unit_price: { amount: String((annual ? ANNUAL_SEAT_PRICE_CENTS : SEAT_PRICE_CENTS)[k]), currency_code: 'USD' },
+            unit_price: { amount: String((batch.annual ? ANNUAL_SEAT_PRICE_CENTS : SEAT_PRICE_CENTS)[k]), currency_code: 'USD' },
             custom_data,
           },
         }));
@@ -281,6 +281,10 @@ export class Billing {
           });
           if (!res.ok) throw new HubError('unavailable', `Paddle answered HTTP ${res.status}`);
         }
+        // Every seat prepaid and no usage: nothing for Paddle to charge, so the hub settles the batch itself (seats charged, monthly credit granted).
+        // A retry finds the event seen.
+        else if (!items.length && batch.counts.person + batch.counts.agent > 0)
+          await this.store.handleSeatEvent(`prepaid_${batch.batchId}`, 'seats.prepaid', wsId, period, batch.batchId, 'completed', `prepaid_${batch.batchId}`, now.toISOString());
         await this.store.markSeatBatchSent(wsId, period);
         n++;
       } catch (err) {
@@ -288,6 +292,14 @@ export class Billing {
       }
     }
     return n;
+  }
+
+  /** Seats a yearly subscription paid for, from its signed webhook's item quantities on the yearly prices. */
+  private prepaidSeats(items: { price?: { id?: string }; quantity?: number }[] | undefined): Record<SeatKind, number> | undefined {
+    const y = this.paddle?.prices.wsYearly;
+    if (!y) return undefined;
+    const qty = (id: string) => (items ?? []).filter((i) => i.price?.id === id).reduce((n, i) => n + (i.quantity ?? 0), 0);
+    return { person: qty(y.person), agent: qty(y.agent) };
   }
 
   /** Whether Paddle already has a transaction for this batch (a sweep crashed between charging and marking it sent). */
@@ -333,7 +345,7 @@ export class Billing {
     if (isSub) {
       const known = d.id ? await this.store.ownerOfSubscription(d.id) : undefined;
       if (known && ((await this.store.getBilling(known)) as { kind?: string } | undefined)?.kind === 'workspace')
-        return this.store.handleWsSubscriptionEvent(event.event_id, event.event_type, known, d, now);
+        return this.store.handleWsSubscriptionEvent(event.event_id, event.event_type, known, d, now, this.prepaidSeats(d.items));
       const knownPool = known && (await this.store.isCompany(known)) ? known : undefined;
       const toPool = knownPool ?? pool;
       const person = toPool || teamItem ? undefined : (d.custom_data?.ownerId ?? known);

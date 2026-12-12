@@ -160,7 +160,7 @@ describe('seats', () => {
     async function setup(extra: Record<string, unknown> = {}) {
       const db = testDb();
       const p = paddle();
-      const billing = new Billing(db, { apiKey: 'pdl_sdbx_key', webhookSecret: 'whsec', environment: 'sandbox', prices: {}, fetchImpl: p.fetchImpl } as any);
+      const billing = new Billing(db, { apiKey: 'pdl_sdbx_key', webhookSecret: 'whsec', environment: 'sandbox', prices: { wsYearly: { person: 'pri_yp', agent: 'pri_ya' } }, fetchImpl: p.fetchImpl } as any);
       await paid(db, 'ws', extra);
       for (const [m, kind] of [['p1', 'person'], ['p2', 'person'], ['b1', 'agent']] as const)
         await db.collection('seats').doc(`ws|${P1}|${m}`).set({ wsId: 'ws', period: P1, memberId: m, kind, status: 'pending', provisional: 0 });
@@ -317,6 +317,55 @@ describe('seats', () => {
       expect(await billing.handle(refund)).toBe('done');
       expect((await grants(db, 'ws', P1)).seatMicros).toBe(0);
       expect(await seat(db, 'ws', P1, 'p2')).toMatchObject({ status: 'refunded' });
+    });
+
+    const sub = (id: string, data: Record<string, unknown>, event_type = 'subscription.updated') =>
+      ({ event_id: id, event_type, data: { id: 'sub_1', status: 'active', ...data } });
+    const yearly = (person: number, agent: number, extra: Record<string, unknown> = {}) =>
+      sub(`evt_y_${person}_${agent}_${JSON.stringify(extra)}`, { billing_cycle: { interval: 'year', frequency: 1 }, items: [{ price: { id: 'pri_yp' }, quantity: person }, { price: { id: 'pri_ya' }, quantity: agent }], ...extra });
+
+    it('the webhook sets interval and prepaid from item quantities only', async () => {
+      const { db, billing } = await setup();
+      expect(await billing.handle(yearly(1, 0, { custom_data: { prepaid: { person: 99, agent: 99 } } }))).toBe('done');
+      expect(await ws(db)).toMatchObject({ interval: 'year', prepaid: { person: 1, agent: 0 } });
+      await billing.handle(sub('evt_m', { billing_cycle: { interval: 'month', frequency: 1 } }));
+      expect((await ws(db)).interval).toBe('month');
+      expect((await ws(db)).prepaid).toBeUndefined();
+    });
+
+    it('prepaid seats are not billed but get credit every month; extra seats bill at 800/400', async () => {
+      const { db, billing, posts } = await setup();
+      await billing.handle(yearly(1, 0));
+      expect(await billing.chargeSeats(IN_P2)).toBe(1);
+      expect(posts[0].body.items.map((i: any) => [i.quantity, i.price.unit_price.amount])).toEqual([[1, '800'], [1, '400']]);
+      await billing.handle(txnEvent('transaction.completed', posts));
+      expect((await grants(db, 'ws', P1)).seatMicros).toBe(2 * SEAT_CREDIT_MICROS.person + SEAT_CREDIT_MICROS.agent);
+      // Next month only the prepaid seat is active: no charge, credit still granted.
+      await db.collection('seats').doc(`ws|${P2}|p1`).set({ wsId: 'ws', period: P2, memberId: 'p1', kind: 'person', status: 'pending', provisional: 0 });
+      expect(await billing.chargeSeats(new Date('2027-03-20T00:00:00Z'))).toBe(1);
+      expect(posts).toHaveLength(1);
+      expect(await seat(db, 'ws', P2, 'p1')).toMatchObject({ status: 'charged' });
+      expect((await grants(db, 'ws', P2)).seatMicros).toBe(SEAT_CREDIT_MICROS.person);
+    });
+
+    it('an all-prepaid batch settles with no Paddle call', async () => {
+      const { db, billing, net } = await setup();
+      await billing.handle(yearly(5, 5));
+      expect(await billing.chargeSeats(IN_P2)).toBe(1);
+      expect(net.calls).toBe(0);
+      expect(await seat(db, 'ws', P1, 'b1')).toMatchObject({ status: 'charged' });
+      expect((await grants(db, 'ws', P1)).seatMicros).toBe(2 * SEAT_CREDIT_MICROS.person + SEAT_CREDIT_MICROS.agent);
+    });
+
+    it('past_due drops prepaid; cancel drops prepaid and interval', async () => {
+      const { db, billing } = await setup();
+      await billing.handle(yearly(5, 5));
+      await billing.handle(sub('evt_pd', { status: 'past_due' }));
+      expect((await ws(db)).prepaid).toBeUndefined();
+      expect((await ws(db)).interval).toBe('year');
+      await billing.handle(sub('evt_cx', { status: 'canceled', current_billing_period: null }, 'subscription.canceled'));
+      const b = await ws(db);
+      expect([b.prepaid, b.interval]).toEqual([undefined, undefined]);
     });
 
     it('a refund of the Usage line leaves seat credit; seats go after it', async () => {

@@ -37,6 +37,8 @@ export type WorkspaceBilling = {
   paddleSubscriptionId?: string;
   /** 'year': seats bill at the annual rate (still monthly in arrears). */
   interval?: 'month' | 'year';
+  /** Seats the yearly subscription paid for up front, from its webhook item quantities. Set only while it is active. */
+  prepaid?: Record<SeatKind, number>;
   paddleCustomerId?: string;
   /** When a seat batch's payment failed: the workspace turns free 7 days later. */
   failedAt?: string;
@@ -81,7 +83,7 @@ const SEAT_BATCHES = 'seatBatches';
 const SEAT_BATCH_LEASE_MS = 5 * 60_000;
 /** A failed payment that no retry fixes turns the workspace free after this (§5). */
 const LAPSE_AFTER_FAILURE_MS = 7 * 86_400_000;
-type SeatBatch = { wsId: string; period: string; batchId: string; state: 'claimed' | 'sent'; leaseUntil: number; paygMicros?: number };
+type SeatBatch = { wsId: string; period: string; batchId: string; state: 'claimed' | 'sent'; leaseUntil: number; paygMicros?: number; annual?: boolean; prepaid?: Record<SeatKind, number> };
 /** `paddleEvents/seattxn_{txnId}`: a completed seat charge and the seat credit it still stands for (refunds take it down). */
 type SeatTxn = { wsId: string; period: string; batchId: string; micros: number; paygMicros?: number; annual?: boolean };
 /** The paid period before `period` (a `YYYY-MM-DD` anniversary start). */
@@ -478,7 +480,7 @@ export class BillingStore {
         const paygMicros = batchSnap.data()?.paygMicros as number | undefined;
         // The Usage line in refund units (cents × CREDIT_MICROS), as billed: refunds of it don't touch seat credit.
         const paygRefundable = paygMicros ? Math.ceil(paygBilledMicros(paygMicros) / 10_000) * CREDIT_MICROS : 0;
-        tx.create(txnRef, { wsId, period, batchId, micros: credit, ...(paygRefundable ? { paygMicros: paygRefundable } : {}), ...(billing.interval === 'year' ? { annual: true } : {}) } satisfies SeatTxn);
+        tx.create(txnRef, { wsId, period, batchId, micros: credit, ...(paygRefundable ? { paygMicros: paygRefundable } : {}), ...((batchSnap.data() as SeatBatch).annual ? { annual: true } : {}) } satisfies SeatTxn);
         return done('done');
       }
       for (const s of seats) if ((s.data() as Seat).status === 'charging') tx.update(s.ref, { status: 'failed' });
@@ -494,25 +496,43 @@ export class BillingStore {
     eventId: string,
     eventType: string,
     wsId: string,
-    data: { status?: string; current_billing_period?: { ends_at?: string } | null; scheduled_change?: { action?: string } | null },
+    data: { status?: string; current_billing_period?: { ends_at?: string } | null; scheduled_change?: { action?: string } | null; billing_cycle?: { interval?: string } | null },
     now: string,
+    prepaid?: Record<SeatKind, number>,
   ): Promise<'done' | 'seen' | 'ignored'> {
     return this.onEvent(eventId, eventType, now, async (tx, done) => {
       const ref = this.col().doc(wsId);
       const b = (await tx.get(ref)).data() as WorkspaceBilling | undefined;
       if (b?.kind !== 'workspace') return done('ignored');
+      // Billing interval comes only from Paddle, never the client. Written before the status branches so none of them drops it.
+      // Canceled drops the interval and prepaid seats: seats go back to monthly at the full rate, or stop.
+      const canceled = data.status === 'canceled';
+      const interval = canceled ? undefined : data.billing_cycle?.interval;
+      let changed = (interval === 'month' || interval === 'year') && interval !== b.interval;
+      if (changed) tx.set(ref, { interval }, { merge: true });
+      if (canceled && b.interval) {
+        tx.set(ref, { interval: FieldValue.delete() }, { merge: true });
+        changed = true;
+      }
+      // Prepaid seats come only from the webhook's item quantities (caller), never the client, and count only while the yearly subscription is active.
+      // past_due clears them, so an unpaid renewal prepays nothing; the next active event sets them again.
+      const next = canceled || data.status === 'past_due' || interval === 'month' ? null : data.status === 'active' && (interval ?? b.interval) === 'year' ? prepaid : undefined;
+      if (next === null ? b.prepaid !== undefined : next !== undefined && (next.person !== b.prepaid?.person || next.agent !== b.prepaid?.agent)) {
+        tx.set(ref, { prepaid: next ?? FieldValue.delete() }, { merge: true });
+        changed = true;
+      }
       // A failed seat charge keeps the workspace past_due until that charge goes through (handleSeatEvent), whatever the subscription says.
       const seatFailed = (await tx.get(this.db.collection(SEATS).where('wsId', '==', wsId).where('status', '==', 'failed').limit(1))).docs.length > 0;
       if (data.status === 'past_due') tx.set(ref, { status: 'past_due', goodStanding: false, failedAt: b.failedAt ?? now }, { merge: true });
       else if (data.status === 'canceled') {
-        if (b.plan !== 'paid') return done('ignored');
+        if (b.plan !== 'paid') return done(changed ? 'done' : 'ignored');
         // The card is gone (§10): blocked now, no more charges, free when the period ends.
         // pending decision (b): at cancelAt, chargeSeats tries the final period's seats once on this subscription, then lapses the workspace either way.
         const end = data.current_billing_period?.ends_at ?? periodEnd(b, now);
         tx.set(ref, { cancelAt: b.cancelAt ?? end, canceledBy: 'paddle', goodStanding: false }, { merge: true });
       } else if (data.status === 'active' && !seatFailed && !b.cancelAt)
         tx.set(ref, { status: data.scheduled_change?.action === 'cancel' ? 'cancelling' : 'active', goodStanding: true, failedAt: FieldValue.delete() }, { merge: true });
-      else return done('ignored');
+      else return done(changed ? 'done' : 'ignored');
       return done('done');
     });
   }
@@ -819,12 +839,16 @@ export class BillingStore {
    * Leases a period's batch and moves its pending seats to charging, counted by kind. A batch whose lease ran out (its sweep
    * crashed) keeps its batchId, so the retry can find a charge already sent. Undefined while another sweep holds it, or once sent.
    */
-  async claimSeatBatch(wsId: string, period: string, now: Date): Promise<{ batchId: string; counts: Record<SeatKind, number>; paygMicros: number } | undefined> {
+  async claimSeatBatch(wsId: string, period: string, now: Date): Promise<{ batchId: string; counts: Record<SeatKind, number>; billed: Record<SeatKind, number>; paygMicros: number; annual: boolean } | undefined> {
     const ref = this.db.collection(SEAT_BATCHES).doc(`${wsId}|${period}`);
     return this.db.runTransaction(async (tx) => {
       const b = (await tx.get(ref)).data() as SeatBatch | undefined;
       if (b?.state === 'sent' || (b && b.leaseUntil > now.getTime())) return undefined;
       const batchId = b?.batchId ?? randomBytes(12).toString('hex');
+      // The rate and prepaid seats, frozen on first claim so a retry (or the webhook) uses the same ones even if the subscription changed since.
+      const ws = b ? undefined : ((await tx.get(this.col().doc(wsId))).data() as WorkspaceBilling | undefined);
+      const annual = b ? b.annual === true : ws?.interval === 'year';
+      const prepaid = b ? b.prepaid : ws?.status === 'past_due' ? undefined : ws?.prepaid;
       // The period's PAYG, frozen on first claim so a retry bills the same amount.
       const paygMicros = b?.paygMicros ?? (((await tx.get(this.db.collection(USAGE).doc(`${wsId}_${period}`))).data()?.paygMicros as number | undefined) ?? 0);
       const counts: Record<SeatKind, number> = { person: 0, agent: 0 };
@@ -834,8 +858,10 @@ export class BillingStore {
         else if (seat.status !== 'charging' || seat.batchId !== batchId) continue;
         counts[seat.kind]++;
       }
-      tx.set(ref, { wsId, period, batchId, state: 'claimed', leaseUntil: now.getTime() + SEAT_BATCH_LEASE_MS, paygMicros } satisfies SeatBatch);
-      return { batchId, counts, paygMicros };
+      tx.set(ref, { wsId, period, batchId, state: 'claimed', leaseUntil: now.getTime() + SEAT_BATCH_LEASE_MS, paygMicros, annual, ...(prepaid ? { prepaid } : {}) } satisfies SeatBatch);
+      // Only seats past the prepaid ones are billed; every seat (prepaid too) gets its credit when the batch settles.
+      const billed = { person: Math.max(0, counts.person - (prepaid?.person ?? 0)), agent: Math.max(0, counts.agent - (prepaid?.agent ?? 0)) };
+      return { batchId, counts, billed, paygMicros, annual };
     });
   }
 
