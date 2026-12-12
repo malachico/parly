@@ -102,6 +102,15 @@ describe('workspace subscription linking', () => {
     expect(d.lapsedAt).toBeUndefined();
   });
 
+  it('clears graceUntil when a subscription links', async () => {
+    const s = await setup();
+    await s.db.collection('billing').doc(s.ws).set({ graceUntil: '2027-01-01T00:00:00.000Z' }, { merge: true });
+    expect(await s.billing.handle(subCreated('e1', s.ws, s.nonce))).toBe('done');
+    const d = (await s.doc())!;
+    expect(d).toMatchObject({ plan: 'paid', paddleSubscriptionId: 'sub_1' });
+    expect(d.graceUntil).toBeUndefined();
+  });
+
   it('a second checkout start reuses the open nonce, so the first checkout still links', async () => {
     const s = await setup();
     expect((await s.billing.store.startWsCheckout(s.ws)).checkoutNonce).toBe(s.nonce);

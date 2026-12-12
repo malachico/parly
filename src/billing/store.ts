@@ -603,6 +603,7 @@ export class BillingStore {
         anchorAt: b!.anchorAt ?? now.slice(0, 10),
         checkoutNonce: FieldValue.delete(),
         lapsedAt: FieldValue.delete(),
+        graceUntil: FieldValue.delete(),
       }, { merge: true });
       return done('done');
     });
