@@ -282,6 +282,8 @@ class MongoCollection extends MongoQuery {
 
 const writeResult = () => ({ writeTime: Timestamp.now() });
 
+const omitProjection = (omit?: string[]) => (omit?.length ? Object.fromEntries(omit.map((f) => [f, 0])) : undefined);
+
 export class MongoDocRef {
   constructor(
     readonly parent: MongoCollection,
@@ -303,17 +305,18 @@ export class MongoDocRef {
   collection(name: string) {
     return new MongoCollection(this.parent.db, name, this.path);
   }
-  async _get(session: Session) {
+  async _get(session: Session, omit?: string[]) {
     await this.parent.db.ready();
     const filter = { _id: this.key } as Document;
     // Touch existing reads too: TTL deletion and other native Mongo writers must conflict.
     const raw = session
       ? await this.mongo.findOneAndUpdate(filter, { $set: { _txLock: randomBytes(16).toString('hex') } }, { session, returnDocument: 'before' })
-      : await this.mongo.findOne(filter);
+      : await this.mongo.findOne(filter, { projection: omitProjection(omit) });
     return new MongoDocSnapshot(this, raw);
   }
-  get() {
-    return this.parent.db.execute(() => this._get(undefined));
+  /** `omit`: top-level fields to leave out, for read-only callers of big docs. Never write the result back whole. */
+  get(omit?: string[]) {
+    return this.parent.db.execute(() => this._get(undefined, omit));
   }
   async _create(data: Data, session: Session) {
     validateData(data, false);
@@ -500,7 +503,7 @@ export class MongoDatabase {
       return result;
     });
   }
-  async _getAll(refs: unknown[], session: Session): Promise<MongoDocSnapshot[]> {
+  async _getAll(refs: unknown[], session: Session, omit?: string[]): Promise<MongoDocSnapshot[]> {
     await this.ready();
     const docRefs = refs.filter((r): r is MongoDocRef => r instanceof MongoDocRef);
     if (session) {
@@ -512,13 +515,17 @@ export class MongoDatabase {
     const byCol = new Map<string, MongoDocRef[]>();
     for (const r of docRefs) byCol.set(r.parent.id, [...(byCol.get(r.parent.id) ?? []), r]);
     for (const [colId, group] of byCol) {
-      const rows = await (group[0] as MongoDocRef).parent.mongo.find({ _id: { $in: group.map((r) => r.key) } } as Document, { session }).toArray();
+      const rows = await (group[0] as MongoDocRef).parent.mongo.find({ _id: { $in: group.map((r) => r.key) } } as Document, { session, projection: omitProjection(omit) }).toArray();
       for (const r of rows) found.set(`${colId}|${r._id}`, r);
     }
     return docRefs.map((r) => new MongoDocSnapshot(r, found.get(`${r.parent.id}|${r.key}`) ?? null));
   }
   getAll(...refs: unknown[]) {
     return this.execute(() => this._getAll(refs, undefined));
+  }
+  /** getAll leaving out top-level `omit` fields (see MongoDocRef.get). */
+  getAllOmit(refs: MongoDocRef[], omit: string[]) {
+    return this.execute(() => this._getAll(refs, undefined, omit));
   }
   async terminate() {
     // Pools are shared by adapters (test databases included).

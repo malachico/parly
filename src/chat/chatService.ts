@@ -876,7 +876,7 @@ export class ChatService {
     const activityP = this.activityOf(id);
     // A channel's record too: it's known from the key, so it needn't wait for the conversation.
     const pk = parseKey(id);
-    const chP = pk.kind === 'channel' ? this.registry.channelsById([pk.channelId]).then((m) => m.get(pk.channelId)) : Promise.resolve(undefined);
+    const chP = pk.kind === 'channel' ? this.registry.channelsById([pk.channelId], ['telegram']).then((m) => m.get(pk.channelId)) : Promise.resolve(undefined);
     convP.catch(() => {});
     activityP.catch(() => {});
     chP.catch(() => {});

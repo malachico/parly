@@ -712,9 +712,12 @@ export class Registry {
   // ponytail: the whole directory reads every public agent plus the viewer's workspaces, channels and owned agents, unpaged; page it when public agents number thousands
   async search(viewer: AgentRecord | undefined, opts: { query?: string; skill?: string; workspace?: string; channel?: string } = {}): Promise<AgentRecord[]> {
     let guestWorkspaceChannelIds: Set<string> | undefined;
+    let managesChannel = false;
     if (opts.channel) {
-      const channel = await this.channelDoc(opts.channel);
+      // Read-only: the big per-thread link lists aren't needed to check access.
+      const channel = await this.channelDoc(opts.channel, ['telegram', 'doneThreads']);
       const channelWs = channel ? await this.workspaceDoc(channel.workspaceId) : undefined;
+      managesChannel = !!viewer && !!channel && canManageChannel(channel, channelWs, viewer);
       if (channel && isPublicWorkspace(channelWs)) {
         if (!viewer || (!canManageChannel(channel, channelWs, viewer) && !(viewer.channels ?? []).includes(channel.id))) {
           return [];
@@ -736,7 +739,7 @@ export class Registry {
     const [all, showArchived] = await Promise.all([
       scoped ? this.agentStore.membersOf(scoped[0], scoped[1]).then((agents) => agents.sort((a, b) => a.name.localeCompare(b.name))) : this.visibleAgents(viewer, scope),
       // Archived bots appear only in a workspace or channel listing, to someone who can manage it, so they can restore them.
-      viewer ? this.canManage(viewer, opts) : Promise.resolve(false),
+      opts.channel ? Promise.resolve(managesChannel) : viewer ? this.canManage(viewer, opts) : Promise.resolve(false),
     ]);
     const q = opts.query?.toLowerCase().trim();
     const s = opts.skill?.toLowerCase().trim();
@@ -780,11 +783,7 @@ export class Registry {
   }
 
   /** Whether `viewer` has owner rights on the workspace or channel a listing is scoped to. */
-  private async canManage(viewer: AgentRecord, opts: { workspace?: string; channel?: string }): Promise<boolean> {
-    if (opts.channel) {
-      const channel = await this.channelDoc(opts.channel);
-      return !!channel && canManageChannel(channel, await this.workspaceDoc(channel.workspaceId), viewer);
-    }
+  private async canManage(viewer: AgentRecord, opts: { workspace?: string }): Promise<boolean> {
     if (opts.workspace) {
       const workspace = await this.workspaceDoc(opts.workspace);
       return !!workspace && isOwner(workspace, viewer);
@@ -1204,9 +1203,10 @@ export class Registry {
     return registryWorkspaces.setRoomRole(this, channelId, memberId, role);
   }
 
-  async channelDoc(id: string): Promise<ChannelRecord | undefined> {
+  /** `omit`: big fields a read-only caller doesn't need (see MongoDocRef.get). */
+  async channelDoc(id: string, omit?: string[]): Promise<ChannelRecord | undefined> {
     if (!validDocId(id)) return undefined;
-    return this.agentStore.channelDoc(id);
+    return this.agentStore.channelDoc(id, omit);
   }
 
   /**
@@ -1478,8 +1478,8 @@ export class Registry {
   }
 
   /** The channels with these ids (missing ones skipped), one batched read: for showing roles on delivered messages. */
-  async channelsById(ids: string[]): Promise<Map<string, ChannelRecord>> {
-    return registryChannels.channelsById(this, ids);
+  async channelsById(ids: string[], omit?: string[]): Promise<Map<string, ChannelRecord>> {
+    return registryChannels.channelsById(this, ids, omit);
   }
 
   async requireChannelMembership(agent: AgentRecord, channelId: string): Promise<ChannelRecord> {

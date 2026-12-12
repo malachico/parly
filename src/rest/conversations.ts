@@ -153,16 +153,17 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
       const threads = str(req.query.threads) === 'done' ? 'done' : 'open';
       const thread = str(req.query.thread);
       const panel = str(req.query.panel);
-      const channel = await hub.registry.requireChannelMembership(viewer, id);
-      const ws = channel.workspaceId;
+      // The membership check runs alongside the reads (each checks access itself); nothing is returned unless all pass.
+      const channelP = hub.registry.requireChannelMembership(viewer, id);
       // One member search, shared with the page (which needs the members' ids for who has seen what).
       const membersP = hub.registry.search(viewer, { channel: id });
-      const [workspace, page, members, open] = await Promise.all([
-        hub.registry.requireWorkspaceMembership(viewer, ws),
+      const [[channel, workspace], page, members, open] = await Promise.all([
+        channelP.then(async (c) => [c, await hub.registry.requireWorkspaceMembership(viewer, c.workspaceId)] as const),
         hub.chat.page(viewer, `channel:${id}`, limitOf(req.query.limit), seqOf(req.query.before), { threads, members: membersP }),
         membersP,
         thread ? Promise.all([hub.chat.waitForReply(viewer, thread, 0), hub.chat.page(viewer, `thread:${id}:${thread}`, limitOf(req.query.replies))]) : undefined,
       ]);
+      const ws = channel.workspaceId;
       const room = workspace.room;
       const corner = room?.sides.find((s) => s.id === viewer.id || (viewer.kind !== 'human' && s.id === viewer.ownerId))?.corner === id;
       // The details panel (?panel=channel): each part on its own, so one failing leaves the rest.

@@ -328,10 +328,10 @@ export async function channelRolesFor(registry: Registry, viewer: AgentRecord | 
 }
 
 /** The channels with these ids (missing ones skipped), one batched read: for showing roles on delivered messages. */
-export async function channelsById(registry: Registry, ids: string[]): Promise<Map<string, ChannelRecord>> {
+export async function channelsById(registry: Registry, ids: string[], omit?: string[]): Promise<Map<string, ChannelRecord>> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
-  return new Map(await registry.channelStore.getMany(unique));
+  return new Map(await registry.channelStore.getMany(unique, omit));
 }
 
 export async function requireChannelMembership(registry: Registry, agent: AgentRecord, channelId: string): Promise<ChannelRecord> {

@@ -37,8 +37,9 @@ export class ChannelStore {
   }
 
   /** Existing channels among `ids`, as [doc id, record], in one batched read. */
-  async getMany(ids: string[]): Promise<Array<[string, ChannelRecord]>> {
-    const snaps = await this.db.getAll(...ids.map((id) => this.channels.doc(id)));
+  async getMany(ids: string[], omit?: string[]): Promise<Array<[string, ChannelRecord]>> {
+    const refs = ids.map((id) => this.channels.doc(id));
+    const snaps = await (omit ? this.db.getAllOmit(refs, omit) : this.db.getAll(...refs));
     return snaps.filter((s) => s.exists).map((s) => [s.id, s.data() as ChannelRecord]);
   }
 

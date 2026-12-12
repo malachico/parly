@@ -163,8 +163,8 @@ export class AgentStore {
     return (await this.workspaceCol.doc(id).get()).data() as WorkspaceRecord | undefined;
   }
 
-  async channelDoc(id: string): Promise<ChannelRecord | undefined> {
-    return (await this.channelCol.doc(id).get()).data() as ChannelRecord | undefined;
+  async channelDoc(id: string, omit?: string[]): Promise<ChannelRecord | undefined> {
+    return (await this.channelCol.doc(id).get(omit)).data() as ChannelRecord | undefined;
   }
 
   // ---- Rooms --------------------------------------------------------------------------------
