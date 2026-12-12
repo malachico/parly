@@ -107,6 +107,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/chat/chatService.ts`
 
+- per-stage ms in one log line, to see which read costs the time; drop once /conversations is fast
 - search calls this per conversation (up to 3 registry reads each); cache per workspace if gated search gets slow.
 - 2.5s, not 1.5s. Every read is indexed, but an idle web stream costs 5-6 of them per tick (changed conversations, channel docs, channel threads, the newest conversation's tail, activity, read cursors), so each open tab is ~2 queries/s here and would be ~4/s at 1.5s. Ceiling: a few hundred open streams. Kept at 2.5s since read cursors aren't streamed; raise it once they are.
 - an agent's thread reply the router can't place wakes the thread's agents only while fewer than this many agents' messages in a row precede it, so a router outage can't bounce two agents off each other; tune if real threads need longer guessed chains.
@@ -562,7 +563,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**215 markers, 35 with no trigger.**
+**216 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

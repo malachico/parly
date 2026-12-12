@@ -1083,17 +1083,25 @@ export class ChatService {
 
   /** conversations, plus the viewer's channels and DM peers it read, so callers needn't read them again. */
   async conversationsWith(viewer: AgentRecord, opts: { workspace?: string; limit?: number } = {}) {
+    // ponytail: per-stage ms in one log line, to see which read costs the time; drop once /conversations is fast
+    const t0 = Date.now();
+    const ms: Record<string, number> = {};
+    const timed = <T>(k: string, p: Promise<T>) => p.then((v) => ((ms[k] = Date.now() - t0 - (ms.conversationsOf ?? 0)), v));
     const all = await this.conversationsOf(viewer);
+    ms.conversationsOf = Date.now() - t0;
     const [cursors, channels, others] = await Promise.all([
-      this.store.cursorsOf(viewer.id, all.map((c) => c.id)),
-      this.registry.channelsById(viewer.channels ?? []),
-      this.registry.getMany([...new Set(all.flatMap((c) => (c.kind === 'dm' ? c.participants : [])))].filter((id) => id !== viewer.id)),
+      timed('cursorsOf', this.store.cursorsOf(viewer.id, all.map((c) => c.id))),
+      timed('channelsById', this.registry.channelsById(viewer.channels ?? [])),
+      timed('getMany', this.registry.getMany([...new Set(all.flatMap((c) => (c.kind === 'dm' ? c.participants : [])))].filter((id) => id !== viewer.id))),
     ]);
+    const t1 = Date.now();
     const active = all.filter((c) => {
       const ch = c.channelId ? channels.get(c.channelId) : undefined;
       return c.kind !== 'thread' || (!c.doneAt && !(ch && isDoneThread(ch, c.post)));
     });
     const windows = await this.store.sinceMany(active.map((c) => ({ id: c.id, seen: cursors.get(c.id)?.seenUpTo ?? 0, seq: c.seq })), SCAN);
+    const t2 = Date.now();
+    ms.sinceMany = t2 - t1;
     const counted = all.map((c) => {
       const ch = c.channelId ? channels.get(c.channelId) : undefined;
       if (c.kind === 'thread' && (c.doneAt || (ch && isDoneThread(ch, c.post)))) return { c, unread: 0, mentions: 0, done: true };
@@ -1135,6 +1143,8 @@ export class ChatService {
       });
     }
     const summaries = shown.sort((a, b) => b.conversation.lastAt.localeCompare(a.conversation.lastAt)).slice(0, opts.limit ?? 100);
+    ms.build = Date.now() - t2;
+    console.log(JSON.stringify({ event: 'conversations_timing', total: Date.now() - t0, conversations: all.length, active: active.length, ...ms }));
     return { summaries, channels, agents: byId };
   }
 
