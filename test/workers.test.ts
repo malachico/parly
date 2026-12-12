@@ -7,6 +7,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error .mjs module without d.ts
 import { cantResume, cleanupWorktrees, conversationOf, createRouter, cursorAgent, cursorProblem, markRead, newerThan, runSession, spawnAsync, workerSettings, workersFor, worktreeDir } from '../plugins/parly/bin/workers.mjs';
+// @ts-expect-error .mjs module without d.ts
+import { configDir } from '../plugins/parly/bin/common.mjs';
 
 const settings = { max: 2, permissionMode: 'bypassPermissions' };
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'workers-'));
@@ -204,9 +206,17 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
   it('Cursor: keeps the session its CLI returns, resumes it, and never goes through a shell', async () => {
     const meta: { key: string; cwd: string; session?: string } = { key: 'dm:a_b', cwd: '/work' };
     const log = path.join(tmp(), 'w.log');
-    const calls: { args: string[]; shell: unknown }[] = [];
-    const ok = (_c: string, args: string[], o: { shell?: unknown }) => (calls.push({ args, shell: o.shell }), { status: 0, stdout: JSON.stringify({ type: 'result', is_error: false, session_id: 'c-1' }), stderr: '' });
-    expect(await runSession('cursor', meta, settings, 'Scout', log, ok)).toEqual({ ok: true });
+    const calls: { args: string[]; shell: unknown; dir?: string }[] = [];
+    const ok = (_c: string, args: string[], o: { shell?: unknown; env: NodeJS.ProcessEnv }) => (calls.push({ args, shell: o.shell, dir: o.env.A2A_HUB_CONFIG_DIR }), { status: 0, stdout: JSON.stringify({ type: 'result', is_error: false, session_id: 'c-1' }), stderr: '' });
+    const saved = process.env.A2A_HUB_CONFIG_DIR;
+    try {
+      delete process.env.A2A_HUB_CONFIG_DIR;
+      expect(await runSession('cursor', meta, settings, 'Scout', log, ok)).toEqual({ ok: true });
+      expect(calls[0]!.dir).toBe(path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'a2a-hub'));
+    } finally {
+      if (saved === undefined) delete process.env.A2A_HUB_CONFIG_DIR;
+      else process.env.A2A_HUB_CONFIG_DIR = saved;
+    }
     expect(meta.session).toBe('c-1');
     expect(calls[0]!.args).toEqual(expect.arrayContaining(['-p', '--trust', '--approve-mcps', '--force', '--workspace', '/work']));
     expect(calls[0]!.args).not.toContain('--resume');
@@ -214,6 +224,17 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     expect(await runSession('cursor', meta, { ...settings, permissionMode: 'default' }, 'Scout', log, ok)).toEqual({ ok: true });
     expect(calls[1]!.args).toEqual(expect.arrayContaining(['--resume', 'c-1']));
     expect(calls[1]!.args).not.toContain('--force');
+  });
+
+  it('ignores an unresolved Cursor env placeholder when choosing the config dir', () => {
+    const saved = process.env.A2A_HUB_CONFIG_DIR;
+    try {
+      process.env.A2A_HUB_CONFIG_DIR = '${env:A2A_HUB_CONFIG_DIR}';
+      expect(configDir()).toBe(path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'a2a-hub'));
+    } finally {
+      if (saved === undefined) delete process.env.A2A_HUB_CONFIG_DIR;
+      else process.env.A2A_HUB_CONFIG_DIR = saved;
+    }
   });
 
   it('Cursor: says when its CLI needs signing in, and forgets a chat it can no longer resume', async () => {
