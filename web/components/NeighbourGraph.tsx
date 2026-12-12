@@ -4,8 +4,9 @@ import { useEffect, useRef } from 'react';
 import type { GraphNodeDetails } from '@/lib/actions/graph';
 import { styleOf } from '@/lib/knowledge';
 
-// Relation labels on the lines only while they stay readable.
+// Relation labels on the lines only while they stay readable: few edges, wide enough pane.
 const MAX_EDGE_LABELS = 10;
+const MIN_LABEL_WIDTH = 480;
 
 /** Cytoscape can't read CSS variables: resolve `var(--x)` against the page. */
 const resolve = (el: Element, v: string) => {
@@ -43,7 +44,7 @@ export function NeighbourGraph({ details, onOpen }: { details: GraphNodeDetails;
             const s = styleOf(n.kind);
             return { data: { id: n.id, label: n.title, fill: resolve(el, s.fill), stroke: resolve(el, s.stroke) }, classes: [n.id === centre ? 'centre' : '', n.replacedBy ? 'old' : ''].join(' ') };
           }),
-          ...edges.map((e, i) => ({ data: { id: `e${i}`, source: e.from, target: e.to, label: edges.length <= MAX_EDGE_LABELS ? e.kind : '' } })),
+          ...edges.map((e, i) => ({ data: { id: `e${i}`, source: e.from, target: e.to, label: edges.length <= MAX_EDGE_LABELS && el.clientWidth >= MIN_LABEL_WIDTH ? e.kind : '' } })),
         ],
         style: [
           { selector: 'node', style: { 'background-color': 'data(fill)', 'border-color': 'data(stroke)', 'border-width': 2, width: 18, height: 18, label: 'data(label)', color: fg, 'font-size': 11, 'text-valign': 'bottom', 'text-margin-y': 4, 'text-wrap': 'ellipsis', 'text-max-width': '120px' } },
