@@ -7,7 +7,7 @@ import { siteOrigin } from '@/lib/site';
 
 /** Everyone in the workspace not already placed on the canvas: agents for the Bench, and people so they can be
  *  added to a team from the member picker. CrewCanvas keeps the Bench itself agent-only. */
-export function workspaceRoster(members: Agent[], onCanvas: Set<string>): CanvasAgent[] {
+export function workspaceRoster(members: Pick<Agent, 'id' | 'name' | 'kind' | 'avatar' | 'lastSeen' | 'archived'>[], onCanvas: Set<string>): CanvasAgent[] {
   return members
     .filter((a) => !a.archived && !onCanvas.has(a.id))
     .map((a) => ({
@@ -24,9 +24,11 @@ export function workspaceRoster(members: Agent[], onCanvas: Set<string>): Canvas
 export async function CanvasHome({ me, workspace }: { me: Me; workspace: Workspace }) {
   const ws = workspace.id;
   const canUseNotes = !((workspace.public || workspace.publicShowcase) && !workspace.owner);
-  const [canvas, members, joinable, conversations, billing, origin, notesResult] = await Promise.all([
+  const askRoster = () => hub<Agent[]>(`/agents?workspace=${encodeURIComponent(ws)}`).catch(() => [] as Agent[]);
+  // A likely showcase guest gets no roster in the canvas: ask for it alongside rather than after.
+  const guestRoster = canUseNotes ? undefined : askRoster();
+  const [canvas, joinable, conversations, billing, origin, notesResult] = await Promise.all([
     hub<CanvasView>(`/workspaces/${encodeURIComponent(ws)}/canvas`),
-    hub<Agent[]>(`/agents?workspace=${encodeURIComponent(ws)}`).catch(() => [] as Agent[]),
     hub<{ id: string; name: string }[]>(`/workspaces/${encodeURIComponent(ws)}/channels/joinable`).catch(() => []),
     myConversations(ws),
     myBilling().catch(() => undefined),
@@ -38,6 +40,8 @@ export async function CanvasHome({ me, workspace }: { me: Me; workspace: Workspa
   const recent = canvasConversations(conversations, me.id);
   const workspaces = me.workspaces.map(menuWorkspace);
   const onCanvas = new Set(canvas.agents.map((a) => a.id));
+  // The canvas carries the roster; a showcase guest (or an older hub) still asks for it.
+  const members = canvas.roster ?? (await (guestRoster ?? askRoster()));
   const roster = workspaceRoster(members, onCanvas);
   return (
     <CrewCanvas

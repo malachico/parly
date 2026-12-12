@@ -392,6 +392,8 @@ export interface CanvasView {
   waiting?: WaitingItem[];
   /** Workspace members in a team the viewer isn't in (ids only); absent from a hub that predates it. */
   inOtherTeams?: string[];
+  /** The workspace roster not drawn in a team (what GET /agents?workspace adds); absent for a showcase guest or an older hub. */
+  roster?: { id: string; name: string; kind: Agent['kind']; avatar: string; lastSeen: string }[];
 }
 
 export interface AgentDayView {

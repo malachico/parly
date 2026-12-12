@@ -30,6 +30,11 @@ interface CanvasView {
    * leaves them out of "Not in a team". Only ids, never which team: a private channel stays private.
    */
   inOtherTeams: string[];
+  /**
+   * Everyone in the workspace the viewer may see (GET /agents?workspace), unarchived and not drawn in a team here, so
+   * the web needn't ask for the roster again. Absent for a showcase guest: their web asks GET /agents itself.
+   */
+  roster?: { id: string; name: string; kind: string; avatar: string; lastSeen: string }[];
 }
 
 /** A channel that was never placed: a 4-wide grid, in creation order. */
@@ -136,6 +141,13 @@ export class CanvasService {
         })),
       ),
       inOtherTeams,
+      ...(isShowcaseGuest(workspace, viewer)
+        ? {}
+        : {
+            roster: workspaceMembers
+              .filter((a) => !a.archived && !agents.has(a.id))
+              .map((a) => ({ id: a.id, name: a.name, kind: a.kind, avatar: avatarOf(a), lastSeen: a.lastSeen })),
+          }),
       needsYou: waiting.length,
       waiting,
     };

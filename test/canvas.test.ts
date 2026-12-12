@@ -104,6 +104,21 @@ describe('The canvas (PLAN-CANVAS.md)', () => {
     expect(again.inOtherTeams).toContain(busy.id);
   });
 
+  it('carries the workspace roster (as GET /agents?workspace sees it) minus who is drawn in a team, so the web asks once', async () => {
+    const hub = createHub({ db: testDb(), config: testConfig() });
+    const { owner, workspace, members } = await crew(hub.registry, `cvr-${uid()}`, ['Teamed']);
+    const { agent: benched } = await hub.registry.createBot(owner, { name: 'Benched' });
+    await hub.registry.addToWorkspace(owner, workspace.id, benched.id);
+    const viewer = (await hub.registry.get(owner.id))!;
+    const view = await hub.canvasService.canvas(viewer, workspace.id);
+    const drawn = new Set(view.agents.map((a) => a.id));
+    const expected = (await hub.registry.search(viewer, { workspace: workspace.id })).filter((a) => !a.archived && !drawn.has(a.id)).map((a) => a.id);
+    expect(view.roster?.map((a) => a.id).sort()).toEqual(expected.sort());
+    expect(view.roster?.map((a) => a.id)).toContain(benched.id);
+    expect(view.roster?.map((a) => a.id)).not.toContain(members[0]!.id);
+    expect(view.roster?.find((a) => a.id === benched.id)).toMatchObject({ name: 'Benched', kind: benched.kind, avatar: expect.any(String), lastSeen: expect.any(String) });
+  });
+
   it('never shows a private channel, or what an agent said about it, to someone outside it', async () => {
     const hub = createHub({ db: testDb(), config: testConfig() });
     const { owner, workspace, channel, members } = await crew(hub.registry, `cvp-${uid()}`);
