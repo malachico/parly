@@ -16,7 +16,7 @@ import {
 } from './wake.js';
 
 /** How a fire of an agent's Routine went, as its owner sees it: the session it started, or why not. */
-type WakeCheck = { ok: true; sessionUrl?: string } | { ok: false; problem: string };
+type WakeCheck = { ok: true; sessionUrl?: string; skipped?: true } | { ok: false; problem: string };
 
 /** How long a Routine's setup code works: the fire's session uses it in its first minutes. */
 const ROUTINE_SETUP_MS = 60 * 60_000;
@@ -39,6 +39,9 @@ export interface WakeTiming {
 export class WakeService {
   /** Wakes being fired past their request. */
   private readonly waking = new Set<Promise<unknown>>();
+  /** Each conversation's newest message id when a fire was skipped (no turn); wake() waits for new mail before rerunning turnFor. */
+  // ponytail: per instance, so worst case is one rerun per instance per new message; newFor is still read once per sweep
+  private readonly skipped = new Map<string, string>();
 
   constructor(
     private readonly hub: HubService,
@@ -98,13 +101,20 @@ export class WakeService {
     const wake = agent?.wake;
     if (!agent || !wake || agent.archived || agent.kind !== 'mailbox' || isListening(agent)) return false;
     if (wake.perConversation) return this.wakeConversations(agent);
-    const waiting = (await this.chat.waitingSince(agent)).sort();
-    if (waiting.length === 0) return false;
+    const items = await this.chat.newFor(agent);
+    if (items.length === 0) return false;
+    const waiting = items.map((i) => (i.earlier[0] ?? i.message).at).sort();
+    // Its last fire was skipped (no turn to run) and nothing came since: don't redo that check every sweep.
+    // Keyed on each conversation's newest message id, so a new message in an already-waiting conversation counts.
+    const newest = items.map((i) => i.message.id).sort().join();
+    if (newest === this.skipped.get(agent.id)) return false;
     const last = wake.lastFire;
     if (!this.fireDue(last, waiting[0]!)) return false;
     const claimed = await this.registry.claimFire(agent.id, last?.at);
     if (!claimed) return false;
-    await this.fire({ ...agent, wake: claimed }, wakeText(agent.name, waiting.length, from), last);
+    const check = await this.fire({ ...agent, wake: claimed }, wakeText(agent.name, waiting.length, from), last);
+    if (check.ok && check.skipped) this.skipped.set(agent.id, newest);
+    else this.skipped.delete(agent.id);
     return true;
   }
 
@@ -120,6 +130,7 @@ export class WakeService {
    * with a run on its way isn't fired again while another's first message still is. A fire refused (a routine's rate
    * limit, say) leaves the rest for the retry rather than spending more of it.
    */
+  // Only webhook wakes are perConversation (registry setWake), so a computer's `skipped` never comes here.
   private async wakeConversations(agent: AgentRecord): Promise<boolean> {
     const waiting = await this.chat.waitingIn(agent);
     if (waiting.length === 0) return false;
@@ -156,7 +167,7 @@ export class WakeService {
       // Nothing started (no turn to run): hand the claim back, so the next message that can mint a turn fires at once.
       if (skipped) {
         await this.registry.unclaimFire(agent.id, at, previous);
-        return { ok: true };
+        return { ok: true, skipped: true };
       }
       await this.registry.recordFire(agent.id, at, { sessionUrl });
       return { ok: true, ...(sessionUrl ? { sessionUrl } : {}) };

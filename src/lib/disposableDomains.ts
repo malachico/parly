@@ -2,10 +2,11 @@
  * Throwaway-mail providers (§11): no new account on the hosted hub with one of these.
  * A subdomain counts too (x.mailinator.com).
  */
+// Forwarders to a real inbox (33mail, spamgourmet, ...) are left out on purpose: those people are reachable.
 // ponytail: a static few hundred; the upstream disposable-email-domains list (~100k) if abuse gets past it
 const DISPOSABLE = new Set(
   `0-mail.com 0815.ru 0clickemail.com 10minutemail.com 10minutemail.net 10minutemail.co.uk 10minemail.com 10mail.org
-  10x9.com 1chuan.com 1pad.de 20minutemail.com 20minutemail.it 2prong.com 30minutemail.com 33mail.com
+  10x9.com 1chuan.com 1pad.de 20minutemail.com 20minutemail.it 2prong.com 30minutemail.com
   3d-painting.com 4warding.com 4warding.net 4warding.org 60minutemail.com 675hosting.com 6paq.com 6url.com 7tags.com
   9ox.net a-bc.net afrobacon.com agedmail.com ajaxapp.net amilegit.com amiri.net amiriindustries.com anonbox.net
   anonymbox.com antichef.com antichef.net antispam.de armyspy.com baxomale.ht.cx beefmilk.com binkmail.com bio-muesli.net
@@ -39,7 +40,7 @@ const DISPOSABLE = new Set(
   mail2rss.org mail333.com mail4trash.com mailbidon.com mailcatch.com maildrop.cc maildx.com maileater.com
   mailexpire.com mailfa.tk mailforspam.com mailfreeonline.com mailguard.me mailimate.com mailin8r.com mailinater.com
   mailinator.com mailinator.net mailinator.org mailinator2.com mailincubator.com mailismagic.com mailme.ir mailme.lv
-  mailme24.com mailmetrash.com mailmoat.com mailnator.com mailnesia.com mailnull.com mailpick.biz mailrock.biz
+  mailme24.com mailmetrash.com mailmoat.com mailnator.com mailnesia.com mailpick.biz mailrock.biz
   mailsac.com mailscrap.com mailseal.de mailsiphon.com mailslapping.com mailslite.com mailtemp.info
   mailtome.de mailtothis.com mailtrash.net mailtv.net mailzilla.com mailzilla.org makemetheking.com manybrain.com
   mbx.cc mega.zik.dj meinspamschutz.de meltmail.com messagebeamer.de mezimages.net mierdamail.com mintemail.com
@@ -56,11 +57,11 @@ const DISPOSABLE = new Set(
   rppkn.com rtrtr.com s0ny.net safersignup.de safetymail.info safetypost.de sandelf.de
   saynotospams.com selfdestructingmail.com sendspamhere.com sharklasers.com shieldedmail.com shiftmail.com shitmail.me
   shortmail.net skeefmail.com slaskpost.se slopsbox.com smashmail.de smellfear.com snakemail.com
-  sneakemail.com snkmail.com sofimail.com sofort-mail.de sogetthis.com soodonims.com spam.la spam.su spam4.me
+  snkmail.com sofimail.com sofort-mail.de sogetthis.com soodonims.com spam.la spam.su spam4.me
   spamavert.com spambob.com spambob.net spambob.org spambog.com spambog.de spambog.ru spambox.info spambox.us
   spamcannon.com spamcannon.net spamcero.com spamcon.org spamcorptastic.com spamcowboy.com spamcowboy.net spamcowboy.org
-  spamday.com spamex.com spamfree24.com spamfree24.de spamfree24.eu spamfree24.info spamfree24.net spamfree24.org
-  spamgourmet.com spamgourmet.net spamgourmet.org spamherelots.com spamhereplease.com spamhole.com spamify.com
+  spamday.com spamfree24.com spamfree24.de spamfree24.eu spamfree24.info spamfree24.net spamfree24.org
+  spamherelots.com spamhereplease.com spamhole.com spamify.com
   spaml.com spaml.de spammotel.com spamobox.com spamslicer.com spamspot.com spamthis.co.uk spamthisplease.com
   spamtrail.com speed.1s.fr spoofmail.de stuffmail.de supergreatmail.com supermailer.jp suremail.info tagyourself.com
   teewars.org teleworm.com teleworm.us tempail.com tempalias.com tempe-mail.com tempemail.biz tempemail.com
@@ -78,7 +79,7 @@ const DISPOSABLE = new Set(
   wwwnew.eu xagloo.com xemaps.com xents.com xmaily.com xoxy.net yep.it yogamaven.com yopmail.com yopmail.fr yopmail.net
   youmailr.com ypmail.webarnak.fr.eu.org yuurok.com zehnminuten.de zehnminutenmail.de zippymail.info zoaxe.com zoemail.org
   emailfake.com fakemail.net mohmal.com moakt.com dropmail.me 1secmail.com 1secmail.net 1secmail.org esiix.com
-  wwjmp.com xojxe.com yoggm.com kzccv.com qiott.com tempr.email spamgourmet.net mail.tm mailbox.in.ua minuteinbox.com
+  wwjmp.com xojxe.com yoggm.com kzccv.com qiott.com tempr.email mail.tm mailbox.in.ua minuteinbox.com
   emltmp.com tmpmail.org tmpmail.net mailpoof.com crazymailing.com fexbox.org fexpost.com mailto.plus`.split(/\s+/),
 );
 

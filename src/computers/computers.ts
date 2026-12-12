@@ -68,6 +68,9 @@ const TOUCH_EVERY_MS = 60_000;
 
 export class Computers {
   private readonly touched = new Map<string, number>();
+  /** Uptime charges that failed, retried each sweep; the `uptime|owner|minute` key keeps a retry from charging twice. */
+  // ponytail: in memory, so a restart drops them; persist if the store fails often
+  private unbilled: Parameters<BillingStore['spendWs']>[] = [];
   private readonly store: ComputerStore;
 
   constructor(
@@ -173,6 +176,17 @@ export class Computers {
       if (!owners.has(agentId)) owners.set(agentId, this.registry.get(agentId).then((a) => (a?.wake?.type === 'computer' ? a.ownerId : undefined)));
       return owners.get(agentId)!;
     };
+    const retry = this.unbilled;
+    this.unbilled = [];
+    // ponytail: gives up after a day so a charge that always fails doesn't pile up
+    for (let i = 0; i < retry.length; i++) {
+      if (now.getTime() - retry[i]![2]!.getTime() >= 86_400_000) continue;
+      // Stop at the first failure (Mongo down, say): keep the rest for the next sweep rather than waiting out each.
+      if (!(await this.charge(retry[i]!))) {
+        this.unbilled.push(...retry.slice(i + 1));
+        break;
+      }
+    }
     for (const { id, computer: c } of await this.store.running()) {
       if (c.state === 'starting' && now.getTime() - Date.parse(c.stateAt) > this.opts.bootTimeoutMs) {
         await this.store.fail(id, now.toISOString(), "The computer didn't start in time");
@@ -193,7 +207,7 @@ export class Computers {
    * Bills this minute of a ready computer: split evenly between the workspaces of its agents' open turns, or, with
    * none open, to the last turn's workspace for 15 min after it ended. False: that grace is over, so it sleeps.
    */
-  // ponytail: one minute per /tick, a missed tick isn't billed; count minutes since a stored lastBilledAt if ticks slip
+  // ponytail: one minute per /tick, a missed tick isn't billed (a failed charge is retried next sweep); count minutes since a stored lastBilledAt if ticks slip
   private async meter(c: ComputerDoc, turns: (MintedTurn & { closed?: boolean })[], ownerOf: (agentId: string) => Promise<string | undefined>, now: Date): Promise<boolean> {
     const t = now.getTime();
     const mine: typeof turns = [];
@@ -202,16 +216,30 @@ export class Computers {
     let bill = mine.filter((x) => end(x) > t);
     if (!bill.length) {
       const last = mine.reduce<(typeof mine)[number] | undefined>((a, x) => (!a || end(x) > end(a) ? x : a), undefined);
-      // Grace runs from the last turn's end, or from coming up for one whose turn hasn't been minted yet.
-      if (t - Math.max(last ? end(last) : 0, Date.parse(c.stateAt)) >= TURN_SLIDE_MS) return false;
+      // Grace runs from the last turn's end, from coming up for one whose turn hasn't been minted yet, or from the
+      // last model/MCP call (a manual session or long tool work has no workspace turn but isn't idle).
+      // ponytail: activity with no turn left in the window bills nobody; idleMs still stops it
+      if (t - Math.max(last ? end(last) : 0, Date.parse(c.stateAt), Date.parse(c.lastActivityAt)) >= TURN_SLIDE_MS) return false;
       bill = last ? [last] : [];
     }
     const byWs = new Map(bill.map((x) => [x.wsId!, x.agentId]));
     const micros = Math.round((this.opts.uptime!.creditsPerHour * CREDIT_MICROS) / 60 / byWs.size);
     if (micros > 0) {
       const minute = Math.floor(t / 60_000);
-      for (const [wsId, agentId] of byWs) await this.opts.uptime!.store.spendWs(wsId, micros, now, `uptime|${c.ownerId}|${minute}`, agentId).catch((err) => console.error(`billing uptime ${c.ownerId}`, err));
+      for (const [wsId, agentId] of byWs) await this.charge([wsId, micros, now, `uptime|${c.ownerId}|${minute}`, agentId]);
     }
     return true;
+  }
+
+  private async charge(args: Parameters<BillingStore['spendWs']>): Promise<boolean> {
+    try {
+      await this.opts.uptime!.store.spendWs(...args);
+      return true;
+    } catch (err) {
+      // uptime_charge_failed: a fixed tag to alert on in Cloud Logging.
+      console.error(`uptime_charge_failed ${args[3]}`, err);
+      this.unbilled.push(args);
+      return false;
+    }
   }
 }

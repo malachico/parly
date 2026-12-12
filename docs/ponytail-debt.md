@@ -135,7 +135,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/computers/computers.ts`
 
 - reads every running computer each minute; a query on (state, lastActivityAt) when there are many
-- one minute per /tick, a missed tick isn't billed; count minutes since a stored lastBilledAt if ticks slip
+- one minute per /tick, a missed tick isn't billed (a failed charge is retried next sweep); count minutes since a stored lastBilledAt if ticks slip
+- activity with no turn left in the window bills nobody; idleMs still stops it
+- gives up after a day so a charge that always fails doesn't pile up
+- in memory, so a restart drops them; persist if the store fails often
 
 ## `src/db/mongo.ts`
 
@@ -241,6 +244,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/hub/wakeService.ts`
 
 - `no-trigger` header injection is stopped by fetch itself (it rejects CR/LF in header values).
+- per instance, so worst case is one rerun per instance per new message; newFor is still read once per sweep
 
 ## `src/index.ts`
 
@@ -567,7 +571,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**217 markers, 35 with no trigger.**
+**221 markers, 35 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

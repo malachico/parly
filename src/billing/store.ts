@@ -897,13 +897,17 @@ export class BillingStore {
     return open === id ? { ...turn, id } : undefined;
   }
 
-  /** The run ended: closed for good (a racing slideTurn only moves exp, never clears this). exp stays the close time: the computer meter's grace starts there. */
+  /** The run ended: closed for good (slideTurn leaves a closed turn alone). exp stays the close time: the computer meter's grace starts there. */
   async closeTurn(id: string): Promise<void> {
     await this.db.collection(MINTED_TURNS).doc(id).set({ closed: true, exp: Date.now() }, { merge: true });
   }
 
+  /** Moves a live turn's end; a closed one keeps its close time (else a slide racing closeTurn would add grace). */
   async slideTurn(id: string, exp: number): Promise<void> {
-    await this.db.collection(MINTED_TURNS).doc(id).set({ exp }, { merge: true });
+    const ref = this.db.collection(MINTED_TURNS).doc(id);
+    await this.db.runTransaction(async (tx) => {
+      if (!(await tx.get(ref)).data()?.closed) tx.set(ref, { exp }, { merge: true });
+    });
   }
 
   /** Minted turns live, or ended, after `since` (ms): what the computer uptime meter bills. */
