@@ -525,11 +525,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - one runnable check that every plugin client's setup prompt installs, signs in as itself and says what to restart. Run: node --import tsx lib/connect.check.ts
 
-## `web/lib/graphLayout.ts`
-
-- O(n²) per step; fine for a few hundred entries, use a quadtree (Barnes-Hut) past that.
-- O(n²) overlap scan, fine for a page of entries; a grid index if pages grow to thousands.
-
 ## `web/lib/hub.ts`
 
 - slow hub calls in the runtime logs; a real trace (OpenTelemetry) if this stops being enough
@@ -572,7 +567,11 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**222 markers, 36 with no trigger.**
+**221 markers, 36 with no trigger.**
+
+## `web/components/NeighbourGraph.tsx`
+
+- colours read once per entry; a theme switch while open keeps the old ones until the next entry. Watch the theme if that bites.
 
 ## `web/components/ThreadTasks.tsx`
 

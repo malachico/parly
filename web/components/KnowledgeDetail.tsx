@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
+import { NeighbourGraph } from '@/components/NeighbourGraph';
 import { RowSkeleton } from '@/components/PanelSkeleton';
 import { type GraphNodeDetails, graphNode } from '@/lib/actions/graph';
 import { connectionGroups, entryUrl, KIND_NAME, quoteHref, sourceLinks } from '@/lib/knowledge';
@@ -155,7 +156,9 @@ function Body({ ws, details }: { ws: string; details: GraphNodeDetails }) {
         {groups.length === 0 ? (
           <p className="text-sm text-[var(--muted)]">Nothing related yet.</p>
         ) : (
-          groups.map((g) => (
+          <>
+            <NeighbourGraph details={details} onOpen={(to) => window.history.pushState(null, '', entryUrl(ws, window.location.search, to))} />
+            {groups.map((g) => (
             <div key={g.relation} className="space-y-0.5">
               <h4 className="text-xs font-medium text-[var(--muted)]">{g.relation}</h4>
               <ul className="space-y-0.5">
@@ -172,7 +175,8 @@ function Body({ ws, details }: { ws: string; details: GraphNodeDetails }) {
                 ))}
               </ul>
             </div>
-          ))
+            ))}
+          </>
         )}
       </section>
     </>

@@ -78,6 +78,16 @@ export function quoteHref(ws: string, q: Pick<GraphQuote, 'conversationId' | 'me
 /** Every kind's singular label, skills included (a neighbour can be one). */
 export const KIND_NAME: Record<GraphKind, string> = { decision: 'Decision', person: 'Person', topic: 'Topic', doc: 'Doc', skill: 'Skill' };
 
+const KIND_STYLE: Record<string, { fill: string; stroke: string }> = {
+  decision: { fill: 'var(--info-bg)', stroke: 'var(--info-fg)' },
+  topic: { fill: 'var(--warn-bg)', stroke: 'var(--warn-fg)' },
+  person: { fill: 'var(--ok-bg)', stroke: 'var(--ok-fg)' },
+  doc: { fill: 'var(--subtle)', stroke: 'var(--fg-soft)' },
+  skill: { fill: 'var(--bad-bg)', stroke: 'var(--bad-fg)' },
+};
+/** A kind's dot colours, as CSS variables. */
+export const styleOf = (kind: string) => KIND_STYLE[kind] ?? { fill: 'var(--subtle)', stroke: 'var(--muted)' };
+
 /** The Knowledge page URL with `?entry=` set to `id` (or cleared), the other params in `search` kept. */
 export const entryUrl = (ws: string, search: string, id: string | null) => knowledgeUrl(ws, search, { entry: id ?? undefined });
 

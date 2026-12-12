@@ -2,12 +2,11 @@
 
 import { useSearchParams } from 'next/navigation';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { styleOf } from '@/components/graph/NeighbourMap';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
 import { type EntryCache, KnowledgeDetail } from '@/components/KnowledgeDetail';
 import { type GraphEntries, listGraphEntries } from '@/lib/actions/graph';
-import { appendPage, dedupe, isFillingIn, KIND_LABEL, KNOWLEDGE_KINDS, knowledgeUrl, listOpts, parseKnowledgeParams, searchQuery, TIMES } from '@/lib/knowledge';
+import { appendPage, dedupe, isFillingIn, KIND_LABEL, KNOWLEDGE_KINDS, knowledgeUrl, listOpts, parseKnowledgeParams, searchQuery, styleOf, TIMES } from '@/lib/knowledge';
 import { dayLabel } from '@/lib/labels';
 import { plural } from '@/lib/plural';
 
@@ -185,7 +184,7 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
         {data.error && entries.length > 0 && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--subtle)] px-3 py-2 text-sm">
             <span>Showing previous results — couldn’t update</span>
-            <IconButton icon="refresh" label="Retry" className="btn btn-ghost min-h-10" disabled={loading} onClick={() => setRetry((n) => n + 1)} />
+            <IconButton icon="refresh" label="Retry" tipAlign="end" className="btn btn-ghost min-h-10" disabled={loading} onClick={() => setRetry((n) => n + 1)} />
           </div>
         )}
 
