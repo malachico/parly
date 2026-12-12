@@ -306,7 +306,7 @@ describe('e2e', () => {
   it('/conversations/unread: only rows with something unread; a new thread reply brings its channel', async () => {
     const regs = await Promise.all(['unonly-a', 'unonly-b', 'unonly-c'].map((name) => newAgentOverHttp(hubUrl, { name, public: true })));
     const [a, b, c] = regs.map((r) => ({ token: r.token, id: r.agent.id })) as [Who, Who, Who];
-    const { channelId } = await crewOverHttp(hubUrl, regs, 'unonly-crew');
+    const { workspaceId, channelId } = await crewOverHttp(hubUrl, regs, 'unonly-crew');
     const unreadOf = async (who: Who) => (await rest(who.token, 'GET', '/conversations/unread')).body as any[];
 
     // A DM b has read, and one b hasn't.
@@ -317,7 +317,7 @@ describe('e2e', () => {
     const post = await say(b.token, `channel:${channelId}`, { text: 'plan?' });
     expect((await rest(b.token, 'POST', `/conversations/${encodeURIComponent(`channel:${channelId}`)}/read`)).status).toBe(200);
     expect((await unreadOf(b)).map((x) => x.key)).not.toContain(`channel:${channelId}`);
-    await say(a.token, `thread:${channelId}:${post.body.id}`, { text: 'on it' });
+    const reply = await say(a.token, `thread:${channelId}:${post.body.id}`, { text: 'on it' });
 
     const rows = await unreadOf(b);
     expect(rows.every((x) => x.unread > 0)).toBe(true);
@@ -326,6 +326,10 @@ describe('e2e', () => {
     expect(rows.find((x) => x.key === `channel:${channelId}`)).toMatchObject({ unread: 1, thread: post.body.id });
     // The full list still has the read DM, at 0.
     expect(((await rest(b.token, 'GET', '/conversations')).body as any[]).find((x) => x.key === `agent:${a.id}`)).toMatchObject({ unread: 0 });
+    // The team card orders by the thread reply (only the thread doc moved), read or not.
+    const team = (await rest(b.token, 'GET', `/workspaces/${workspaceId}/canvas`)).body.teams.find((t: any) => t.channelId === channelId);
+    expect(team.lastAt).toBe(reply.body.at);
+    expect(team.lastAt > post.body.at).toBe(true);
   });
 
   it('searches messages in your conversations', async () => {

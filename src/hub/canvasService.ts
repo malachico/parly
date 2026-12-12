@@ -2,7 +2,7 @@ import { describe } from './schedules.js';
 import { channelKey } from '../chat/chat.js';
 import { avatarOf } from '../lib/present.js';
 import { isShowcaseGuest } from '../registry/registry.js';
-import type { AgentRecord, AgentStatus, CanvasBox, ChannelRecord } from '../registry/types.js';
+import { isDoneThread, type AgentRecord, type AgentStatus, type CanvasBox, type ChannelRecord } from '../registry/types.js';
 import type { HubService } from './hubService.js';
 
 type Presence =
@@ -69,7 +69,7 @@ export class CanvasService {
     // A showcase guest joined the public tables that existed then: tables opened since are joined on their next visit.
     if (!this.registry.collabGate && isShowcaseGuest(workspace, viewer) && viewer.kind === 'human') await this.registry.joinPublicWorkspace(viewer, workspace.id).catch(() => undefined);
     const channels = (await this.registry.channelsOf(viewer, workspace.id)).filter((c) => !c.archived).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    const [members, waiting, mine, workspaceChannels, workspaceMembers, docs] = await Promise.all([
+    const [members, waiting, mine, workspaceChannels, workspaceMembers, docs, myThreads] = await Promise.all([
       this.registry.channelMembers(viewer, channels),
       this.chat.waitingFor(viewer),
       this.registry.botsOf(viewer),
@@ -78,7 +78,15 @@ export class CanvasService {
       isShowcaseGuest(workspace, viewer) ? Promise.resolve([]) : this.registry.search(viewer, { workspace: workspace.id }),
       // Each team's last message, so the web orders team cards without fetching every conversation.
       this.chat.store.conversations(channels.map((c) => channelKey(c.id))),
+      // A thread reply bumps only the thread doc: the viewer's threads count toward their team's lastAt.
+      this.chat.store.mine(viewer.id),
     ]);
+    const lastAt = new Map<string, string>();
+    const byId = new Map(channels.map((c) => [c.id, c]));
+    // Done threads don't count, like the conversations rollup (chatService.summaries).
+    const live = myThreads.filter((t) => t.kind === 'thread' && !t.doneAt && !(byId.has(t.channelId!) && isDoneThread(byId.get(t.channelId!)!, t.post!)));
+    for (const d of [...docs.values(), ...live])
+      if (d.channelId && d.lastAt && d.lastAt > (lastAt.get(d.channelId) ?? '')) lastAt.set(d.channelId, d.lastAt);
     const agents = new Map<string, AgentRecord>();
     members.flat().forEach((a) => !a.archived && agents.set(a.id, a));
     // The viewer's own agents that aren't in this workspace at all: the bench offers to add them here (never for showcase guests).
@@ -102,7 +110,7 @@ export class CanvasService {
       ...(c.roles && Object.keys(c.roles).length ? { roles: c.roles } : {}),
       members: members[i]!.filter((a) => !a.archived).map((a) => a.id),
       needsYou: waiting.filter((w) => w.channelId === c.id).length,
-      ...(docs.get(channelKey(c.id))?.lastAt ? { lastAt: docs.get(channelKey(c.id))!.lastAt } : {}),
+      ...(lastAt.has(c.id) ? { lastAt: lastAt.get(c.id)! } : {}),
     }));
     // Whoever the viewer may see who is also in a team (an unarchived channel) the viewer isn't in, on their canvas or
     // not: if the viewer takes one out of their own teams, it still isn't team-less.
