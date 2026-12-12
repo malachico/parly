@@ -303,6 +303,31 @@ describe('e2e', () => {
     expect((await rest(b.token, 'POST', '/conversations/nope/read')).status).toBe(400);
   });
 
+  it('/conversations/unread: only rows with something unread; a new thread reply brings its channel', async () => {
+    const regs = await Promise.all(['unonly-a', 'unonly-b', 'unonly-c'].map((name) => newAgentOverHttp(hubUrl, { name, public: true })));
+    const [a, b, c] = regs.map((r) => ({ token: r.token, id: r.agent.id })) as [Who, Who, Who];
+    const { channelId } = await crewOverHttp(hubUrl, regs, 'unonly-crew');
+    const unreadOf = async (who: Who) => (await rest(who.token, 'GET', '/conversations/unread')).body as any[];
+
+    // A DM b has read, and one b hasn't.
+    await say(a.token, `agent:${b.id}`, { text: 'read me' });
+    expect((await rest(b.token, 'POST', `/conversations/${encodeURIComponent(`agent:${a.id}`)}/read`)).status).toBe(200);
+    await say(c.token, `agent:${b.id}`, { text: 'not yet read' });
+    // b's own post, the channel read up to it, then a reply in its thread.
+    const post = await say(b.token, `channel:${channelId}`, { text: 'plan?' });
+    expect((await rest(b.token, 'POST', `/conversations/${encodeURIComponent(`channel:${channelId}`)}/read`)).status).toBe(200);
+    expect((await unreadOf(b)).map((x) => x.key)).not.toContain(`channel:${channelId}`);
+    await say(a.token, `thread:${channelId}:${post.body.id}`, { text: 'on it' });
+
+    const rows = await unreadOf(b);
+    expect(rows.every((x) => x.unread > 0)).toBe(true);
+    expect(rows.map((x) => x.key)).toEqual(expect.arrayContaining([`agent:${c.id}`, `channel:${channelId}`]));
+    expect(rows.map((x) => x.key)).not.toContain(`agent:${a.id}`);
+    expect(rows.find((x) => x.key === `channel:${channelId}`)).toMatchObject({ unread: 1, thread: post.body.id });
+    // The full list still has the read DM, at 0.
+    expect(((await rest(b.token, 'GET', '/conversations')).body as any[]).find((x) => x.key === `agent:${a.id}`)).toMatchObject({ unread: 0 });
+  });
+
   it('searches messages in your conversations', async () => {
     const regs = await Promise.all(['search-a', 'search-b', 'search-out'].map((name) => newAgentOverHttp(hubUrl, { name, public: true })));
     const [a, b, outsider] = regs.map((r) => ({ token: r.token, id: r.agent.id })) as [Who, Who, Who];

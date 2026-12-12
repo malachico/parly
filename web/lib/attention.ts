@@ -31,6 +31,13 @@ export function attentionGroups(waiting: WaitingItem[], conversations: CanvasCon
 export const markDestinationRead = (conversations: CanvasConversation[], replyTo: string) =>
   conversations.map((c) => (conversationDestination(c) === replyTo ? { ...c, unread: 0, mentions: c.mentions === undefined ? undefined : 0 } : c));
 
+/** ⌘K's list: the live unread ones, then the rest of the recent list (fetched when ⌘K opened) as read, since the
+ * unread list is the live truth and a recent row read since then must not still count. */
+export const withRecent = (unread: CanvasConversation[], recent: CanvasConversation[]): CanvasConversation[] => {
+  const keys = new Set(unread.map((c) => c.key));
+  return [...unread, ...recent.filter((c) => !keys.has(c.key)).map((c) => ({ ...c, unread: 0, ...(c.mentions === undefined ? {} : { mentions: 0 }) }))];
+};
+
 /** The hub's conversations (GET /conversations) as the canvas lists them. */
 export const canvasConversations = (conversations: Conversation[], meId: string): CanvasConversation[] =>
   conversations.flatMap((c) => {
@@ -51,7 +58,7 @@ export function liveConversations(ws: string, meId: string, set: (list: CanvasCo
     timer = undefined;
     busy = true;
     try {
-      const res = await fetch(`/api/conversations?workspace=${encodeURIComponent(ws)}`, { cache: 'no-store' });
+      const res = await fetch(`/api/conversations?unread=1&workspace=${encodeURIComponent(ws)}`, { cache: 'no-store' });
       if (res.ok) {
         const list = canvasConversations((await res.json()) as Conversation[], meId);
         if (!stopped) set(list);

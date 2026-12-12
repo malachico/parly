@@ -39,6 +39,15 @@ assert.deepEqual(
   'Locked card order must not swap ch-b into ch-a slot during background LiveRefresh',
 );
 
+// The canvas loads only unread conversations: the hub's per-team lastAt orders the cards, and a newer live row wins.
+const stamped = [{ ...cardTeams[0]!, lastAt: '2026-10-25T01:00:00Z' }, { ...cardTeams[1]!, lastAt: '2026-10-25T02:00:00Z' }];
+assert.deepEqual(byRecent(stamped, []).map((t) => t.channelId), ['ch-b', 'ch-a'], 'Team lastAt orders cards with no conversations loaded');
+assert.deepEqual(
+  byRecent(stamped, [{ key: 'channel:ch-a', title: '#Alpha', preview: 'hi', unread: 1, updatedAt: '2026-10-25T03:00:00Z' }]).map((t) => t.channelId),
+  ['ch-a', 'ch-b'],
+  'A newer unread row beats the team lastAt',
+);
+
 // 3. Team frame tap vs drag threshold is measured in screen pixels (not divided by overview zoom scale s=0.3).
 assert.equal(hasFrameMoved(100, 100, 102, 101), false, 'Small 2px touch jitter on a team frame is a tap, not a drag');
 assert.equal(hasFrameMoved(100, 100, 108, 100), true, 'Movement > 6 screen px starts a frame drag');

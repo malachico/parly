@@ -15,7 +15,11 @@ export type UndoAction = {
 /** On a phone, teams as a list: the one with the latest message first (the canvas keeps its own layout). */
 export function byRecent(teams: CanvasTeam[], conversations: CanvasConversation[], lockedIds?: readonly string[]): CanvasTeam[] {
   const last = new Map(conversations.map((c) => [c.key, c.updatedAt]));
-  const at = (t: CanvasTeam) => last.get(`channel:${t.channelId}`) ?? '';
+  // The hub sends each team's lastAt; a live (unread) row may be newer.
+  const at = (t: CanvasTeam) => {
+    const live = last.get(`channel:${t.channelId}`) ?? '';
+    return (t.lastAt ?? '') > live ? t.lastAt! : live;
+  };
   if (!lockedIds || lockedIds.length === 0) {
     return [...teams].sort((a, b) => at(b).localeCompare(at(a)));
   }

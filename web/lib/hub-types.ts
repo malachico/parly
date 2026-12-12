@@ -344,6 +344,8 @@ export interface CanvasTeam {
   roles?: Record<string, string>;
   members: string[];
   needsYou: number;
+  /** When the team's channel last had a message; missing from older hubs. */
+  lastAt?: string;
 }
 
 export interface CanvasAgent {

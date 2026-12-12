@@ -381,7 +381,7 @@ export class HubService {
   }
 
   /** The web app's conversation list (see ChatService.conversations). */
-  async conversationViews(viewer: AgentRecord, opts: { workspace?: string; limit?: number } = {}): Promise<ConversationView[]> {
+  async conversationViews(viewer: AgentRecord, opts: { workspace?: string; limit?: number; unreadOnly?: boolean } = {}): Promise<ConversationView[]> {
     // Channels and DM peers come from the same reads conversations made (every channel row is one of viewer.channels).
     const { summaries, channels, agents: byId } = await this.chat.conversationsWith(viewer, opts);
     return summaries.map(({ conversation: c, unread, mentions, thread }) => {

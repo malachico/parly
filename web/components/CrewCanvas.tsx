@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { AgentDayDrawer, NeedsYouPopover, SelectedAgentCard } from '@/components/CanvasPanels';
 import { Activity, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react';
-import { attentionCount, attentionGroups, liveConversations, markDestinationRead, type CanvasConversation } from '@/lib/attention';
+import { attentionCount, attentionGroups, canvasConversations, liveConversations, markDestinationRead, withRecent, type CanvasConversation } from '@/lib/attention';
 import { AddToTeam, BenchDrawer, ConfirmTeamMemberDialog, EmptyCanvasCard, type PendingAction } from '@/components/CanvasModals';
 import type { AvatarOf } from '@/components/Avatar';
 import { CanvasNoteCard, NoteEditor } from '@/components/CanvasNotes';
@@ -134,6 +134,13 @@ export function CrewCanvas({
   // Live messages and reads re-read the counts from the hub; a fresh server list replaces them.
   const [conversations, setConversations] = useServerState(serverConversations);
   useEffect(() => liveConversations(ws, me.id, setConversations), [ws, me.id, setConversations]);
+  // ⌘K's Recent: the full list, read when ⌘K opens (the canvas itself opens with only the unread ones).
+  const [recent, setRecent] = useState<CanvasConversation[]>([]);
+  const loadRecent = () =>
+    void fetch(`/api/conversations?workspace=${encodeURIComponent(ws)}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : undefined))
+      .then((list) => list && setRecent(canvasConversations(list, me.id)))
+      .catch(() => {});
   const [notes, setNotes] = useServerState(initialNotes);
   const addNoteRef = useRef<() => void>(() => {});
   const onShown = useRef<(() => void) | null>(null);
@@ -701,7 +708,7 @@ export function CrewCanvas({
       fitAll,
     });
 
-  const attention = useMemo(() => attentionGroups(waiting, conversations), [waiting, conversations]);
+  const attention = useMemo(() => attentionGroups(waiting, withRecent(conversations, recent)), [waiting, conversations, recent]);
   const needsYouCount = attentionCount(attention);
 
   // ⌘K: everything on the canvas, and what you can do here.
@@ -1159,6 +1166,7 @@ export function CrewCanvas({
 
       <CommandPalette
         items={paletteItems}
+        onOpen={loadRecent}
         dmOf={(id) => pushPanel(dmHref(ws, id))}
         openMessage={(h) => pushPanel(chatHref(ws, h.key, { ...(h.thread ? { thread: h.thread } : {}), at: h.message.id }))}
       />

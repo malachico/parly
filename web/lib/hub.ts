@@ -131,6 +131,11 @@ export const myConversations = cache(
     hub<Conversation[]>(`/conversations?${new URLSearchParams({ limit: '100', ...(workspaceId ? { workspace: workspaceId } : {}) })}`).catch(() => []),
 );
 
+/** Only my conversations with something unread (GET /conversations/unread): what the canvas opens with. */
+export const myUnreadConversations = cache(
+  async (workspaceId: string): Promise<Conversation[]> => hub<Conversation[]>(`/conversations/unread?${new URLSearchParams({ workspace: workspaceId })}`).catch(() => []),
+);
+
 /**
  * The workspace to open when none is in the URL: the one from the cookie if I'm still in it,
  * else my first. Undefined only for someone in no workspace at all (the hub makes one on sign-in).

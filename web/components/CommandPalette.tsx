@@ -39,7 +39,7 @@ function score(item: PaletteItem, q: string): number {
  * message. ↵ opens it (as a panel over the canvas), ⌥↵ flies the canvas to it. What's on the canvas filters in the
  * browser; the directory and message text are asked from the hub as you type.
  */
-export function CommandPalette({ items, dmOf, openMessage }: { items: PaletteItem[]; dmOf: (id: string) => void; openMessage: (hit: MessageHit) => void }) {
+export function CommandPalette({ items, dmOf, openMessage, onOpen }: { items: PaletteItem[]; dmOf: (id: string) => void; openMessage: (hit: MessageHit) => void; onOpen?: () => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -64,6 +64,7 @@ export function CommandPalette({ items, dmOf, openMessage }: { items: PaletteIte
       window.removeEventListener('parly:palette', show);
     };
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: onOpen runs once per opening; a new closure each render must not re-run this.
   useEffect(() => {
     const d = dialog.current;
     if (!d) return;
@@ -74,6 +75,7 @@ export function CommandPalette({ items, dmOf, openMessage }: { items: PaletteIte
       setFound({ q: '', people: [], messages: [] });
       d.showModal();
       input.current?.focus();
+      onOpen?.();
     }
     if (!open && d.open) d.close();
   }, [open]);

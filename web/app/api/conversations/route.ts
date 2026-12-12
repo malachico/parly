@@ -6,8 +6,11 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const t = await token();
   if (!t) return Response.json({ error: 'Not signed in' }, { status: 401 });
-  const workspace = new URL(req.url).searchParams.get('workspace') ?? '';
-  const res = await fetch(`${HUB_URL}/conversations?${new URLSearchParams({ limit: '100', workspace })}`, {
+  const params = new URL(req.url).searchParams;
+  const workspace = params.get('workspace') ?? '';
+  // `?unread=1`: only conversations with something unread (what the canvas opens with); else the full recent list (⌘K).
+  const path = params.get('unread') ? '/conversations/unread' : '/conversations';
+  const res = await fetch(`${HUB_URL}${path}?${new URLSearchParams({ limit: '100', workspace })}`, {
     headers: { authorization: `Bearer ${t}` },
     cache: 'no-store',
     signal: AbortSignal.timeout(HUB_FETCH_TIMEOUT_MS),

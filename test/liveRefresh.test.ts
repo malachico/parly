@@ -92,7 +92,7 @@ it('a burst of live messages and reads re-reads the canvas counts once; activity
   for (const type of ['message', 'read', 'message', 'message', 'read']) hooks.event!({ type });
   await vi.advanceTimersByTimeAsync(1_000);
   expect(fetched).toHaveBeenCalledTimes(1);
-  expect(fetched).toHaveBeenCalledWith('/api/conversations?workspace=acme', { cache: 'no-store' });
+  expect(fetched).toHaveBeenCalledWith('/api/conversations?unread=1&workspace=acme', { cache: 'no-store' });
   expect(set).toHaveBeenCalledWith([expect.objectContaining({ key: 'channel:c1', title: '#general', unread: 3, mentions: 1 })]);
   hooks.event!({ type: 'message' });
   stop();

@@ -2,7 +2,7 @@ import { menuWorkspace } from '@/lib/menuWorkspace';
 import { CrewCanvas } from '@/components/CrewCanvas';
 import { canvasConversations } from '@/lib/attention';
 import { logout } from '@/lib/actions';
-import { hub, myBilling, myConversations, type Agent, type CanvasAgent, type CanvasView, type CanvasNote, type Me, type WaitingItem, type Workspace } from '@/lib/hub';
+import { hub, myBilling, myUnreadConversations, type Agent, type CanvasAgent, type CanvasView, type CanvasNote, type Me, type WaitingItem, type Workspace } from '@/lib/hub';
 import { siteOrigin } from '@/lib/site';
 
 /** Everyone in the workspace not already placed on the canvas: agents for the Bench, and people so they can be
@@ -30,13 +30,13 @@ export async function CanvasHome({ me, workspace }: { me: Me; workspace: Workspa
   const [canvas, joinable, conversations, billing, origin, notesResult] = await Promise.all([
     hub<CanvasView>(`/workspaces/${encodeURIComponent(ws)}/canvas`),
     hub<{ id: string; name: string }[]>(`/workspaces/${encodeURIComponent(ws)}/channels/joinable`).catch(() => []),
-    myConversations(ws),
+    myUnreadConversations(ws),
     myBilling().catch(() => undefined),
     siteOrigin(),
     hub<{ notes: CanvasNote[] }>(`/workspaces/${encodeURIComponent(ws)}/notes`).then((result) => ({ notes: result.notes, error: '' })).catch(() => ({ notes: [] as CanvasNote[], error: "Notes couldn't load. Reload the page to retry." })),
   ]);
   const waiting = canvas.waiting ?? (await hub<WaitingItem[]>('/waiting').catch(() => [] as WaitingItem[]));
-  // My conversations here, for ⌘K's Unread and Recent (what the rail used to list).
+  // My unread conversations here, for the badges and ⌘K's Unread (⌘K loads Recent when it opens).
   const recent = canvasConversations(conversations, me.id);
   const workspaces = me.workspaces.map(menuWorkspace);
   const onCanvas = new Set(canvas.agents.map((a) => a.id));

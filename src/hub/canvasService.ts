@@ -1,4 +1,5 @@
 import { describe } from './schedules.js';
+import { channelKey } from '../chat/chat.js';
 import { avatarOf } from '../lib/present.js';
 import { isShowcaseGuest } from '../registry/registry.js';
 import type { AgentRecord, AgentStatus, CanvasBox, ChannelRecord } from '../registry/types.js';
@@ -17,7 +18,7 @@ type CanvasSchedule = { text: string; when: string; nextAt?: string; active: boo
 
 interface CanvasView {
   workspaceId: string;
-  teams: { channelId: string; name: string; canvas: CanvasBox; slack?: boolean; slackUrl?: string; slackPaused?: boolean; roles?: Record<string, string>; members: string[]; needsYou: number }[];
+  teams: { channelId: string; name: string; canvas: CanvasBox; slack?: boolean; slackUrl?: string; slackPaused?: boolean; roles?: Record<string, string>; members: string[]; needsYou: number; lastAt?: string }[];
   agents: { id: string; name: string; kind: string; avatar: string; presence: Presence; status?: AgentStatus; schedules?: CanvasSchedule[]; teams: string[]; runs?: 'cloud' | 'computer'; cloud?: boolean; hosted?: boolean; webhookChannel?: string; scheduler?: boolean; myCloud?: boolean }[];
   /** Today's agent-to-agent messages (@mentions) per channel: the lines between creatures. */
   needsYou: number;
@@ -68,13 +69,15 @@ export class CanvasService {
     // A showcase guest joined the public tables that existed then: tables opened since are joined on their next visit.
     if (!this.registry.collabGate && isShowcaseGuest(workspace, viewer) && viewer.kind === 'human') await this.registry.joinPublicWorkspace(viewer, workspace.id).catch(() => undefined);
     const channels = (await this.registry.channelsOf(viewer, workspace.id)).filter((c) => !c.archived).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    const [members, waiting, mine, workspaceChannels, workspaceMembers] = await Promise.all([
+    const [members, waiting, mine, workspaceChannels, workspaceMembers, docs] = await Promise.all([
       this.registry.channelMembers(viewer, channels),
       this.chat.waitingFor(viewer),
       this.registry.botsOf(viewer),
       this.registry.workspaceStore.listWorkspaceChannels(workspace.id),
       // The roster the web shows (GET /agents?workspace): only who the viewer may see. Never for a showcase guest.
       isShowcaseGuest(workspace, viewer) ? Promise.resolve([]) : this.registry.search(viewer, { workspace: workspace.id }),
+      // Each team's last message, so the web orders team cards without fetching every conversation.
+      this.chat.store.conversations(channels.map((c) => channelKey(c.id))),
     ]);
     const agents = new Map<string, AgentRecord>();
     members.flat().forEach((a) => !a.archived && agents.set(a.id, a));
@@ -99,6 +102,7 @@ export class CanvasService {
       ...(c.roles && Object.keys(c.roles).length ? { roles: c.roles } : {}),
       members: members[i]!.filter((a) => !a.archived).map((a) => a.id),
       needsYou: waiting.filter((w) => w.channelId === c.id).length,
+      ...(docs.get(channelKey(c.id))?.lastAt ? { lastAt: docs.get(channelKey(c.id))!.lastAt } : {}),
     }));
     // Whoever the viewer may see who is also in a team (an unarchived channel) the viewer isn't in, on their canvas or
     // not: if the viewer takes one out of their own teams, it still isn't team-less.

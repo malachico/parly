@@ -1082,28 +1082,37 @@ export class ChatService {
   }
 
   /** conversations, plus the viewer's channels and DM peers it read, so callers needn't read them again. */
-  async conversationsWith(viewer: AgentRecord, opts: { workspace?: string; limit?: number } = {}) {
+  async conversationsWith(viewer: AgentRecord, opts: { workspace?: string; limit?: number; unreadOnly?: boolean } = {}) {
     // ponytail: per-stage ms in one log line, to see which read costs the time; drop once /conversations is fast
     const t0 = Date.now();
     const ms: Record<string, number> = {};
     let phase = t0;
     const timed = <T>(k: string, p: Promise<T>) => p.then((v) => ((ms[k] = Date.now() - phase), v));
     // Channels need only viewer.channels, so they load alongside conversationsOf rather than after it.
-    const [all, channels] = await Promise.all([
+    const [convs, channels] = await Promise.all([
       this.conversationsOf(viewer).then((v) => ((ms.conversationsOf = Date.now() - t0), v)),
       this.registry.channelsById(viewer.channels ?? []).then((v) => ((ms.channelsById = Date.now() - t0), v)),
     ]);
+    let all = convs;
     phase = Date.now();
-    const [cursors, others] = await Promise.all([
-      timed('cursorsOf', this.store.cursorsOf(viewer.id, all.map((c) => c.id))),
-      timed('getMany', this.registry.getMany([...new Set(all.flatMap((c) => (c.kind === 'dm' ? c.participants : [])))].filter((id) => id !== viewer.id))),
-    ]);
+    const cursors = await timed('cursorsOf', this.store.cursorsOf(viewer.id, all.map((c) => c.id)));
+    // `unreadOnly`: drop what has nothing past the viewer's cursor before reading messages or DM peers
+    // (a channel stays when one of its threads has something new, so the thread rolls up into it).
+    if (opts.unreadOnly) {
+      const fresh = new Set(all.filter((c) => c.seq > (cursors.get(c.id)?.seenUpTo ?? 0)));
+      const hot = new Set([...fresh].map((c) => c.channelId));
+      all = all.filter((c) => fresh.has(c) || (c.kind === 'channel' && hot.has(c.channelId)));
+    }
     const t1 = Date.now();
+    phase = t1;
     const active = all.filter((c) => {
       const ch = c.channelId ? channels.get(c.channelId) : undefined;
       return c.kind !== 'thread' || (!c.doneAt && !(ch && isDoneThread(ch, c.post)));
     });
-    const windows = await this.store.sinceMany(active.map((c) => ({ id: c.id, seen: cursors.get(c.id)?.seenUpTo ?? 0, seq: c.seq })), SCAN);
+    const [windows, others] = await Promise.all([
+      this.store.sinceMany(active.map((c) => ({ id: c.id, seen: cursors.get(c.id)?.seenUpTo ?? 0, seq: c.seq })), SCAN),
+      timed('getMany', this.registry.getMany([...new Set(all.flatMap((c) => (c.kind === 'dm' ? c.participants : [])))].filter((id) => id !== viewer.id))),
+    ]);
     const t2 = Date.now();
     ms.sinceMany = t2 - t1;
     const counted = all.map((c) => {
@@ -1146,6 +1155,7 @@ export class ChatService {
         return !other || (other.workspaces ?? []).includes(opts.workspace!) || !sharesWorkspace(viewer, other);
       });
     }
+    if (opts.unreadOnly) shown = shown.filter((s) => s.unread > 0);
     const summaries = shown.sort((a, b) => b.conversation.lastAt.localeCompare(a.conversation.lastAt)).slice(0, opts.limit ?? 100);
     ms.build = Date.now() - t2;
     console.log(JSON.stringify({ event: 'conversations_timing', total: Date.now() - t0, conversations: all.length, active: active.length, ...ms }));

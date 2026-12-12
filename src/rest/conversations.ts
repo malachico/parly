@@ -124,6 +124,13 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
     json(async (req) => hub.conversationViews(agentOf(req)!, { limit: Math.min(Number(req.query.limit) || 100, 100), workspace: str(req.query.workspace) })),
   );
 
+  /** Only the conversations with something unread for you (same rows and counts as /conversations): the canvas badges and ⌘K's Unread. */
+  router.get(
+    '/conversations/unread',
+    requireAgent,
+    json(async (req) => hub.conversationViews(agentOf(req)!, { workspace: str(req.query.workspace), unreadOnly: true })),
+  );
+
   /**
    * A page of a conversation, oldest first: "channel:<id>", "thread:<channelId>:<postId>" or "agent:<id>". `limit`
    * messages before seq `before` (default: the newest). `seen`: where each participant has read up to (seq).
