@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { EscClose } from '@/components/EscClose';
 import { WorkspacePanel } from '@/components/WorkspacePanel';
-import { hub, meOrLogin, type Agent, type Invite, type WorkspaceSlackStatus, type WorkspaceTelegramStatus } from '@/lib/hub';
+import { hub, meOrLogin, myBilling, type Agent, type WorkspaceBillingView, type Invite, type WorkspaceSlackStatus, type WorkspaceTelegramStatus } from '@/lib/hub';
 import { roomHomeHref, wsHref } from '@/lib/routes';
 
 type Props = { params: Promise<{ ws: string }>; searchParams: Promise<Record<string, string | undefined>> };
@@ -25,13 +25,16 @@ export default async function WorkspaceHome({ params, searchParams }: Props) {
     return null; // The canvas alone (closing a chat lands here): the layout draws it.
   }
 
-  const [members, invites, visible, slackStatus, telegramStatus, jar] = await Promise.all([
+  const seatBilling = Boolean(me.seats && workspace.owner);
+  const [members, invites, visible, slackStatus, telegramStatus, jar, company, billing] = await Promise.all([
     hub<Agent[]>(`/agents?workspace=${encodeURIComponent(ws)}`).catch(() => [] as Agent[]),
     hub<Invite[]>(`/workspaces/${encodeURIComponent(ws)}/invites`).catch(() => [] as Invite[]),
     hub<Agent[]>('/agents').catch(() => [] as Agent[]),
     hub<WorkspaceSlackStatus>(`/workspaces/${encodeURIComponent(ws)}/slack`).catch(() => undefined),
     hub<WorkspaceTelegramStatus>(`/workspaces/${encodeURIComponent(ws)}/telegram`).catch(() => undefined),
     cookies(),
+    seatBilling ? hub<WorkspaceBillingView>(`/workspaces/${encodeURIComponent(ws)}/billing`).catch(() => undefined) : undefined,
+    seatBilling ? myBilling().catch(() => undefined) : undefined,
   ]);
   // ponytail: every bot I can see, in one <select>; a search box when the public directory gets long
   const candidates = visible.filter((a) => a.kind !== 'human' && !a.archived && !a.workspaces.includes(ws));
@@ -52,6 +55,11 @@ export default async function WorkspaceHome({ params, searchParams }: Props) {
         telegram={telegramStatus}
         error={error}
         closeHref={wsHref(ws)}
+        seats={me.seats}
+        company={company}
+        billing={billing}
+        meEmail={me.email}
+        cancelAt={jar.get('flash_ws_cancel')?.value}
       />
     </>
   );

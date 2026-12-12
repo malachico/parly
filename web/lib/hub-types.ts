@@ -195,6 +195,10 @@ export interface Workspace {
   participants?: { count: number; max: number | null };
   /** GET /me only: the channels I am in there. */
   channels?: Channel[];
+  /** Owners only, when seat billing is on: agents waiting for an owner to approve them (each is a paid seat). */
+  pendingAgents?: Record<string, { requestedBy: string; at: number | string }>;
+  /** Seat billing: a free or lapsed workspace over its member cap; it reads but takes no new posts. */
+  readOnly?: boolean;
   /** A shared room between organizations: its goal and sides, and mine once I've set it up. */
   room?: {
     goal: string; shared: string; sides: { id: string; name: string }[]; mySide?: { id: string; name: string; corner: string };
@@ -639,6 +643,21 @@ export interface ScopedSkillView {
 
 
 /** GET /me/company: the company you're a member of (null if none, or you own it) and every company you own. */
+/** GET /workspaces/:id/billing (COLLAB_GATE, any workspace owner): the workspace payer's state this period. Micros = $1e-6. */
+export type WorkspaceBillingView = {
+  workspaceId: string;
+  plan: 'free' | 'paid';
+  status: 'active' | 'cancelling' | 'past_due';
+  goodStanding: boolean;
+  cancelAt: string | null;
+  managed: boolean;
+  period: string;
+  capMicros: number;
+  usedMicros: number;
+  topupMicros: number;
+  paygCapMicros: number;
+  paygMicros: number;
+};
 export type CompanyView = { member: CompanyMemberView | null; owned: CompanyOwnerView[] };
 export type CompanyOwnerView = {
   id: string;

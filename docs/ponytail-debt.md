@@ -79,6 +79,11 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - checks the newest page of the subscription's transactions only. Page with `after` if a crashed batch can sit behind 50 newer ones.
 - `no-trigger` derive refund cents from Paddle's adjustment totals.subtotal or items[].amount (before tax)
 
+## `src/billing/migrate.ts`
+
+- loads every agent, workspace, invite and billing doc into memory; fine for a one-off at today's size.
+- `no-trigger` the Team subscription keeps its old Paddle price; swapping it to seat pricing is manual.
+
 ## `src/billing/store.ts`
 
 - one indexed `owners` query per call for unlinked people on the model-call path; cache per person if it shows in latency.
@@ -571,7 +576,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**221 markers, 35 with no trigger.**
+**223 markers, 36 with no trigger.**
 
 ## `web/components/ThreadTasks.tsx`
 

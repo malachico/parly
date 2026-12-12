@@ -126,7 +126,7 @@ describe('company invites and membership', () => {
     expect((await call(member.token, 'PUT', `/companies/${active}/budget`, { credits: 1 })).status).toBe(403);
   });
 
-  it('payg-cap: 404 with the gate off; with it on, owner only, a number ≥ 0', async () => {
+  it('payg-cap: 404 with the gate off; with it on, workspace owners only, a number ≥ 0', async () => {
     const [owner, stranger] = [await signIn('own'), await signIn('str')];
     const ws = await hub.registry.createWorkspace(await hub.registry.agentStore.get(owner.agent.id) as never, 'payg');
     expect((await call(owner.token, 'PUT', `/companies/${ws.id}/payg-cap`, { dollars: 5 })).status).toBe(404);
@@ -135,7 +135,7 @@ describe('company invites and membership', () => {
     try {
       const callG = httpCaller(() => `http://127.0.0.1:${(srv.address() as AddressInfo).port}`);
       await db.collection('billing').doc(ws.id).set({ kind: 'workspace', plan: 'paid' }, { merge: true });
-      expect((await callG(stranger.token, 'PUT', `/companies/${ws.id}/payg-cap`, { dollars: 5 })).status).toBe(403);
+      expect((await callG(stranger.token, 'PUT', `/companies/${ws.id}/payg-cap`, { dollars: 5 })).status).toBe(404); // non-member: workspace hidden
       for (const dollars of [-1, 'x', null]) expect((await callG(owner.token, 'PUT', `/companies/${ws.id}/payg-cap`, { dollars })).status).toBe(400);
       expect((await callG(owner.token, 'PUT', `/companies/${ws.id}/payg-cap`, { dollars: 5 })).json).toEqual({ companyId: ws.id, paygCapDollars: 5 });
       expect((await db.collection('billing').doc(ws.id).get()).data()?.paygCapMicros).toBe(5_000_000);

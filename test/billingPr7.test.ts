@@ -1,0 +1,52 @@
+import { describe, expect, it, onTestFinished } from 'vitest';
+import type { Server } from 'node:http';
+import { createApp } from '../src/app.js';
+import { MemoryFileStore } from '../src/files/store.js';
+import { freePort, newAgentOverHttp, testConfig, testDb } from './helpers.js';
+
+// Pricing PR 7 (COLLAB_GATE): the workspace billing view every owner reads.
+
+const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
+
+describe('workspace billing view', () => {
+  it('shows plan, top-up and cancel date to every owner, and 403s a member', async () => {
+    const port = await freePort();
+    const hubUrl = `http://127.0.0.1:${port}`;
+    const db = testDb();
+    const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, collabGate: true, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(port, '127.0.0.1', () => resolve(s));
+    });
+    onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
+    const a = await newAgentOverHttp(hubUrl, { name: 'bot-a' });
+    const co = await newAgentOverHttp(hubUrl, { name: 'bot-co' });
+    const wsId = a.owner.workspaceId;
+    const owner = (await hub.registry.get(a.owner.id))!;
+    await hub.registry.addToWorkspace(owner, wsId, a.agent.id).catch(() => undefined);
+    await db.collection('billing').doc(wsId).set({ kind: 'workspace', plan: 'paid', anchorAt: new Date().toISOString(), status: 'active', goodStanding: true, paddleSubscriptionId: 'sub_1', topupMicros: 4_000_000 });
+    const call = async (token: string, method: string, path: string, body?: unknown) => {
+      const res = await fetch(`${hubUrl}${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, any> };
+    };
+
+    expect((await call(a.owner.token, 'POST', `/workspaces/${wsId}/invites`, { email: co.owner.email })).status).toBe(200);
+    await hub.registry.addWorkspaceOwner(owner, wsId, co.owner.id);
+    const view = await call(co.owner.token, 'GET', `/workspaces/${wsId}/billing`);
+    expect(view.status, JSON.stringify(view.json)).toBe(200);
+    expect(view.json).toMatchObject({ workspaceId: wsId, plan: 'paid', status: 'active', managed: true, cancelAt: null, topupMicros: 4_000_000, usedMicros: 0 });
+
+    const cancel = await call(a.owner.token, 'POST', `/workspaces/${wsId}/cancel`);
+    expect(cancel.status, JSON.stringify(cancel.json)).toBe(200);
+    expect((await call(co.owner.token, 'GET', `/workspaces/${wsId}/billing`)).json).toMatchObject({ plan: 'paid', cancelAt: cancel.json.cancelAt });
+
+    const cap = await call(co.owner.token, 'PUT', `/companies/${wsId}/payg-cap`, { dollars: 20 });
+    expect(cap.status, JSON.stringify(cap.json)).toBe(200);
+    expect((await call(a.owner.token, 'GET', `/workspaces/${wsId}/billing`)).json.paygCapMicros).toBe(20_000_000);
+
+    expect((await call(a.token, 'GET', `/workspaces/${wsId}/billing`)).status).toBe(403);
+
+    // A Team company record keyed by the workspace id keeps its owner check: a workspace co-owner who isn't a company owner is refused.
+    await db.collection('billing').doc(wsId).set({ kind: 'company', name: 'Co', owners: [a.owner.id], plan: 'team', seats: 3 });
+    expect((await call(co.owner.token, 'POST', `/companies/${wsId}/billing/portal`)).status).toBe(403);
+  });
+});

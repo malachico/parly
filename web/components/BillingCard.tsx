@@ -22,7 +22,7 @@ declare global {
 const PLAN_NAMES = { free: 'Free', pro: 'Pro', team: 'Team' } as const;
 
 /** Why a checkout button is still disabled: Paddle.js hasn't loaded yet. */
-const PADDLE_LOADING = 'Checkout is still loading';
+export const PADDLE_LOADING = 'Checkout is still loading';
 
 /** Paddle.js, once per page, set up for this hub's environment. */
 function usePaddle(paddle: BillingView['paddle']): PaddleJs | undefined {
@@ -200,7 +200,7 @@ export function BillingCard({
 }
 
 /** Team checkout for a company: Paddle bills the company (`billingAccountId`), not the buyer. */
-function useTeamCheckout(billing: BillingView, me: { id: string; email?: string }) {
+export function useTeamCheckout(billing: BillingView, me: { id: string; email?: string }) {
   const paddle = usePaddle(billing.paddle);
   const [seatsInput, setSeatsInput] = useState('3');
   const seats = Math.max(3, Math.floor(Number(seatsInput)) || 3);

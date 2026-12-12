@@ -109,8 +109,9 @@ export async function isPaidWorkspace(registry: Registry, wsId: string, tx?: Tra
  */
 export async function isReadOnly(registry: Registry, ws: WorkspaceRecord | undefined): Promise<boolean> {
   if (!ws || ws.room || !(registry.collabGate && registry.plans)) return false;
-  const rec = (await registry.db.collection(BILLING).doc(ws.id).get()).data() as { kind?: string; plan?: string; lapsedAt?: string } | undefined;
-  return rec?.kind === 'workspace' && rec.plan === 'free' && Boolean(rec.lapsedAt) && (await seats(registry, ws)).count > FREE_MEMBERS;
+  const rec = (await registry.db.collection(BILLING).doc(ws.id).get()).data() as { kind?: string; plan?: string; lapsedAt?: string; graceUntil?: string } | undefined;
+  const over = Boolean(rec?.lapsedAt) || (!!rec?.graceUntil && Date.parse(rec.graceUntil) <= Date.now());
+  return rec?.kind === 'workspace' && rec.plan === 'free' && over && (await seats(registry, ws)).count > FREE_MEMBERS;
 }
 
 export async function assertWritable(registry: Registry, ws: WorkspaceRecord | undefined): Promise<void> {

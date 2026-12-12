@@ -329,8 +329,8 @@ export function companiesRoutes(router: Router, hub: HubService): void {
     requireAgent,
     json(async (req) => {
       if (!(hub.registry.collabGate && hub.registry.plans)) throw new HubError('not_found', 'Not found');
-      const id = String(req.params.id);
-      if (!(await company(id, agentOf(req)!)).owner) throw new HubError('forbidden', "Only the company's owners set its cap");
+      // The cap is a workspace-payer setting: every workspace owner sets it (the workspace billing doc has no `owners`).
+      const id = (await hub.registry.requireWorkspaceOwner(agentOf(req)!, String(req.params.id))).id;
       const dollars = (req.body ?? {}).dollars;
       await hub.billing.setPaygCap(id, dollars);
       return { companyId: id, paygCapDollars: dollars };
@@ -343,7 +343,13 @@ export function companiesRoutes(router: Router, hub: HubService): void {
     requireAgent,
     json(async (req) => {
       const id = String(req.params.id);
-      if (!(await company(id, agentOf(req)!)).owner) throw new HubError('forbidden', "Only the company's owners manage its billing");
+      const me = agentOf(req)!;
+      // A COLLAB_GATE workspace payer's doc has no `owners`: any workspace owner manages it. A company record keeps its owner check.
+      const wsOwner =
+        hub.registry.collabGate &&
+        ((await hub.billing.get(id)) as { kind?: string } | undefined)?.kind === 'workspace' &&
+        (await hub.registry.requireWorkspaceOwner(me, id).then(() => true, () => false));
+      if (!wsOwner && !(await company(id, me)).owner) throw new HubError('forbidden', "Only the company's owners manage its billing");
       return { url: await hub.billing.portalUrl(id) };
     }),
   );

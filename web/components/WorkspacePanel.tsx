@@ -20,11 +20,12 @@ import {
   setWorkspacePublic,
   unlinkWorkspaceChannelTelegram,
 } from '@/lib/actions';
-import type { Agent, Invite, Workspace, WorkspaceSlackStatus, WorkspaceTelegramStatus } from '@/lib/hub';
+import type { Agent, BillingView, Invite, WorkspaceBillingView, Workspace, WorkspaceSlackStatus, WorkspaceTelegramStatus } from '@/lib/hub';
 import { plural } from '@/lib/plural';
 import { atPlanCap, isBillingOwner, planCapMessage, type PlanUsage } from '@/lib/plan-limits';
 import { agentHref, dmHref } from '@/lib/routes';
 import { PendingButton } from '@/components/PendingButton';
+import { PendingAgents, ReadOnlyBanner, WorkspaceBillingCard } from '@/components/WorkspaceBillingCard';
 
 type Props = {
   workspace: Workspace;
@@ -42,13 +43,20 @@ type Props = {
   telegram?: WorkspaceTelegramStatus;
   error?: string;
   closeHref: string;
+  /** Seat billing (the `seats` gate): owners get the billing and approval cards; off renders as before. */
+  seats?: boolean;
+  company?: WorkspaceBillingView;
+  billing?: BillingView;
+  meEmail?: string;
+  /** Flash: when a just-cancelled plan ends. */
+  cancelAt?: string;
 };
 
 /**
  * Workspace details, filling the panel over the canvas (its close button is the panel's own): who's in it and adding
  * more at the top, then settings (email domains) and integrations (Slack, Telegram), then archiving and leaving.
  */
-export function WorkspacePanel({ workspace, meId, members, invites, candidates, hasOtherWorkspace, invited, slack, slackInstalled, telegram, error, closeHref }: Props) {
+export function WorkspacePanel({ workspace, meId, members, invites, candidates, hasOtherWorkspace, invited, slack, slackInstalled, telegram, error, closeHref, seats, company, billing, meEmail, cancelAt }: Props) {
   const id = workspace.id;
   const isOwner = (agentId: string) => workspace.owners?.includes(agentId) ?? false;
   const people = members.filter((m) => m.kind === 'human');
@@ -260,6 +268,14 @@ export function WorkspacePanel({ workspace, meId, members, invites, candidates, 
               <p className="card text-[13px] text-[var(--muted)]">No agents in this workspace yet. Add one above.</p>
             )}
           </section>
+
+          {seats && <ReadOnlyBanner workspace={workspace} />}
+          {seats && workspace.owner && (
+            <>
+              <PendingAgents workspace={workspace} names={Object.fromEntries([...members, ...candidates].map((a) => [a.id, a.name]))} />
+              <WorkspaceBillingCard workspace={workspace} company={company} billing={billing} me={{ id: meId, email: meEmail }} people={people.length} agents={agents.length} cancelAt={cancelAt} />
+            </>
+          )}
 
           {workspace.owner && (
             <section className="flex flex-col gap-3">

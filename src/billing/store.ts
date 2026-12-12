@@ -52,6 +52,8 @@ export type WorkspaceBilling = {
   paygCapMicros?: number;
   /** When a paid workspace went free: over FREE_MEMBERS, it is read-only from then (§10). */
   lapsedAt?: string;
+  /** Legacy migration (§12): a never-paid Free workspace over FREE_MEMBERS turns read-only at this time. */
+  graceUntil?: string;
 };
 /** A seat charge's outcome sets the workspace's standing, except once it lapsed (a late event) or after a Paddle-side cancel (the final charge can't un-cancel it). */
 const standingFollows = (b: WorkspaceBilling) => b.plan === 'paid' && !paddleCancelled(b);
@@ -679,6 +681,25 @@ export class BillingStore {
       // Cancelling or past_due workspaces aren't sent seat batches (seatBatchesDue), so PAYG there would never be charged.
       // ponytail: PAYG run up before a cancel is scheduled is never billed (≤ the owner's cap); bill it in the final period if that loss matters.
       paygCap: billing?.plan === 'paid' && !billing.cancelAt && billing.status !== 'past_due' ? (billing.paygCapMicros ?? 0) : 0,
+    };
+  }
+
+  /** The owners' billing view of a workspace (§10): plan, standing, this period's grants and usage, top-up and PAYG. */
+  async wsView(wsId: string, at = new Date()) {
+    const s = await this.wsState(undefined, wsId, at);
+    const b = s.billing;
+    return {
+      plan: b?.plan === 'paid' ? ('paid' as const) : ('free' as const),
+      status: b?.status ?? 'active',
+      goodStanding: b?.goodStanding !== false,
+      cancelAt: b?.cancelAt ?? null,
+      managed: !!b?.paddleSubscriptionId,
+      period: s.period,
+      capMicros: s.cap,
+      usedMicros: s.used,
+      topupMicros: s.topup,
+      paygCapMicros: b?.paygCapMicros ?? 0,
+      paygMicros: s.payg,
     };
   }
 

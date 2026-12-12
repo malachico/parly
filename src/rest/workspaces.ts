@@ -164,6 +164,17 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     }),
   );
 
+  /** Any workspace owner (COLLAB_GATE): the workspace's billing view (plan, cancel date, this period's credits, top-up, PAYG). */
+  router.get(
+    '/workspaces/:id/billing',
+    requireAgent,
+    json(async (req) => {
+      if (!(hub.registry.collabGate && hub.registry.plans)) throw new HubError('not_found', 'Not found');
+      const ws = await hub.registry.requireWorkspaceOwner(agentOf(req)!, String(req.params.id));
+      return { workspaceId: ws.id, ...(await hub.billing.store.wsView(ws.id)) };
+    }),
+  );
+
   /** Owner only (COLLAB_GATE §10): end the paid plan at the period's end, after its last seat charge. */
   router.post(
     '/workspaces/:id/cancel',

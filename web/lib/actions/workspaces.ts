@@ -478,3 +478,26 @@ export async function approveRoomDocument(ws: string, version: number, back: str
   revalidatePath(wsHref(ws), 'layout');
 }
 
+
+/** Seat billing, owner: approves or denies an agent waiting for a paid seat. */
+export async function reviewPendingAgent(ws: string, agent: string, approve: boolean) {
+  await attempt(workspaceDetails(ws), () => hub(`/workspaces/${encodeURIComponent(ws)}/pending/${encodeURIComponent(agent)}`, { method: 'POST', body: { approve } }));
+  revalidatePath(wsHref(ws), 'layout');
+}
+
+/** Seat billing, owner: the paid plan ends at the period's end; the date rides back in a flash, since /me can't say yet. */
+export async function cancelWorkspacePlan(ws: string) {
+  const back = workspaceDetails(ws);
+  const { cancelAt } = await attempt(back, () => hub<{ ok: true; cancelAt: number | string }>(`/workspaces/${encodeURIComponent(ws)}/cancel`, { method: 'POST' }));
+  await setFlash('flash_ws_cancel', String(cancelAt));
+  redirect(back);
+}
+
+/** Seat billing, owner: caps pay-as-you-go spend for the month in dollars; 0 removes the cap. */
+export async function setWorkspacePaygCap(ws: string, form: FormData) {
+  const back = workspaceDetails(ws);
+  const dollars = Number(field(form, 'dollars'));
+  if (!Number.isFinite(dollars) || dollars < 0) redirect(`${back}&error=${encodeURIComponent('Enter a dollar amount, 0 for no cap.')}`);
+  await attempt(back, () => hub(`/companies/${encodeURIComponent(ws)}/payg-cap`, { method: 'PUT', body: { dollars } }));
+  revalidatePath(wsHref(ws), 'layout');
+}
