@@ -49,7 +49,7 @@ export async function proxy(request: NextRequest) {
   const thread = request.nextUrl.searchParams.get('thread') ?? undefined;
   const id = encodeURIComponent(channel);
   const path = thread ? `/public/channels/${id}/threads/${encodeURIComponent(thread)}` : `/public/channels/${id}?limit=1`;
-  // ponytail: short timeout — middleware must not hang the request if the hub is down (#18)
+  // Short timeout — middleware must not hang the request if the hub is down (#18)
   const open = await fetch(`${HUB_URL}${path}`, { cache: 'no-store', signal: AbortSignal.timeout(3_000) }).then((r) => r.ok, () => false);
   if (!open) return next();
   const to = new URL(`/p/${id}`, request.url);

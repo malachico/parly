@@ -142,16 +142,15 @@ export class Activity {
   }
 
   /**
-   * Ends one doc if it's live or still in a run (and, given `only`, is about that conversation; given `runId`, is
-   * still that run, so a late end of run A leaves run B alone). Kept, not deleted, so the live feed (since) hears
+   * Ends one doc if it's live or still in a run (and, given `runId`, is still that run, so a late end of run A leaves run B alone). Kept, not deleted, so the live feed (since) hears
    * that it stopped. A clear older than the doc's last write (or than `before`) is dropped.
    */
-  private async expire(id: string, opts: { only?: string; runId?: string; before?: number } = {}): Promise<void> {
+  private async expire(id: string, opts: { runId?: string; before?: number } = {}): Promise<void> {
     const at = opts.before ?? Date.now();
     const done = await this.store.mutateActivity(id, (a) => {
       const now = Date.now();
       if (!a || a.atMs > at || (!live(a, now) && !inRun(a, now))) return undefined;
-      if ((opts.only && a.conversationId !== opts.only) || (opts.runId !== undefined && (a.runId ?? '') !== opts.runId)) return undefined;
+      if (opts.runId !== undefined && (a.runId ?? '') !== opts.runId) return undefined;
       return { ...a, atMs: Math.max(now, a.atMs), untilMs: 0, runUntilMs: 0 };
     });
     if (!done) return;
@@ -299,9 +298,6 @@ export class Activity {
    */
   async clear(agentId: string, conversationId: string, runId?: string): Promise<void> {
     await this.expire(this.docId(agentId, conversationId), { runId });
-    // ponytail: docs written before per-thread keys sat at `channel:` for their threads too; they expire within minutes, so no migration
-    const p = parseKey(conversationId);
-    if (p.kind === 'thread') await this.expire(this.docId(agentId, channelKey(p.channelId)), { only: conversationId });
   }
 
   /**

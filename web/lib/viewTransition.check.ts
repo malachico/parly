@@ -1,4 +1,4 @@
-// ponytail: one runnable check for the view-transition gate. Run: node --import tsx web/lib/viewTransition.check.ts
+// One runnable check for the view-transition gate. Run: node --import tsx web/lib/viewTransition.check.ts
 import assert from 'node:assert/strict';
 import { canStartViewTransition } from './viewTransition';
 

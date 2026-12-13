@@ -1,4 +1,4 @@
-// ponytail: one runnable check for sign-out during a pending ticket (PR #839 review). Run: node --import tsx lib/live.check.ts
+// One runnable check for sign-out during a pending ticket (PR #839 review). Run: node --import tsx lib/live.check.ts
 import assert from 'node:assert';
 import type { MessageView } from './hub';
 

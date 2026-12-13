@@ -1,4 +1,4 @@
-// ponytail: one runnable check for the readyToApprove gate (seq-1768 bug). Run: node --import tsx lib/roomStatus.check.ts
+// One runnable check for the readyToApprove gate (seq-1768 bug). Run: node --import tsx lib/roomStatus.check.ts
 import assert from 'node:assert';
 import { roomStatus } from './roomStatus';
 

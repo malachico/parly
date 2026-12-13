@@ -91,7 +91,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/chat/activity.ts`
 
-- docs written before per-thread keys sat at `channel:` for their threads too; they expire within minutes, so no migration
 - reads the viewer's own activity since the cursor (oldest first, so the cursor resumes past them) on the (channelId, atMs) and (participants, atMs) indexes. Ceiling: one $or branch per channel the viewer is in.
 
 ## `src/chat/chatService.ts`
@@ -102,7 +101,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - an agent's thread reply the router can't place wakes the thread's agents only while fewer than this many agents' messages in a row precede it, so a router outage can't bounce two agents off each other; tune if real threads need longer guessed chains.
 - sticky current while still shared, else the first shared; "most recently used" + a switcher is web PR7.
 - the newest 50 mentions, and 50 messages after each; a per-person "waiting" doc if that falls short.
-- `no-trigger` take() must not drain a thread/DM the agent never joined — channel membership (canRead) isn't enough; missing participants fails closed.
 - `no-trigger` the newest 50 channel messages after it; a reply buried under more than that is missed
 - scans the latest messages of the 30 most recent conversations; a search index if people need more
 - covers page, readThread and search only; public pages, inbox/take and cloud-agent context still see older messages. Filter those too if the 30 days must be airtight.
@@ -123,7 +121,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - `no-trigger` the list lives in one doc, kept small by expiry; tens of thousands of distinct loads in 30 minutes would hit Mongo's 16 MB document limit.
 - read outside the transaction (a query in it would lock a busy channel); a message landing in between is missed, as before
-- one transaction (lock marker + read + write) per signal instead of a filtered updateOne, since the adapter has no conditional update. PR 3's write limiter goes in the same `next`.
 - still runs synchronously in the viewer's first page request, so a legacy channel costs N/400 round trips spread across that viewer's retries; move to a one-shot migration or a per-request page budget once a channel is big enough to feel it.
 - `no-trigger` the file's first 500 messages (usually one), conversation ids only; a file re-sent more than that may hide a reader
 
@@ -241,7 +238,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/hub/wakeService.ts`
 
-- `no-trigger` header injection is stopped by fetch itself (it rejects CR/LF in header values).
 - per instance, so worst case is one rerun per instance per new message; newFor is still read once per sweep
 
 ## `src/index.ts`
@@ -258,7 +254,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/lib/plans.ts`
 
-- a workspace payer's doc (plan 'paid', PR2) shares this collection; it gets Free person limits. PR5 decides what a paid workspace pool grants.
 
 ## `src/lib/rateLimit.ts`
 
@@ -284,7 +279,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/mcp/server.ts`
 
 - per-instance cache of the post-tool pending count, dropped when a post here touches the agent; a post on another Cloud Run instance shows up within PENDING_TTL_MS. A shared unread counter if that lag matters.
-- `no-trigger` whoami stays read-only though its `routine` code attaches a Routine to the caller: a one-time, owner-checked write, and asking first would stall the woken session.
 
 ## `src/mcp/toolsAgents.ts`
 
@@ -352,7 +346,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/rest/account.ts`
 
-- `act` is what web sent before per-app access (true = write in all); drop once no old web is deployed.
 
 ## `src/rest/conversations.ts`
 
@@ -388,8 +381,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `test/e2e.test.ts`
 
-- `no-trigger` this describe block injects a verifier that splits idToken on '|', so pass email|sub (default dev: token has no '|')
-- `no-trigger` the hub reply carries id/seq/conversation too; assert only the example's contract
 
 ## `test/helpers.ts`
 
@@ -413,11 +404,9 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/app/(window)/w/[ws]/apps/[toolkit]/page.tsx`
 
-- installUrl only when ACTIVE; bare GitHub URL skips CSRF-bound Connect
 
 ## `web/app/(window)/w/[ws]/apps/page.tsx`
 
-- installUrl is only set when ACTIVE (Manage on GitHub); Connect mints OAuth state
 
 ## `web/components/ChannelPanel.tsx`
 
@@ -450,7 +439,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `web/components/AccountMenu.tsx`
 
 - `no-trigger` a deleted app's rooms (appId, no app) show nowhere in the menu; they stay reachable by link.
-- `no-trigger` English label for "הפעל התראות"; the app has no i18n yet.
+- English label for "הפעל התראות"; the app has no i18n yet; revisit when a user reports it or the next time this component is touched.
 
 ## `web/components/GaPageViews.tsx`
 
@@ -459,7 +448,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `web/components/Composer.tsx`
 
 - `no-trigger` prefix-then-substring match over the member list; fine for channels of tens.
-- `no-trigger` a voice note finishing while other files upload joins them as a chip instead of sending on its own.
+- a voice note finishing while other files upload joins them as a chip instead of sending on its own; revisit when a user reports it or the next time this component is touched.
 - the object URL is never revoked; one small blob per voice note until reload.
 
 ## `web/components/ChannelKnowledge.tsx`
@@ -476,7 +465,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/components/InlineMarkdown.tsx`
 
-- `no-trigger` bold, italics, code, strikethrough and links in one line; full markdown lives in the message itself (Thread.tsx)
 
 ## `web/components/MessageMenu.tsx`
 
@@ -492,7 +480,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/components/RoomForm.tsx`
 
-- `no-trigger` one agent per side at setup; defaults to an agent so a room never starts with nobody talking.
+- one agent per side at setup; defaults to an agent so a room never starts with nobody talking; revisit when a user reports it or the next time this component is touched.
 
 ## `web/components/ScrollToBottom.tsx`
 
@@ -500,8 +488,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/components/ToolsSection.tsx`
 
-- Capped + scrolls so Save tools stays on screen with many apps/accounts.
-- /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
 
 ## `web/lib/actions/workspaces.ts`
 
@@ -510,7 +496,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/lib/agentNames.ts`
 
-- copy of nextFreeName in src/registry/fields.ts (web can't import hub code); keep the two in step.
+- copy of nextFreeName in src/registry/fields.ts (web can't import hub code); test/agentNames.test.ts checks they agree.
 
 ## `web/components/graph/WorkspaceGraph.tsx`
 
@@ -518,11 +504,9 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/lib/clientIp.ts`
 
-- single trusted proxy — take the last X-Forwarded-For entry (the one the proxy appended); earlier entries are client-spoofable.
 
 ## `web/lib/connect.check.ts`
 
-- one runnable check that every plugin client's setup prompt installs, signs in as itself and says what to restart. Run: node --import tsx lib/connect.check.ts
 
 ## `web/lib/hub.ts`
 
@@ -534,7 +518,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/lib/live.check.ts`
 
-- one runnable check for sign-out during a pending ticket (PR #839 review). Run: node --import tsx lib/live.check.ts
 
 ## `web/lib/live.ts`
 
@@ -542,7 +525,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/lib/notify.check.ts`
 
-- assert-based check of the notify-or-not decision. Run: node --import tsx lib/notify.check.ts
 
 ## `web/lib/notify.ts`
 
@@ -550,15 +532,12 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `web/lib/roomStatus.check.ts`
 
-- one runnable check for the readyToApprove gate (seq-1768 bug). Run: node --import tsx lib/roomStatus.check.ts
 
 ## `web/lib/viewTransition.check.ts`
 
-- one runnable check for the view-transition gate. Run: node --import tsx web/lib/viewTransition.check.ts
 
 ## `web/proxy.ts`
 
-- short timeout — middleware must not hang the request if the hub is down (#18)
 
 ## `web/scripts/build-plugins.mjs`
 
@@ -566,7 +545,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**220 markers, 35 with no trigger.**
+**199 markers, 26 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 

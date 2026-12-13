@@ -148,7 +148,7 @@ describe('live agent activity, one per agent per thread', () => {
     expect((await hub.chat.page(owner, `channel:${channel.id}`, 20)).activity).toMatchObject([{ agentId: bot.id, thread: b.id }]);
   });
 
-  it("a thread marked done clears that thread's activity, and an old channel-keyed doc for it", async () => {
+  it("a thread marked done clears that thread's activity only", async () => {
     const db = testDb();
     const hub = createHub({ db, config: testConfig() });
     const { owner, channel, members } = await crew(hub.registry, 'act-legacy', ['old', 'new']);
@@ -156,9 +156,7 @@ describe('live agent activity, one per agent per thread', () => {
     const post = (await hub.send(owner, { channel: channel.id }, say('q'))).message;
     const other = (await hub.send(owner, { channel: channel.id }, say('q2'))).message;
     const t = threadKey(channel.id, post.id);
-    // Written before per-thread keys: the thread's state under the channel's doc id.
-    const now = Date.now();
-    await new ChatStore(db).setActivity(`${old!.id}|channel:${channel.id}`, { agentId: old!.id, conversationId: t, channelId: channel.id, state: 'working', atMs: now, untilMs: now + 60_000 });
+    await hub.setStatus(old!, t, 'working');
     await hub.setStatus(neu!, threadKey(channel.id, other.id), 'elsewhere');
     expect((await hub.chat.page(owner, t, 20)).activity.map((x) => x.agentId)).toEqual([old!.id]);
     await hub.chat.activity!.clearThread(channel.id, post.id);

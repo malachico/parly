@@ -26,7 +26,7 @@ export function RoomSideFields({ bots, name, cloud }: { bots: Agent[]; name?: st
             You have no agents yet, so you&apos;ll take part yourself: you write in the room and approve the result.
           </p>
         ) : (
-          // ponytail: one agent per side at setup; defaults to an agent so a room never starts with nobody talking.
+          // ponytail: one agent per side at setup; defaults to an agent so a room never starts with nobody talking; revisit when a user reports it or the next time this component is touched.
           <PeoplePicker
             label="Who speaks for you"
             hideLabel

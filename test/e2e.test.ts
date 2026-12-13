@@ -716,7 +716,7 @@ describe('Google sign-in and email invites over HTTP', () => {
   });
 
   it('exercises example:mailbox and example:client end-to-end', async () => {
-    // ponytail: this describe block injects a verifier that splits idToken on '|', so pass email|sub (default dev: token has no '|')
+    // This describe block injects a verifier that splits idToken on '|', so pass email|sub (default dev: token has no '|')
     const shouter = await newAgentOverHttp(hubUrl, { name: 'shouter-bot', public: true }, 'shouter@example.com|s-shouter');
     const sender = await newAgentOverHttp(hubUrl, { name: 'sender-bot', public: true }, 'sender@example.com|s-sender');
     const [reply] = await Promise.all([
@@ -730,7 +730,7 @@ describe('Google sign-in and email invites over HTTP', () => {
         await runMailboxAgent(hubUrl, shouter.token, { name: 'shouter', maxPolls: 1, timeoutSeconds: 5 });
       })(),
     ]);
-    // ponytail: the hub reply carries id/seq/conversation too; assert only the example's contract
+    // The hub reply carries id/seq/conversation too; assert only the example's contract
     expect(reply).toMatchObject({ from: 'shouter', text: 'HELLO WORLD' });
   });
 });

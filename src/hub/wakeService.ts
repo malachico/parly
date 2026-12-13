@@ -206,7 +206,7 @@ export class WakeService {
       }
       const secret = typeof input.secret === 'string' && input.secret.trim() ? input.secret.trim() : undefined;
       if (input.authorization !== undefined && typeof input.authorization !== 'string') throw new HubError('invalid', 'authorization must be a string');
-      // ponytail: header injection is stopped by fetch itself (it rejects CR/LF in header values).
+      // Header injection is stopped by fetch itself (it rejects CR/LF in header values).
       // As pasted: "Authorization: Bearer …" or a bare token both mean the header value "Bearer …".
       const raw = typeof input.authorization === 'string' ? input.authorization.trim().replace(/^authorization:\s*/i, '') : undefined;
       const authorization = raw && !/^\w+\s/.test(raw) ? `Bearer ${raw}` : raw;

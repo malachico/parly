@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-// ponytail: bold, italics, code, strikethrough and links in one line; full markdown lives in the message itself (Thread.tsx)
+// Bold, italics, code, strikethrough and links in one line; full markdown lives in the message itself (Thread.tsx)
 const TOKEN = /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|~~[^~\n]+~~|\[[^\]\n]+\]\([^)\s]+\)|\*[^*\s][^*\n]*\*|_[^_\s][^_\n]*_)/g;
 
 /** A message's text as a one-line preview: block marks dropped, lines joined, inline marks drawn (no links to click). */

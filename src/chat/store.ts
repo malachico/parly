@@ -619,8 +619,8 @@ export class ChatStore {
    * undefined writes nothing. A racing insert that still surfaces as E11000 is a dropped signal too.
    * Returns what was written.
    */
-  // ponytail: one transaction (lock marker + read + write) per signal instead of a filtered updateOne, since the
-  // adapter has no conditional update. PR 3's write limiter goes in the same `next`.
+  // One transaction (lock marker + read + write) per signal instead of a filtered updateOne, since the adapter has no
+  // conditional update. Activity's write limit runs inside `next`.
   async mutateActivity(docId: string, next: (cur: ActivityDoc | undefined) => ActivityDoc | undefined): Promise<ActivityDoc | undefined> {
     const ref = this.activityCol.doc(docId);
     try {

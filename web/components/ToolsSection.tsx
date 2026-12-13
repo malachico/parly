@@ -49,7 +49,7 @@ export function ToolsSection({ ws, agent, tools, query, hired, error, only }: { 
         {tools.connected.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[var(--border)] px-3 py-4 text-center text-[13px] text-[var(--muted)]">No apps connected yet. Add one below.</p>
         ) : (
-          // ponytail: Capped + scrolls so Save tools stays on screen with many apps/accounts.
+          // Capped + scrolls so Save tools stays on screen with many apps/accounts.
           <ul className="max-h-[50vh] divide-y divide-[var(--border)] overflow-y-auto rounded-xl border border-[var(--border)]">
             {tools.connected.map((t) => {
               const accounts = accountsOf(t);
@@ -78,7 +78,7 @@ export function ToolsSection({ ws, agent, tools, query, hired, error, only }: { 
                       live ? (
                         <span className="shrink-0 text-xs font-medium text-[var(--ok-fg)]">Connected</span>
                       ) : t.connectable !== false ? (
-                        // ponytail: /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
+                        // /me/tools only sets installUrl when ACTIVE; Connect always mints OAuth state
                         <PendingButton formAction={connectTool.bind(null, ws, agent.id, t.slug)} className="btn min-h-8 shrink-0 px-2.5 text-xs">
                           Connect
                         </PendingButton>

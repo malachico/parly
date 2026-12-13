@@ -121,7 +121,7 @@ function NotifySwitch() {
   const [perm, setPerm] = useState<string>();
   useEffect(() => setPerm(typeof Notification === 'undefined' ? undefined : Notification.permission), []);
   if (!perm) return null;
-  // ponytail: English label for "הפעל התראות"; the app has no i18n yet.
+  // ponytail: English label for "הפעל התראות"; the app has no i18n yet; revisit when a user reports it or the next time this component is touched.
   if (perm === 'default') return <button type="button" aria-expanded={false} onClick={() => void Notification.requestPermission().then(setPerm)} className={`${row} w-full cursor-pointer text-left`}>Enable notifications</button>;
   return <div className="px-2.5 py-2 text-xs text-[var(--muted)]">{perm === 'granted' ? 'Notifications on' : 'Notifications blocked: allow them in your browser\'s site settings (the icon left of the address), then reload.'}</div>;
 }

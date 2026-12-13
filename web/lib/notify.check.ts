@@ -1,4 +1,4 @@
-// ponytail: assert-based check of the notify-or-not decision. Run: node --import tsx lib/notify.check.ts
+// Assert-based check of the notify-or-not decision. Run: node --import tsx lib/notify.check.ts
 import assert from 'node:assert';
 import { isOpen, routeOf, shouldNotify, track } from './notify';
 

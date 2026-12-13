@@ -1,4 +1,4 @@
-// ponytail: one runnable check that every plugin client's setup prompt installs, signs in as itself and says what to restart. Run: node --import tsx lib/connect.check.ts
+// One runnable check that every plugin client's setup prompt installs, signs in as itself and says what to restart. Run: node --import tsx lib/connect.check.ts
 import assert from 'node:assert';
 import { setupPrompt, type PluginClient } from './connect';
 

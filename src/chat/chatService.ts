@@ -683,7 +683,7 @@ export class ChatService {
     if (!(await this.canRead(agent, id))) return [];
     const c = await this.store.conversation(id);
     if (!c) return [];
-    // ponytail: take() must not drain a thread/DM the agent never joined — channel membership (canRead) isn't enough; missing participants fails closed.
+    // Take() must not drain a thread/DM the agent never joined — channel membership (canRead) isn't enough; missing participants fails closed.
     if (c.kind !== 'channel' && !c.participants?.includes(agent.id)) return [];
     return stillIn(agent, [c]);
   }

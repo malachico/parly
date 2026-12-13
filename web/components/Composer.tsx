@@ -396,7 +396,7 @@ function WritableComposer({ draftKey, workspaceId, to, channelId, thread, placeh
   useEffect(() => setCanRecord(!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined'), []);
   // The recorder's onstop closure is from an older render; this always sends with the current state.
   const sendVoiceRef = useRef<(a: Attachment, clientId: string) => void>(() => {});
-  // ponytail: a voice note finishing while other files upload joins them as a chip instead of sending on its own.
+  // ponytail: a voice note finishing while other files upload joins them as a chip instead of sending on its own; revisit when a user reports it or the next time this component is touched.
   sendVoiceRef.current = (a, clientId) => {
     if (!uploading) return send({ body: '', attachments: [a], quote: quoteRef.current, clientId });
     setOptimistic((cur) => cur.filter((o) => o.clientId !== clientId));

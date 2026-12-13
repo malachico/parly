@@ -11,6 +11,6 @@ export function clientIpFromHeaders(h: { get(name: string): string | null }, env
   }
   const trustForwarded = env.VERCEL === '1' || env.TRUST_PROXY === '1';
   if (!trustForwarded) return '';
-  // ponytail: single trusted proxy — take the last X-Forwarded-For entry (the one the proxy appended); earlier entries are client-spoofable.
+  // Single trusted proxy — take the last X-Forwarded-For entry (the one the proxy appended); earlier entries are client-spoofable.
   return h.get('x-forwarded-for')?.split(',').pop()?.trim() || h.get('x-real-ip')?.trim() || '';
 }

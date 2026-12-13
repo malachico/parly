@@ -370,8 +370,7 @@ export function accountRoutes(router: Router, hub: HubService): void {
     json(async (req) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const toolkits = Array.isArray(body.toolkits) ? body.toolkits.map(String) : [];
-      // ponytail: `act` is what web sent before per-app access (true = write in all); drop once no old web is deployed.
-      const write = Array.isArray(body.write) ? body.write.map(String) : body.act === true ? toolkits : [];
+      const write = Array.isArray(body.write) ? body.write.map(String) : [];
       const agent = await hub.setAgentTools(await manager(req, hub, 'setAgentTools'), String(req.params.id), { toolkits, write });
       return { tools: agent.tools };
     }),

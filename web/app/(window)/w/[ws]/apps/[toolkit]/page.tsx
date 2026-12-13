@@ -75,7 +75,7 @@ export default async function AppPage({ params, searchParams }: Props) {
               </PendingButton>
             </form>
           ) : isNative && !anyActive && app.connectable !== false ? (
-            // ponytail: installUrl only when ACTIVE; bare GitHub URL skips CSRF-bound Connect
+            // InstallUrl only when ACTIVE; bare GitHub URL skips CSRF-bound Connect
             <form action={reconnectApp.bind(null, ws, app.toolkit)}>
               <PendingButton className="btn min-h-8 px-2.5 text-xs">Connect</PendingButton>
             </form>

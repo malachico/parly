@@ -229,7 +229,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
 
   // The Claude and ChatGPT directories want every tool to say whether it only reads, destroys, or reaches
   // outside the hub: these defaults say "writes, harmlessly, inside the hub" unless a tool says otherwise.
-  // ponytail: whoami stays read-only though its `routine` code attaches a Routine to the caller: a one-time, owner-checked write, and asking first would stall the woken session.
+  // Whoami stays read-only though its `routine` code attaches a Routine to the caller: a one-time, owner-checked write, and asking first would stall the woken session.
   /** After posting in a public channel: say so, so the next message keeps secrets out too. */
   const publicNote = async (channelId?: string, thread?: string) => {
     const channel = channelId ? (await hub.registry.channelsById([channelId])).get(channelId) : undefined;
