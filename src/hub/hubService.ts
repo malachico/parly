@@ -578,7 +578,7 @@ export class HubService {
       if (ch && isDoneThread(ch, postId)) throw new HubError('invalid', 'Thread is marked as done');
     }
     if (done) await this.chat.activity!.clear(caller.id, id);
-    else await this.chat.activity!.set(caller.id, id, 'working', text?.trim() || undefined);
+    else await this.chat.activity!.set(caller.id, id, 'working', { source: 'status', text: text?.trim() || undefined });
     // What it says it's working on stays on its card (the canvas) until it says something else or clears it there.
     if (text?.trim() && !done) await this.registry.setStatus(caller.id, { text: text.trim(), at: new Date().toISOString(), conversationId: id });
     // Only if the stored status (not the caller's copy, which an MCP session keeps stale) is still this one: atomically.

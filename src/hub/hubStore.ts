@@ -34,6 +34,11 @@ export class HubStore {
     return (await this.db.collection(COLLECTIONS.settings).doc('flags').get()).data()?.channelTemplates === true;
   }
 
+  /** The agentActivity flag (`settings/flags`), off unless an admin turned it on. */
+  async agentActivityEnabled(): Promise<boolean> {
+    return (await this.db.collection(COLLECTIONS.settings).doc('flags').get()).data()?.agentActivity === true;
+  }
+
   // Workspace canvas notes (`workspaces/{workspaceId}/notes/{id}`).
 
   private notesOf(workspaceId: string) {

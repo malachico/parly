@@ -298,7 +298,8 @@ export class TriggerService {
     const owner = agent.ownerId ? await this.registry.get(agent.ownerId) : undefined;
     if (!owner || (!agent.cloud && !agent.hosted)) throw new HubError('forbidden', 'Only agents Parly runs act on this, for their owner');
     const dm = dmKey(owner.id, agent.id);
-    const live = (await this.chat.activity?.ofAgent(agent.id)) ?? [];
+    // Only runs the hub itself handed over and still counts: the agent's own signals (set_status) can't keep a DM open.
+    const live = (await this.chat.activity?.ofAgent(agent.id, { runLive: true })) ?? [];
     const last = (await this.chat.store.since(dm, 0, 20)).findLast((m) => m.fromId === owner.id);
     const recent = last && !last.meta?.webhook && !last.meta?.scheduled && Date.now() - Date.parse(last.at) < 30 * 60_000;
     if (!live.some((a) => a.conversationId === dm) || live.some((a) => a.conversationId !== dm) || !recent)

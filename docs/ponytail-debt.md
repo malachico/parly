@@ -125,6 +125,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - `no-trigger` the list lives in one doc, kept small by expiry; tens of thousands of distinct loads in 30 minutes would hit Mongo's 16 MB document limit.
 - read outside the transaction (a query in it would lock a busy channel); a message landing in between is missed, as before
+- one transaction (lock marker + read + write) per signal instead of a filtered updateOne, since the adapter has no conditional update. PR 3's write limiter goes in the same `next`.
 - still runs synchronously in the viewer's first page request, so a legacy channel costs N/400 round trips spread across that viewer's retries; move to a one-shot migration or a per-request page budget once a channel is big enough to feel it.
 - `no-trigger` the file's first 500 messages (usually one), conversation ids only; a file re-sent more than that may hide a reader
 
@@ -562,7 +563,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**219 markers, 35 with no trigger.**
+**220 markers, 35 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 

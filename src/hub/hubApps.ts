@@ -220,7 +220,7 @@ export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_t
     const app = toolkitOf(String(args.tool ?? ''), composioApps);
     if (app) await hub.toolUsage.record(agent.ownerId!, agent.id, app, String(args.tool), out.ok !== false).catch((err) => console.error('tool use', err));
     // Where it was working when it ran it (its live activity), else its DM with its owner.
-    const live = (await hub.chat.activity?.ofAgent(agent.id).catch(() => [])) ?? [];
+    const live = (await hub.chat.activity?.ofAgent(agent.id, { freshOnly: true }).catch(() => [])) ?? [];
     const conversationId = live[0]?.conversationId ?? dmKey(agent.ownerId!, agent.id);
     await hub.registry
       .logActivity(agent.id, { text: `${out.ok === false ? 'Tried' : 'Ran'} ${String(args.tool ?? 'a tool')}`, at: new Date().toISOString(), conversationId })
@@ -298,7 +298,7 @@ async function runNativeGitHubAppTool(
   if (githubEnabled) {
     await hub.toolUsage.record(agent.ownerId!, agent.id, 'github', lowerSlug, out.ok !== false).catch((err) => console.error('tool use', err));
   }
-  const live = (await hub.chat.activity?.ofAgent(agent.id).catch(() => [])) ?? [];
+  const live = (await hub.chat.activity?.ofAgent(agent.id, { freshOnly: true }).catch(() => [])) ?? [];
   const conversationId = live[0]?.conversationId ?? dmKey(agent.ownerId!, agent.id);
   await hub.registry
     .logActivity(agent.id, { text: `${out.ok === false ? 'Tried' : 'Ran'} ${lowerSlug}`, at: new Date().toISOString(), conversationId })

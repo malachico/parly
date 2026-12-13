@@ -208,11 +208,13 @@ export class Pusher {
     };
     // Throws when the agent can't be reached: the queue tries again later, from the same cursor.
     // It's working on an answer from here until it posts one (or passes).
-    await this.chat.activity?.set(agent.id, conversation.id, 'working').catch((err) => console.error('activity not recorded', err));
+    await this.chat.activity
+      ?.set(agent.id, conversation.id, 'working', { source: 'push', run: { runId: newest.id, runUntilMs: Date.now() + (this.opts.turnDeadlineMs ?? 0) + POLL_FOR_MS } })
+      .catch((err) => console.error('activity not recorded', err));
     await this.chat.store.sending(agent.id, conversation.id, newest.seq);
     const signal = AbortSignal.any([this.stopping.signal, ...(this.opts.turnDeadlineMs ? [AbortSignal.timeout(this.opts.turnDeadlineMs)] : [])]);
     const result = await this.forwarder.send(agent, outgoing, signal).catch(async (err) => {
-      await this.chat.activity?.clear(agent.id, conversation.id).catch(() => {});
+      await this.chat.activity?.clear(agent.id, conversation.id, newest.id).catch(() => {});
       // It answered on its own (over MCP) before the push failed: the retry mustn't ask it again.
       if ((await this.chat.store.since(conversation.id, newest.seq, 20)).some((m) => m.fromId === agent.id)) {
         await this.chat.store.see(agent.id, conversation.id, newest.seq);
@@ -260,7 +262,8 @@ export class Pusher {
       }
     }
     // No answer coming (failed, empty, gave up waiting) or it passed: it's no longer working on it.
-    const stop = () => this.chat.activity?.clear(agent.id, asked.conversationId).catch(() => {});
+    // Only this run's: a late end of this ask leaves a newer handover alone.
+    const stop = () => this.chat.activity?.clear(agent.id, asked.conversationId, asked.id).catch(() => {});
     const answer = answerOf(result);
     if (!answer || !answer.parts.some((p) => (p.text ?? '').trim() || p.data !== undefined || p.url)) return void (await stop());
     if (PASSES.has(textOf(answer).trim())) return void (await stop()); // it passed

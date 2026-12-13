@@ -4,7 +4,7 @@ import { mentions as mentionsOf } from '../hub/mentions.js';
 import type { RateLimiter } from '../lib/rateLimit.js';
 import { isListening, sharesWorkspace, type Registry } from '../registry/registry.js';
 import { assertWritable, takesSeat } from '../registry/workspaces.js';
-import type { Activity } from './activity.js';
+import { HANDOVER_RUN_MS, type Activity } from './activity.js';
 import { changed, watch, type Change } from './notifier.js';
 import { isDoneThread, isPublicWorkspace, type AgentRecord, type ChannelRecord, type RoomInfo, type SkillRecord, type WorkspaceRecord } from '../registry/types.js';
 import {
@@ -545,7 +545,7 @@ export class ChatService {
       const live = [
         // Its card on the canvas stops saying it's working there too (the status log keeps what it said).
         ...(from.kind !== 'human' && !message.external ? [act.answered(from.id, message.conversationId), this.registry.clearStatusIf(from.id, message.conversationId, true)] : []),
-        ...due.filter((r) => r.kind === 'mailbox' && r.wake && !r.wake.problem && !isListening(r)).map((r) => act.set(r.id, message.conversationId, 'waking')),
+        ...due.filter((r) => r.kind === 'mailbox' && r.wake && !r.wake.problem && !isListening(r)).map((r) => act.set(r.id, message.conversationId, 'waking', { source: 'wake', run: { runId: newId(), runUntilMs: Date.now() + HANDOVER_RUN_MS } })),
       ];
       await Promise.all(live).catch((err) => console.error('activity not recorded', err));
     }
@@ -776,7 +776,7 @@ export class ChatService {
     const items = found.filter((_, n) => handed[n]);
     // It has them now: reading, until it answers (or the state fades).
     if (agent.kind !== 'human' && this.activity) {
-      await Promise.all(items.map((i) => this.activity!.set(agent.id, i.conversation.id, 'reading'))).catch((err) => console.error('activity not recorded', err));
+      await Promise.all(items.map((i) => this.activity!.set(agent.id, i.conversation.id, 'reading', { source: 'inbox', run: { runId: newId(), runUntilMs: Date.now() + HANDOVER_RUN_MS } }))).catch((err) => console.error('activity not recorded', err));
     }
     return items;
   }

@@ -1,8 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
-import { Activity } from '../src/chat/activity.js';
+import { Activity, type ActivityDoc } from '../src/chat/activity.js';
 import { threadKey } from '../src/chat/chat.js';
 import { ChatStore } from '../src/chat/store.js';
+import type { Database } from '../src/db/types.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { crew, testConfig, testDb } from './helpers.js';
 
@@ -190,5 +191,88 @@ describe('live agent activity, one per agent per thread', () => {
     expect((await store.listActivitySince('me', ['mine'], t, 10)).map((a) => a.conversationId).sort()).toEqual(['channel:mine', 'dm:bot_me']);
     expect(await new Activity(store).since({ id: 'me', channels: ['mine'] }, t)).toEqual({ count: 2, latestMs: t + 1, conversations: expect.arrayContaining(['channel:mine', 'dm:bot_me']) });
     expect((await new Activity(store).since({ id: 'me' }, t)).conversations).toEqual(['dm:bot_me']);
+  });
+});
+
+describe('live agent activity, runs and races (#861)', () => {
+  const run = (runId: string, ms = 10 * 60_000) => ({ runId, runUntilMs: Date.now() + ms });
+  // Raw read: the store's lists return live docs only, and a cleared doc is kept, expired.
+  const doc = async (store: ChatStore, agentId: string, conv: string) => (await (store as unknown as { db: Database }).db.collection('activity').doc(`${agentId}|${conv}`).get()).data() as ActivityDoc | undefined;
+
+  it('keeps sinceMs across updates and starts it again after a clear; a renew after a clear does nothing', async () => {
+    const store = new ChatStore(testDb());
+    const act = new Activity(store);
+    await act.set('a1', 'channel:c1', 'waking', { source: 'wake', run: run('r1') });
+    const first = (await doc(store, 'a1', 'channel:c1'))!;
+    expect(first).toMatchObject({ source: 'wake', runId: 'r1', sinceMs: first.atMs, askedAtMs: first.atMs });
+    await new Promise((r) => setTimeout(r, 5));
+    await act.set('a1', 'channel:c1', 'working', { source: 'status', text: 'on it' });
+    const second = (await doc(store, 'a1', 'channel:c1'))!;
+    // A status keeps the run it's in: only handovers move the run fields.
+    expect(second).toMatchObject({ state: 'working', source: 'status', sinceMs: first.sinceMs, runId: 'r1', askedAtMs: first.askedAtMs, runUntilMs: first.runUntilMs });
+
+    await act.clear('a1', 'channel:c1');
+    expect(await doc(store, 'a1', 'channel:c1')).toMatchObject({ untilMs: 0, runUntilMs: 0 });
+    await act.renew('a1', 'channel:c1');
+    expect(await doc(store, 'a1', 'channel:c1')).toMatchObject({ untilMs: 0 });
+
+    await new Promise((r) => setTimeout(r, 5));
+    await act.set('a1', 'channel:c1', 'reading', { source: 'inbox', run: run('r2') });
+    expect((await doc(store, 'a1', 'channel:c1'))!.sinceMs).toBeGreaterThan(first.sinceMs!);
+  });
+
+  it('drops a signal older than the last write, and a tool signal with nothing live', async () => {
+    const store = new ChatStore(testDb());
+    const act = new Activity(store);
+    const ahead = Date.now() + 60_000;
+    await store.setActivity('a2|channel:c2', { agentId: 'a2', conversationId: 'channel:c2', channelId: 'c2', state: 'working', atMs: ahead, untilMs: ahead + 60_000 });
+    await act.set('a2', 'channel:c2', 'reading', { source: 'inbox', run: run('late') });
+    await act.clear('a2', 'channel:c2');
+    expect(await doc(store, 'a2', 'channel:c2')).toMatchObject({ state: 'working', atMs: ahead, untilMs: ahead + 60_000 });
+
+    await act.set('a2', 'channel:c3', 'working', { source: 'tool', text: 'Running gh' });
+    expect(await doc(store, 'a2', 'channel:c3')).toBeUndefined();
+    await act.set('a2', 'channel:c3', 'working', { source: 'status' });
+    await act.clear('a2', 'channel:c3');
+    await act.set('a2', 'channel:c3', 'working', { source: 'tool', text: 'Running gh' });
+    expect(await doc(store, 'a2', 'channel:c3')).toMatchObject({ source: 'status', untilMs: 0 });
+  });
+
+  it('a late end of run A leaves handover B live', async () => {
+    const store = new ChatStore(testDb());
+    const act = new Activity(store);
+    await act.set('a3', 'dm:a3_p', 'working', { source: 'push', run: run('A') });
+    await act.set('a3', 'dm:a3_p', 'working', { source: 'push', run: run('B') });
+    await act.clear('a3', 'dm:a3_p', 'A');
+    expect((await act.ofAgent('a3', { runLive: true })).map((a) => a.runId)).toEqual(['B']);
+    await act.clear('a3', 'dm:a3_p', 'B');
+    expect(await act.ofAgent('a3')).toEqual([]);
+  });
+
+  it('signals racing on a new doc leave one doc and throw nothing; a clear racing a create leaves it whole', async () => {
+    const store = new ChatStore(testDb());
+    const act = new Activity(store);
+    await Promise.all([1, 2, 3, 4].map((i) => act.set('a4', 'channel:c4', 'waking', { source: 'wake', run: run(`w${i}`) })));
+    expect((await store.listActivityByAgent('a4')).filter((a) => a.conversationId === 'channel:c4')).toHaveLength(1);
+
+    await Promise.all([act.set('a4', 'channel:c5', 'reading', { source: 'inbox', run: run('x') }), act.clear('a4', 'channel:c5')]);
+    const d = await doc(store, 'a4', 'channel:c5');
+    expect(d).toBeDefined();
+    expect(d).toMatchObject({ agentId: 'a4', state: 'reading', runId: 'x' });
+  });
+
+  it('runLive needs a run still inside its deadline; freshOnly needs a recent write', async () => {
+    const store = new ChatStore(testDb());
+    const act = new Activity(store);
+    await act.set('a5', 'channel:c6', 'working', { source: 'status', text: 'just me' });
+    await act.set('a5', 'channel:c7', 'working', { source: 'push', run: run('ok') });
+    await act.set('a5', 'channel:c8', 'working', { source: 'push', run: run('over', -1) });
+    expect((await act.ofAgent('a5')).map((a) => a.conversationId).sort()).toEqual(['channel:c6', 'channel:c7', 'channel:c8']);
+    expect((await act.ofAgent('a5', { runLive: true })).map((a) => a.conversationId)).toEqual(['channel:c7']);
+
+    const old = Date.now() - 6 * 60_000;
+    await store.setActivity('a5|channel:c9', { agentId: 'a5', conversationId: 'channel:c9', channelId: 'c9', state: 'working', atMs: old, untilMs: Date.now() + 60_000 });
+    expect((await act.ofAgent('a5', { freshOnly: true })).map((a) => a.conversationId)).not.toContain('channel:c9');
+    expect((await act.ofAgent('a5')).map((a) => a.conversationId)).toContain('channel:c9');
   });
 });

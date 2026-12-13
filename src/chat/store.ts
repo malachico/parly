@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { COLLECTIONS, FieldValue, Timestamp, type DocumentReference, type Database } from '../db/types.js';
+import { COLLECTIONS, FieldValue, isAlreadyExists, Timestamp, type DocumentReference, type Database } from '../db/types.js';
 import { HubError } from '../lib/errors.js';
 import { nowIso, textOf, type WirePart } from '../lib/wire.js';
 import type { ActivityDoc } from './activity.js';
@@ -589,12 +589,31 @@ export class ChatStore {
     return (await this.activityCol.doc(docId).get()).data() as ActivityDoc | undefined;
   }
 
+  /** Writes a doc as is. Tests seed with it; the hub goes through mutateActivity. */
   async setActivity(docId: string, doc: ActivityDoc): Promise<void> {
     await this.activityCol.doc(docId).set(doc);
   }
 
-  async updateActivityUntil(docId: string, untilMs: number): Promise<void> {
-    await this.activityCol.doc(docId).update({ untilMs });
+  /**
+   * Reads the doc and writes what `next` returns, in one transaction: two hub instances can't interleave a read and
+   * a write, so a signal that lands after a clear (or after a newer signal) sees it and is dropped. `next` returning
+   * undefined writes nothing. A racing insert that still surfaces as E11000 is a dropped signal too.
+   * Returns what was written.
+   */
+  // ponytail: one transaction (lock marker + read + write) per signal instead of a filtered updateOne, since the
+  // adapter has no conditional update. PR 3's write limiter goes in the same `next`.
+  async mutateActivity(docId: string, next: (cur: ActivityDoc | undefined) => ActivityDoc | undefined): Promise<ActivityDoc | undefined> {
+    const ref = this.activityCol.doc(docId);
+    try {
+      return await this.db.runTransaction(async (tx) => {
+        const doc = next((await tx.get(ref)).data() as ActivityDoc | undefined);
+        if (doc) tx.set(ref, doc);
+        return doc;
+      });
+    } catch (err) {
+      if (isAlreadyExists(err)) return undefined;
+      throw err;
+    }
   }
 
   // Live (unexpired) activity only: expired docs are never deleted, so reading them all cost ~2s per channel open.
