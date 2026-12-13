@@ -240,13 +240,43 @@ export class Activity {
     return this.set(agentId, hits[0]!.conversationId, 'working', { source: 'tool', text: label });
   }
 
-  /** Still at it (a long task being polled): keeps the state and its words alive longer. After a clear it's a no-op. */
-  async renew(agentId: string, conversationId: string): Promise<void> {
+  /**
+   * Still at it (an endpoint's A2A task being polled). After a clear it's a no-op. Flag off: keeps the state and its
+   * words alive longer, nothing else. Flag on (#861 A6, A10): a true "still alive" signal, so it moves `atMs` and
+   * notifies, at most once per SAME_GAP_MS (CHANGE_GAP_MS when `text` is new); never moves the run fields. `text`,
+   * the task's status message, becomes the doc's text with source `status`, trimmed and capped as set_status's.
+   * Given `runId`, only while the doc is still that run.
+   */
+  async renew(agentId: string, conversationId: string, opts: { text?: string; runId?: string } = {}): Promise<SetResult> {
     const ttl = await this.ttls();
-    await this.store.mutateActivity(this.docId(agentId, conversationId), (a) => {
+    const flagOn = await this.on();
+    const text = opts.text?.trim().slice(0, ACTIVITY_TEXT_MAX) || undefined;
+    let limited = false;
+    let said = false;
+    const done = await this.store.mutateActivity(this.docId(agentId, conversationId), (a) => {
+      limited = false; said = false; // the transaction may run this more than once
       const now = Date.now();
-      return live(a, now) ? { ...a, untilMs: now + ttl[a.state] } : undefined;
+      if (!live(a, now)) return undefined;
+      if (!flagOn) return { ...a, untilMs: now + ttl[a.state] };
+      if (opts.runId !== undefined && (a.runId ?? '') !== opts.runId) return undefined;
+      said = !!text && text !== a.text;
+      if (now - a.atMs < (said ? CHANGE_GAP_MS : SAME_GAP_MS)) {
+        limited = true;
+        return undefined;
+      }
+      return {
+        ...a,
+        ...(said ? { text, textAtMs: now, source: 'status' as const } : {}),
+        atMs: now,
+        untilMs: now + ttl[a.state],
+        sinceMs: a.sinceMs ?? a.atMs,
+      };
     });
+    if (!done) return limited ? 'limited' : 'dropped';
+    if (!flagOn) return 'written';
+    count(said ? 'status' : 'renew');
+    changed({ ...done, activity: true });
+    return 'written';
   }
 
   /**

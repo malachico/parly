@@ -554,3 +554,82 @@ describe('live agent activity, the write limit and cloud steps (#861 PR 3)', () 
     expect((end.clear ?? 0) - (start.clear ?? 0)).toBe(1);
   });
 });
+
+describe('live agent activity, endpoint renewals and A2A status text (#861 PR 5)', () => {
+  const MIN = 60_000;
+  const doc = async (store: ChatStore, agentId: string, conv: string) => (await (store as unknown as { db: Database }).db.collection('activity').doc(`${agentId}|${conv}`).get()).data() as ActivityDoc | undefined;
+  const at = (ms: number) => vi.setSystemTime(Date.now() + ms);
+  const on = async () => true;
+  const run = (runId: string) => ({ runId, runUntilMs: Date.now() + 10 * MIN });
+  const renews = () => activityWritesTotal().renew ?? 0;
+  afterEach(() => vi.useRealTimers());
+
+  it('an idle renew writes at most once a minute, and moves only atMs (never askedAtMs or the run)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: on });
+    await act.set('e1', 'channel:c1', 'working', { source: 'push', text: 'Thinking', run: run('m1') });
+    const first = (await doc(store, 'e1', 'channel:c1'))!;
+    const before = renews();
+    at(20_000);
+    expect(await act.renew('e1', 'channel:c1', { runId: 'm1' })).toBe('limited');
+    at(41_000); // 61 s
+    expect(await act.renew('e1', 'channel:c1', { runId: 'm1' })).toBe('written');
+    const renewed = (await doc(store, 'e1', 'channel:c1'))!;
+    expect(renewed.atMs).toBe(Date.now());
+    expect(renewed).toMatchObject({ text: 'Thinking', source: 'push', runId: first.runId, runUntilMs: first.runUntilMs, sinceMs: first.sinceMs });
+    expect(renewed.askedAtMs).toBe(first.askedAtMs);
+    expect(renews()).toBe(before + 1);
+    // A minute of polls every 5 s: still one write.
+    for (let i = 0; i < 11; i++) {
+      at(5_000);
+      await act.renew('e1', 'channel:c1', { runId: 'm1' });
+    }
+    expect(renews()).toBe(before + 1);
+  });
+
+  it("a running task's status message becomes the text, as status, trimmed and capped like set_status", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: on });
+    await act.set('e2', 'channel:c1', 'working', { source: 'push', text: 'Thinking', run: run('m1') });
+    at(1_000);
+    expect(await act.renew('e2', 'channel:c1', { text: 'compiling', runId: 'm1' })).toBe('limited');
+    at(2_500);
+    expect(await act.renew('e2', 'channel:c1', { text: '  compiling  ', runId: 'm1' })).toBe('written');
+    expect(await doc(store, 'e2', 'channel:c1')).toMatchObject({ text: 'compiling', source: 'status', textAtMs: Date.now(), atMs: Date.now() });
+    // The same text again is an idle renew: limited for a minute.
+    at(5_000);
+    expect(await act.renew('e2', 'channel:c1', { text: 'compiling', runId: 'm1' })).toBe('limited');
+    at(5_000);
+    expect(await act.renew('e2', 'channel:c1', { text: 'x'.repeat(300), runId: 'm1' })).toBe('written');
+    expect((await doc(store, 'e2', 'channel:c1'))!.text).toHaveLength(120);
+  });
+
+  it("another run's renew, or one after a clear, writes nothing", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: on });
+    await act.set('e3', 'channel:c1', 'working', { source: 'push', run: run('m2') });
+    at(2 * MIN);
+    const cur = (await doc(store, 'e3', 'channel:c1'))!;
+    expect(await act.renew('e3', 'channel:c1', { text: 'stale', runId: 'm1' })).toBe('dropped');
+    expect(await doc(store, 'e3', 'channel:c1')).toEqual(cur);
+    await act.clear('e3', 'channel:c1', 'm2');
+    expect(await act.ofAgent('e3')).toEqual([]);
+    at(2 * MIN);
+    expect(await act.renew('e3', 'channel:c1', { text: 'late', runId: 'm2' })).toBe('dropped');
+    expect(await act.ofAgent('e3')).toEqual([]);
+  });
+
+  it('flag on: renewals keep a long task fresh past 5 min', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const act = new Activity(new ChatStore(testDb()), { enabled: on });
+    await act.set('e4', 'channel:c1', 'working', { source: 'push', run: run('m1') });
+    for (let i = 0; i < 4; i++) {
+      at(2 * MIN);
+      await act.renew('e4', 'channel:c1', { runId: 'm1' });
+    }
+    expect(await act.ofAgent('e4', { freshOnly: true })).toHaveLength(1); // 8 min in
+  });
+});

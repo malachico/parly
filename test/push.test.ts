@@ -1,5 +1,6 @@
 import { SKILLS_NOTE } from '../src/lib/present.js';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { Activity, activityWritesTotal, type ActivityDoc } from '../src/chat/activity.js';
 import { threadKey } from '../src/chat/chat.js';
 import { ChatService } from '../src/chat/chatService.js';
 import { PASS, Pusher } from '../src/chat/push.js';
@@ -372,6 +373,42 @@ describe('pushing to endpoint agents', () => {
     await queue.idle();
     const thread = await chat.page(owner, threadKey(channel.id, message.id), 10);
     expect(thread.messages.map((m) => [m.fromId, m.parts[0]?.text])).toEqual([[ep.id, 'took a while']]);
+  });
+
+  it("a working task's status message is the agent's live text (at most a write a minute), and done clears it (#861 PR 5)", async () => {
+    const { owner, channel, ep } = await room('push-status');
+    const act = new Activity(chat.store, { enabled: async () => true });
+    chat.activity = act;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const seen: (ActivityDoc | undefined)[] = [];
+      const before = activityWritesTotal().renew ?? 0;
+      const statusBefore = activityWritesTotal().status ?? 0;
+      let polls = 0;
+      agent.next = (m) => ({ kind: 'task', task: { id: `t-${m.messageId}`, contextId: 'down-ctx', status: { state: 'TASK_STATE_WORKING' } } });
+      agent.task = (id) => {
+        polls++;
+        vi.setSystemTime(Date.now() + 15_000); // poll 1 (15 s): the new text writes; polls at 30/45/60 s are limited; 75 s renews
+        const msg = { messageId: `${id}-s`, role: 'ROLE_AGENT' as const, parts: [{ text: '  running the tests  ' }] };
+        return polls < 6
+          ? { kind: 'task', task: { id, contextId: 'down-ctx', status: { state: 'TASK_STATE_WORKING', message: msg } } }
+          : { kind: 'task', task: { id, contextId: 'down-ctx', status: { state: 'TASK_STATE_COMPLETED', message: { messageId: `${id}-a`, role: 'ROLE_AGENT', parts: [{ text: 'all green' }] } } } };
+      };
+      const watch = setInterval(() => void act.ofAgent(ep.id).then((a) => seen.push(a[0])), 5);
+      const { message } = await chat.post(owner, { channelId: channel.id }, say('run the tests'));
+      await queue.idle();
+      clearInterval(watch);
+      expect(seen.some((a) => a?.text === 'running the tests' && a.source === 'status')).toBe(true);
+      // Five working polls 15 s apart: one status write, then one idle renew once a minute had passed.
+      expect((activityWritesTotal().renew ?? 0) - before).toBe(1);
+      expect((activityWritesTotal().status ?? 0) - statusBefore).toBe(1);
+      expect(await act.ofAgent(ep.id)).toEqual([]);
+      const thread = await chat.page(owner, threadKey(channel.id, message.id), 10);
+      expect(thread.messages.map((m) => m.parts[0]?.text)).toEqual(['all green']);
+    } finally {
+      vi.useRealTimers();
+      chat.activity = undefined;
+    }
   });
 
   it('asks again less and less often while the agent is still working', async () => {

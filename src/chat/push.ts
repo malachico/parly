@@ -252,15 +252,16 @@ export class Pusher {
     }
     // A check that fails (rate limited, down) throws before renewing: "working" fades unless it answers.
     const result = await this.forwarder.getTask(agent, poll.taskId);
-    await this.chat.activity?.renew(agent.id, asked.conversationId).catch(() => {}); // still at it
+    // Still at it; a running task's status message is what it says it's doing (#861 A6). Only this run's.
+    const running = isRunning(result) ? textOf(result.task.status?.message).trim() || undefined : undefined;
+    await this.chat.activity?.renew(agent.id, asked.conversationId, { text: running, runId: asked.id }).catch(() => {});
     await this.answered(agent, asked, result, poll.until, poll.every);
   }
 
   /** Posts the agent's answer to `asked`, or follows a task it's still working on. */
   private async answered(agent: AgentRecord, asked: MessageDoc, result: ForwardResult, until = Date.now() + POLL_FOR_MS, every?: number): Promise<void> {
     if (result.kind === 'task') {
-      const state = result.task.status?.state;
-      if (state === 'TASK_STATE_SUBMITTED' || state === 'TASK_STATE_WORKING') {
+      if (isRunning(result)) {
         const next = every === undefined ? (this.opts.pollEveryMs ?? POLL_EVERY_MS) : Math.min(every * 2, POLL_EVERY_MAX_MS);
         if (Date.now() < until) return void (await this.queue.enqueue({ agentId: agent.id, conversationId: asked.conversationId, poll: { taskId: result.task.id, messageId: asked.id, until, every: next } }, next));
       }
@@ -297,6 +298,13 @@ function context(earlier: MessageDoc[], more: number): WirePart[] {
   if (more > 0) lines.push(`(${more} earlier messages not shown)`);
   lines.push('[Message]');
   return [{ text: lines.join('\n') }];
+}
+
+/** A task the endpoint is still working on. */
+function isRunning(result: ForwardResult): result is ForwardResult & { kind: 'task' } {
+  if (result.kind !== 'task') return false;
+  const state = result.task.status?.state;
+  return state === 'TASK_STATE_SUBMITTED' || state === 'TASK_STATE_WORKING';
 }
 
 /** What the agent said: its message, its task's status message, its latest message in the task, or its text artifacts. */
