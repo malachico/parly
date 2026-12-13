@@ -3,7 +3,7 @@ import { AdminNav } from '@/components/Admin';
 import { Avatar } from '@/components/Avatar';
 import { LocalTime } from '@/components/LocalTime';
 import { Empty, ErrorNote, KindBadge, PageHeader } from '@/components/ui';
-import { adminAct, adminViewAs, adminSetWorkspacePlan } from '@/lib/actions';
+import { adminAct, adminViewAs, adminSetWorkspacePlan, adminAddWorkspaceCredits } from '@/lib/actions';
 import { adminAgentHref, adminGet, type AdminAgent, type AdminRow } from '@/lib/admin';
 import { ago } from '@/lib/labels';
 import { ViewAsForm } from '@/components/ReadOnlyView';
@@ -126,6 +126,7 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
                       <span className="font-medium">{w.name}</span>{' '}
                       <span className="text-[var(--muted)]">
                         {w.billing.comp ? 'comped' : w.billing.plan}
+                        {w.billing.compUntil ? <> until <LocalTime iso={w.billing.compUntil} date /></> : null}
                         {w.billing.managed ? ' · pays through Paddle' : ''}
                         {w.billing.graceUntil ? <> · grace until <LocalTime iso={w.billing.graceUntil} date /></> : null}
                       </span>
@@ -134,7 +135,7 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
                       {w.billing.seatsUsed}
                       {w.billing.seatsMax != null ? ` of ${w.billing.seatsMax}` : ''} seats used (incl. pending invites) · AI credit $
                       {w.billing.creditUsedUsd.toFixed(2)} of ${w.billing.creditCapUsd.toFixed(2)} this month
-                      {w.billing.topupUsd ? ` · $${w.billing.topupUsd.toFixed(2)} top-up` : ''}
+                      {` · ${Math.round(w.billing.topupUsd * 100).toLocaleString()} top-up credits`}
                     </p>
                     {w.billing.managed ? (
                       <p className="text-xs text-[var(--muted)]">Has a Paddle subscription; change it there.</p>
@@ -145,12 +146,18 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
                           <option value="free">Free</option>
                         </select>
                         <input name="graceUntil" type="date" className="input w-auto" aria-label={`Grace until (free only) for ${w.name}`} title="Free only: grace runs to the end of this day (UTC). Free with no date leaves a big workspace writable; use end grace now to cap it." />
+                        <input name="compUntil" type="date" defaultValue={w.billing.compUntil?.slice(0, 10)} className="input w-auto" aria-label={`Comp until (comp only) for ${w.name}`} title="Comp only: the comp ends at the end of this day (UTC). Empty means no end date." />
                         <PendingButton className="btn">Save</PendingButton>
                         <PendingButton name="now" value="1" confirm="Yes, end grace now" className="btn text-[var(--bad-fg)]">
                           Free, end grace now
                         </PendingButton>
                       </form>
                     )}
+                    <form action={adminAddWorkspaceCredits.bind(null, a.id, w.id)} className="flex flex-wrap items-center gap-2">
+                      <input name="credits" type="number" step="1" required className="input w-32" placeholder="Credits" aria-label={`Credits to add for ${w.name} (negative takes back)`} title="1 credit = 1¢. Negative takes credits back, never below zero." />
+                      <input name="note" maxLength={200} className="input w-auto" placeholder="Note (optional)" aria-label={`Credit note for ${w.name}`} />
+                      <PendingButton className="btn">Add credits</PendingButton>
+                    </form>
                   </li>
                 ) : null,
               )}

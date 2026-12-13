@@ -1,6 +1,9 @@
 export type CreditVoucher = {
   code: string;
+  kind?: 'comp';
   credits: number;
+  months?: number;
+  note?: string;
   maxUses: number;
   usedCount: number;
   redeemBefore: string;

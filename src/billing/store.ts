@@ -965,7 +965,11 @@ export class BillingStore {
         if (ws?.plan === 'paid' && !ws.comp) return { outcome: 'paddle_paid' };
         if (ws?.comp && !ws.compUntil) return { outcome: 'undated_comp' };
         const from = new Date(Math.max(now.getTime(), ws?.compUntil ? Date.parse(ws.compUntil) : 0));
+        // Clamp to the target month's last day: Jan 31 + 1 month is Feb 28/29, not Mar 3.
+        const day = from.getUTCDate();
+        from.setUTCDate(1);
         from.setUTCMonth(from.getUTCMonth() + voucher.months!);
+        from.setUTCDate(Math.min(day, new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 0)).getUTCDate()));
         const compUntil = from.toISOString();
         tx.set(billingRef, { ...compPatch(ws, now, compUntil), updatedAt: at }, { merge: true });
         result = { outcome: 'ok', kind: 'comp', months: voucher.months!, compUntil };

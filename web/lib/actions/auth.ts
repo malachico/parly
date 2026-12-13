@@ -168,14 +168,29 @@ export async function adminSetFlag(key: string, on: boolean) {
 export async function adminSetWorkspacePlan(agentId: string, wsId: string, form: FormData) {
   const back = adminAgentHref(agentId);
   const grace = field(form, 'now') ? 'now' : field(form, 'graceUntil');
+  const plan = grace === 'now' ? 'free' : field(form, 'plan');
+  const compUntil = plan === 'comp' ? field(form, 'compUntil') : '';
   await attempt(back, () =>
     hub(`/admin/workspaces/${encodeURIComponent(wsId)}/billing`, {
       method: 'POST',
-      body: { plan: grace === 'now' ? 'free' : field(form, 'plan'), graceUntil: grace ? (grace === 'now' ? 'now' : `${grace}T23:59:59.999Z`) : null },
+      body: { plan, graceUntil: grace ? (grace === 'now' ? 'now' : `${grace}T23:59:59.999Z`) : null, compUntil: compUntil ? `${compUntil}T23:59:59.999Z` : null },
     }),
   );
   revalidatePath('/admin', 'layout');
   redirect(`${back}?done=${encodeURIComponent('Workspace plan saved.')}`);
+}
+
+/** Adds top-up credits to a workspace, or takes them back with a negative amount (1 credit = 1¢, super admins). */
+export async function adminAddWorkspaceCredits(agentId: string, wsId: string, form: FormData) {
+  const back = adminAgentHref(agentId);
+  const r = await attempt(back, () =>
+    hub<{ appliedCredits: number }>(`/admin/workspaces/${encodeURIComponent(wsId)}/credits`, {
+      method: 'POST',
+      body: { credits: Number(field(form, 'credits')), note: field(form, 'note') || undefined },
+    }),
+  );
+  revalidatePath('/admin', 'layout');
+  redirect(`${back}?done=${encodeURIComponent(`${r.appliedCredits > 0 ? '+' : ''}${r.appliedCredits} credits applied.`)}`);
 }
 
 /** Opens Paddle's customer portal for your subscription: cards, invoices, cancelling. */

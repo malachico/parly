@@ -26,6 +26,8 @@ import { atPlanCap, isBillingOwner, planCapMessage, type PlanUsage } from '@/lib
 import { agentHref, dmHref } from '@/lib/routes';
 import { PendingButton } from '@/components/PendingButton';
 import { PendingAgents, ReadOnlyBanner, WorkspaceBillingCard } from '@/components/WorkspaceBillingCard';
+import { RedeemVoucherForm } from '@/components/Vouchers';
+import { redeemWorkspaceVoucher } from '@/lib/actions/vouchers';
 
 type Props = {
   workspace: Workspace;
@@ -274,6 +276,7 @@ export function WorkspacePanel({ workspace, meId, members, invites, candidates, 
             <>
               <PendingAgents workspace={workspace} names={Object.fromEntries([...members, ...candidates].map((a) => [a.id, a.name]))} />
               <WorkspaceBillingCard workspace={workspace} company={company} billing={billing} me={{ id: meId, email: meEmail }} people={people.length} agents={agents.filter((a) => !a.cloud).length} cancelAt={cancelAt} />
+              <RedeemVoucherForm action={redeemWorkspaceVoucher.bind(null, id)} hint="Adds credits or free months to this workspace. Each voucher works once per workspace." />
             </>
           )}
 

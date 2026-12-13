@@ -48,7 +48,7 @@ describe('workspace vouchers', () => {
     expect((await call(adminToken, 'POST', `/admin/vouchers/${code}/disable`)).status).toBe(200);
     expect((await redeem(code)).status).toBe(409);
     const log = (await new Admin(db, hub).logEntries(10)).map((e) => [e.action, e.targetId, e.detail]);
-    expect(log).toContainEqual(['voucher-create', code, '500 credits, 1 uses: launch']);
+    expect(log).toContainEqual(['voucher-create', code, '500 credits, 1 use: launch']);
     expect(log.map((e) => e[0])).toContain('voucher-disable');
   });
 
@@ -76,6 +76,14 @@ describe('workspace vouchers', () => {
     await hub.billing.store.adminSetWsPlan(res.json.workspaceId as string, { plan: 'comp', compUntil: '2099-01-15T00:00:00.000Z' });
     const ext = await redeem(await make({ kind: 'comp', months: 2 }));
     expect(ext.json.compUntil).toBe('2099-03-15T00:00:00.000Z');
+  });
+
+  it('comp months clamp to the last day of the target month', async () => {
+    const { hub, ws, make } = await setup();
+    const store = hub.billing.store;
+    expect(await store.redeemWsVoucher(ws.id, await make({ kind: 'comp', months: 1 }), new Date('2099-01-31T12:00:00.000Z'))).toMatchObject({ compUntil: '2099-02-28T12:00:00.000Z' });
+    const other = await hub.registry.createWorkspace(await testPerson(hub.registry), 'leap');
+    expect(await store.redeemWsVoucher(other.id, await make({ kind: 'comp', months: 1 }), new Date('2096-01-31T12:00:00.000Z'))).toMatchObject({ compUntil: '2096-02-29T12:00:00.000Z' });
   });
 
   it('comp voucher is refused on a Paddle-paid or undated-comp workspace and by personal redeem', async () => {

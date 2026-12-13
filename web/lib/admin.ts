@@ -52,6 +52,8 @@ export interface AdminAgent extends AdminRow {
       comp: boolean;
       managed: boolean;
       graceUntil?: string;
+      /** Comp ends at the end of this day; absent means open-ended. */
+      compUntil?: string;
       /** Seats taken plus pending invites; cloud agents and public-workspace guests don't count. */
       seatsUsed: number;
       seatsMax: number | null;

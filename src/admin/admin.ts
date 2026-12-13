@@ -220,7 +220,7 @@ export class Admin {
   /** Creates a voucher (see Billing.createVoucher) and logs it. */
   async createVoucher(actor: AgentRecord, input: Record<string, unknown>) {
     const v = await this.hub.billing.createVoucher(actor.id, input);
-    await this.log(actor, 'voucher-create', { id: v.code, name: v.code }, `${v.kind === 'comp' ? `${v.months} free months` : `${v.credits} credits`}, ${v.maxUses} uses${v.note ? `: ${v.note}` : ''}`);
+    await this.log(actor, 'voucher-create', { id: v.code, name: v.code }, `${v.kind === 'comp' ? `${v.months} free months` : `${v.credits} credits`}, ${v.maxUses} use${v.maxUses === 1 ? '' : 's'}${v.note ? `: ${v.note}` : ''}`);
     return v;
   }
 

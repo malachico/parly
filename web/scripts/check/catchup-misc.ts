@@ -34,9 +34,9 @@ assert.ok(
 assert.ok(!/\/agents\/[^`]*\/archived`/.test(agentsActionsSrc), 'setArchived must not target the nonexistent /agents/:id/archived route');
 
 const voucherCreateHtml = renderToStaticMarkup(createElement(CreateVoucherForm, { action: async () => ({ ok: true as const, message: 'Created' }) }));
-assert.match(voucherCreateHtml, /Redeem by \(end of day UTC\)/);
+assert.match(voucherCreateHtml, /Redeem by \(end of day UTC, optional\)/);
 assert.match(voucherCreateHtml, /100 credits = \$1 of usage/);
-assert.match(voucherCreateHtml, /Maximum unique users/);
+assert.match(voucherCreateHtml, /Maximum uses/);
 const voucherRedeemHtml = renderToStaticMarkup(createElement(RedeemVoucherForm, { action: async () => ({ ok: true as const, message: 'Applied' }) }));
 assert.match(voucherRedeemHtml, /Redeem a voucher/);
 assert.match(voucherRedeemHtml, /name="code"/);
