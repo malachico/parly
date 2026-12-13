@@ -8,7 +8,7 @@ import { Icon } from '@/components/Icon';
 import type { MenuWorkspace } from '@/lib/menuWorkspace';
 import { forgetLive } from '@/lib/live';
 import { devAppsHref, wsHref } from '@/lib/routes';
-import { credits } from '@/lib/labels';
+import { WORKSPACE_BILLING_ANCHOR } from '@/lib/creditsOut';
 import { plural } from '@/lib/plural';
 
 export type { MenuWorkspace };
@@ -55,7 +55,7 @@ export function CanvasMenu({ label, summary, children, end = false, tour, summar
 const row = 'flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm hover:bg-[var(--subtle)]';
 
 /** Workspace navigation and tools stay separate from the viewer's personal account. */
-export function WorkspaceMenu({ ws, workspaceName, workspaces }: { ws: string; workspaceName: string; workspaces: MenuWorkspace[] }) {
+export function WorkspaceMenu({ ws, workspaceName, workspaces, seatBilling = false }: { ws: string; workspaceName: string; workspaces: MenuWorkspace[]; /** This workspace bills by seat and I own it: Plan & billing opens its billing section, else my /billing. */ seatBilling?: boolean }) {
   const live = workspaces.filter((w) => !w.archived || w.id === ws);
   const spaces = live.filter((w) => !w.room);
   // ponytail: a deleted app's rooms (appId, no app) show nowhere in the menu; they stay reachable by link.
@@ -74,21 +74,18 @@ export function WorkspaceMenu({ ws, workspaceName, workspaces }: { ws: string; w
       {[...apps.values()].map(({ app, count }) => <Link key={app.id} href={`${devAppsHref(app.workspaceId)}#app-${app.id}`} className={row}><Icon name="plug" size={16} className="shrink-0 text-[var(--muted)]" /><span className="min-w-0 flex-1 truncate">{app.name}</span><span className="shrink-0 text-xs text-[var(--muted)]">{plural(count, 'room', 'rooms')}</span></Link>)}
       {/* Pinned: the list scrolls under it, settings stay one click away. */}
       <div className="sticky -bottom-1.5 -mx-1.5 mt-1.5 -mb-1.5 border-t border-[var(--border)] bg-[var(--surface)] p-1.5">
+        <Link href={seatBilling ? `${wsHref(ws, { panel: 'workspace' })}#${WORKSPACE_BILLING_ANCHOR}` : '/billing'} data-tour="billing" className={row}><Icon name="card" size={16} />Plan & billing</Link>
         <Link href={wsHref(ws, { panel: 'workspace' })} data-tour="workspace-settings" className={row}><Icon name="info" size={16} />Workspace settings & members</Link>
       </div>
     </CanvasMenu>
   );
 }
 
-/** Personal settings, billing and sign out. */
-export function AccountMenu({ me, logout, billing }: { me: { id: string; name: string; avatar?: string; admin?: boolean }; logout: () => Promise<void>; billing?: { plan: 'free' | 'pro' | 'team'; leftUsd?: number; billedTo?: { name: string } } }) {
-  const plan = billing && `${billing.plan[0].toUpperCase()}${billing.plan.slice(1)}`;
-  // A company pays: its balance isn't mine to show.
-  const left = billing && (billing.leftUsd === undefined ? `covered by ${billing.billedTo?.name ?? 'your company'}` : `${credits(billing.leftUsd)} credits`);
-  const planLine = billing && `${plan} · ${left}`;
+/** Personal settings and sign out. Plan and billing live in the workspace menu. */
+export function AccountMenu({ me, logout }: { me: { id: string; name: string; avatar?: string; admin?: boolean }; logout: () => Promise<void> }) {
   return (
     <CanvasMenu
-      label={`${me.name}: your account${planLine ? `, ${planLine}` : ''}`}
+      label={`${me.name}: your account`}
       tour="account"
       summary={
         <Avatar who={{ ...me, kind: 'human' }} className="size-8" />
@@ -96,17 +93,9 @@ export function AccountMenu({ me, logout, billing }: { me: { id: string; name: s
     >
       <div className="flex items-center gap-2.5 px-2.5 py-2">
         <Avatar who={{ ...me, kind: 'human' }} className="size-9 shrink-0" />
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate text-sm font-semibold">{me.name}</span>
-          {billing && <span className="truncate text-xs text-[var(--muted)]">{left}</span>}
-        </span>
+        <span className="min-w-0 truncate text-sm font-semibold">{me.name}</span>
       </div>
       <Link href="/account" className={row}>Your account and avatar</Link>
-      <Link href="/billing" data-tour="billing" className={`${row} justify-between`}>
-        Plan and billing
-        {plan && <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-medium text-[var(--accent)]">{plan}</span>}
-      </Link>
-
       <Link href="/docs" className={row}>Documentation</Link>
       {me.admin && <Link href="/admin" className={row}>Admin</Link>}
       <ThemeSwitch />

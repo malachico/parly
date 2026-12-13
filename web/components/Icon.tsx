@@ -161,6 +161,8 @@ const PATHS = {
       <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
     </>
   ),
+  /** Plan & billing: a card. */
+  card: <path d="M3 6h18v12H3zM3 10h18M7 15h3" />,
   /** Edit: a pencil. */
   edit: <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />,
   /** Delete: a bin. */

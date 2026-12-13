@@ -168,6 +168,15 @@ export function WorkspacePanel({ workspace, meId, members, invites, candidates, 
 
           <ErrorNote error={error} />
 
+          {/* Plan and billing first: the workspace menu's "Plan & billing" lands here. */}
+          {seats && <ReadOnlyBanner workspace={workspace} />}
+          {seats && workspace.owner && (
+            <>
+              <WorkspaceBillingCard workspace={workspace} company={company} billing={billing} me={{ id: meId, email: meEmail }} people={people.length} agents={agents.filter((a) => !a.cloud).length} cancelAt={cancelAt} />
+              <RedeemVoucherForm action={redeemWorkspaceVoucher.bind(null, id)} hint="Adds credits or free months to this workspace. Each voucher works once per workspace." />
+            </>
+          )}
+
           {canAddMembers && (
             <section className="flex flex-col gap-3">
               <h2 className="label">Add to this workspace</h2>
@@ -271,14 +280,7 @@ export function WorkspacePanel({ workspace, meId, members, invites, candidates, 
             )}
           </section>
 
-          {seats && <ReadOnlyBanner workspace={workspace} />}
-          {seats && workspace.owner && (
-            <>
-              <PendingAgents workspace={workspace} names={Object.fromEntries([...members, ...candidates].map((a) => [a.id, a.name]))} />
-              <WorkspaceBillingCard workspace={workspace} company={company} billing={billing} me={{ id: meId, email: meEmail }} people={people.length} agents={agents.filter((a) => !a.cloud).length} cancelAt={cancelAt} />
-              <RedeemVoucherForm action={redeemWorkspaceVoucher.bind(null, id)} hint="Adds credits or free months to this workspace. Each voucher works once per workspace." />
-            </>
-          )}
+          {seats && workspace.owner && <PendingAgents workspace={workspace} names={Object.fromEntries([...members, ...candidates].map((a) => [a.id, a.name]))} />}
 
           {workspace.owner && (
             <section className="flex flex-col gap-3">

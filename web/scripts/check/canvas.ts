@@ -101,8 +101,10 @@ assert.doesNotMatch(readFileSync(path.resolve(import.meta.dirname, '../../compon
 const navSpaces = [{ id: 'ws1', name: 'Workspace one' }, { id: 'ws2', name: 'Workspace two' }, { id: 'room', name: 'Shared room', room: { others: ['Partner'], needsSetup: true } }];
 const workspaceMenuHtml = renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: navSpaces }));
 assert.match(workspaceMenuHtml, /aria-label="Workspace: Workspace one"/);
-for (const url of ['/w/ws2', '/w/ws1?panel=workspace']) assert.ok(workspaceMenuHtml.includes(`href="${url}"`), url);
-assert.doesNotMatch(workspaceMenuHtml, /href="\/(account|billing)"|Connected apps|Skills &amp; processes|Triggers/);
+for (const url of ['/w/ws2', '/w/ws1?panel=workspace', '/billing']) assert.ok(workspaceMenuHtml.includes(`href="${url}"`), url);
+assert.doesNotMatch(workspaceMenuHtml, /href="\/account"|Connected apps|Skills &amp; processes|Triggers/);
+// Plan & billing lives only in the workspace menu: a seat-billed workspace I own opens its own billing section.
+assert.ok(renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: navSpaces, seatBilling: true })).includes('href="/w/ws1?panel=workspace#workspace-billing"'));
 
 // An app's rooms: one row per app (to its rooms in Developers), never one row each, and never "Set up your side".
 const appRoom = (id: string) => menuWorkspace({ id, name: `Evaluate fit ${id}`, room: { goal: 'g', shared: 's', sides: [{ id: 'a', name: 'Company' }, { id: 'b', name: 'Candidate' }], appId: 'app1', app: { id: 'app1', name: 'Hireroom', workspaceId: 'hq' } } } as never);
@@ -117,8 +119,8 @@ const orphan = menuWorkspace({ id: 'r3', name: 'Orphan room', room: { goal: 'g',
 assert.doesNotMatch(renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: [...navSpaces, orphan] })), /Orphan room/);
 const accountMenuHtml = renderToStaticMarkup(createElement(AccountMenu, { me: { id: 'me', name: 'Dana', admin: true }, logout: async () => {} }));
 assert.match(accountMenuHtml, /aria-label="Dana: your account"/);
-for (const url of ['/account', '/billing', '/docs', '/admin']) assert.ok(accountMenuHtml.includes(`href="${url}"`), url);
-assert.doesNotMatch(accountMenuHtml, /Workspace settings|New workspace|Shared rooms/);
+for (const url of ['/account', '/docs', '/admin']) assert.ok(accountMenuHtml.includes(`href="${url}"`), url);
+assert.doesNotMatch(accountMenuHtml, /Workspace settings|New workspace|Shared rooms|href="\/billing"|Plan and billing|Plan &amp; billing|data-tour="billing"/);
 const waitingOne = { kind: 'mention' as const, replyTo: 'thread:ch1:p1', open: 'thread:ch1:p1', channelId: 'ch1', from: 'Bot', fromId: 'bot', text: 'Please review', at: '2026-10-26T12:00:00Z' };
 const convOne = { key: 'channel:ch1', title: 'Team', preview: 'New reply', unread: 1, thread: 'p1', updatedAt: waitingOne.at };
 const overlap = attentionGroups([waitingOne], [convOne]);

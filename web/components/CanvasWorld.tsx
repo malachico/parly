@@ -543,7 +543,7 @@ export const CanvasWorld = memo(function CanvasWorld({
 });
 
 /** The signed-in viewer, as the canvas pages pass it down. */
-export type CanvasMe = { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean };
+export type CanvasMe = { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean; seats?: boolean };
 /** The viewer's plan and credits left. */
 export type CanvasBilling = { plan: 'free' | 'pro' | 'team'; leftUsd?: number; used: number; billedTo?: { name: string; owner?: boolean }; blockedBy?: 'budget' | 'credits' };
 
@@ -608,10 +608,10 @@ export function CanvasChrome({
     <>
       <header onPointerDown={(e) => e.stopPropagation()} aria-label="Workspace navigation" className="pointer-events-none absolute top-3.5 right-2.5 left-2.5 z-20 grid grid-cols-[minmax(0,1fr)_44px_auto] items-start gap-3 sm:right-4 sm:left-4 sm:grid-cols-[minmax(0,1fr)_100px_minmax(0,1fr)]">
         <div className="pointer-events-auto flex min-w-0 max-w-full items-center justify-self-start rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-[0_4px_14px_rgba(23,22,28,0.06)]">
-          <div className="shrink-0"><AccountMenu me={me} logout={logout} billing={billing} /></div>
+          <div className="shrink-0"><AccountMenu me={me} logout={logout} /></div>
           {/* Sets the avatar apart as its own menu, not part of the workspace picker. */}
           <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-[var(--border)]" />
-          <WorkspaceMenu ws={ws} workspaceName={workspaceName} workspaces={workspaces} />
+          <WorkspaceMenu ws={ws} workspaceName={workspaceName} workspaces={workspaces} seatBilling={Boolean(me.seats && workspaceOwner)} />
         </div>
         <button type="button" onClick={openPalette} data-tour="search" title="Search or jump (⌘K)" aria-label={`Search or jump (⌘K)${attentionCount ? `, ${attentionCount} needs you` : ''}`} className="pointer-events-auto relative flex size-11 cursor-pointer items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--muted)] shadow-[0_4px_14px_rgba(23,22,28,0.06)] hover:bg-[var(--subtle)] sm:w-full sm:gap-2">
           <Icon name="search" size={22} className="shrink-0" />
