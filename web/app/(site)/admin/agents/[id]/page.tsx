@@ -145,8 +145,8 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
                           <option value="comp">Comp (paid limits, nothing billed)</option>
                           <option value="free">Free</option>
                         </select>
-                        <input name="graceUntil" type="date" className="input w-auto" aria-label={`Grace until (free only) for ${w.name}`} title="Free only: grace runs to the end of this day (UTC). Free with no date leaves a big workspace writable; use end grace now to cap it." />
-                        <input name="compUntil" type="date" defaultValue={w.billing.compUntil?.slice(0, 10)} className="input w-auto" aria-label={`Comp until (comp only) for ${w.name}`} title="Comp only: the comp ends at the end of this day (UTC). Empty means no end date." />
+                        <label className="text-sm">Grace until (free) <input name="graceUntil" type="date" className="input w-auto" aria-label={`Grace until (free only) for ${w.name}`} title="Free only: grace runs to the end of this day (UTC). Free with no date leaves a big workspace writable; use end grace now to cap it." /></label>
+                        <label className="text-sm">Comp until (comp) <input name="compUntil" type="date" defaultValue={w.billing.compUntil?.slice(0, 10)} className="input w-auto" aria-label={`Comp until (comp only) for ${w.name}`} title="Comp only: the comp ends at the end of this day (UTC). Empty means no end date." /></label>
                         <PendingButton className="btn">Save</PendingButton>
                         <PendingButton name="now" value="1" confirm="Yes, end grace now" className="btn text-[var(--bad-fg)]">
                           Free, end grace now

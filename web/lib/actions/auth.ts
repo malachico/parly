@@ -167,8 +167,10 @@ export async function adminSetFlag(key: string, on: boolean) {
 /** Comps a workspace (paid limits and seats, nothing billed) or sets it back to free, optionally with a grace date (seat plans, super admins). */
 export async function adminSetWorkspacePlan(agentId: string, wsId: string, form: FormData) {
   const back = adminAgentHref(agentId);
-  const grace = field(form, 'now') ? 'now' : field(form, 'graceUntil');
-  const plan = grace === 'now' ? 'free' : field(form, 'plan');
+  const now = field(form, 'now');
+  const plan = now ? 'free' : field(form, 'plan');
+  // Each date box belongs to one plan; drop the other so a stray date can't fail the save.
+  const grace = now ? 'now' : plan === 'free' ? field(form, 'graceUntil') : '';
   const compUntil = plan === 'comp' ? field(form, 'compUntil') : '';
   await attempt(back, () =>
     hub(`/admin/workspaces/${encodeURIComponent(wsId)}/billing`, {
