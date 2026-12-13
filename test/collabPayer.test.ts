@@ -281,6 +281,25 @@ describe('cloud agent payer (COLLAB_GATE)', () => {
     expect(await h.llm.used(person.id)).toBe(0);
   });
 
+  it('a workspace out of credits says so once, with a card for its owners; no model call', async () => {
+    const { h, db, calls } = hub(true);
+    let person = await testPerson(h.registry, 'Ido');
+    const ws = await h.registry.createWorkspace(person, 'Acme');
+    await grant(db, ws.id, 0); // spent: no credits left this month
+    person = (await h.registry.get(person.id))!;
+    const ch = await h.registry.createChannel(person, ws.id, 'lobby');
+    person = (await h.registry.get(person.id))!;
+    const agent = await h.createCloudAgent(person, { name: 'Helper', workspaceId: ws.id, channelId: ch.id });
+    await h.chat.post(person, { channelId: ch.id }, { parts: [{ text: '@Helper hi' }] });
+    await h.wakeService.idle();
+    await h.chat.post(person, { channelId: ch.id }, { parts: [{ text: '@Helper still there?' }] });
+    await h.wakeService.idle();
+    const said = (await db.collection('messages').where('fromId', '==', agent.id).get()).docs.map((d) => d.data() as { parts: { text?: string; data?: unknown }[] });
+    expect(said.map((m) => m.parts[0]!.text)).toEqual([expect.stringMatching(/^Acme's Parly credits for this month are used up/)]);
+    expect(said[0]!.parts[1]!.data).toEqual({ cta: 'credits_out', who: 'Acme', reason: 'credits', action: 'topup', actors: [person.id], workspace: true, workspaceId: ws.id });
+    expect(calls()).toBe(0);
+  });
+
   it('flag off: the same DM answers and bills the owner as before', async () => {
     const { h, calls } = hub(false);
     const person = await testPerson(h.registry, 'Fay');

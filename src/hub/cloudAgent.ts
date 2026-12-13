@@ -333,13 +333,20 @@ export class CloudAgents {
     const visitorId = triggeringHuman ?? rootHuman;
     const period = periodOf();
     // Under the gate the conversation's workspace pays. ponytail: fail closed — no workspace (a DM or room until
-    // billingWsId lands) or a blocked one → silent PASS, nobody charged.
+    // billingWsId lands; chatService already tells DMs) → silent PASS, nobody charged.
     const wsId = this.opts.gate && conversationId ? await this.parly?.workspaceOf?.(conversationId) : undefined;
-    if (this.opts.gate && (!wsId || (await this.opts.meter.store.wsBlocked(wsId)))) return reply('PASS');
+    if (this.opts.gate && !wsId) return reply('PASS');
     // A visitor's public turn is billed to the visitor; the payer testing their own crew pays from their plan.
     const visitorTurn = Boolean(isPublicTurn && visitorId && visitorId !== payer);
     // Where it may stay quiet (a channel post not for it), an empty answer passes; elsewhere it always answers.
     const mayPass = textOf(message).includes('[You may pass]');
+    // A blocked workspace: each agent says so once a period (per process), with the owners' card; then it stays quiet.
+    if (wsId && (await this.opts.meter.store.wsBlocked(wsId))) {
+      if (mayPass || this.toldOut.has(`ws:${wsId}:${agent.id}:${period}`)) return reply('PASS');
+      this.toldOut.add(`ws:${wsId}:${agent.id}:${period}`);
+      const { text, card } = await this.opts.meter.wsCreditsOut(wsId);
+      return replyWith(text, card);
+    }
     const day = new Date().toISOString().slice(0, 10);
     if (visitorTurn) {
       try {

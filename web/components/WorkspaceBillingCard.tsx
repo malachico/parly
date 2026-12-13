@@ -4,6 +4,7 @@ import { PADDLE_LOADING, useTeamCheckout } from '@/components/BillingCard';
 import { PendingButton } from '@/components/PendingButton';
 import { cancelWorkspacePlan, openPoolPortal, reviewPendingAgent, setWorkspacePaygCap } from '@/lib/actions';
 import type { BillingView, Workspace, WorkspaceBillingView } from '@/lib/hub';
+import { WORKSPACE_BILLING_ANCHOR } from '@/lib/creditsOut';
 import { credits, packPrice } from '@/lib/labels';
 import { SEAT_PLAN } from '@/lib/plans';
 
@@ -41,7 +42,7 @@ export function WorkspaceBillingCard({
   const topupUsd = (company?.topupMicros ?? 0) / 1e6;
   const leftUsd = company ? Math.max(0, company.capMicros - company.usedMicros) / 1e6 + topupUsd : 0;
   return (
-    <section className="flex flex-col gap-3" aria-label="Workspace billing">
+    <section id={WORKSPACE_BILLING_ANCHOR} className="flex flex-col gap-3 scroll-mt-4" aria-label="Workspace billing">
       <h2 className="label">Billing</h2>
       <div className="card space-y-3">
         {ends && <p role="status" className="rounded-lg bg-[var(--subtle)] px-3 py-2 text-sm">Cancelled: the plan stays on until {ends.toLocaleDateString()}.</p>}

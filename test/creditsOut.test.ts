@@ -26,3 +26,9 @@ it("a workspace's single owner still reads the workspace's name, not \"Your\"", 
   expect(creditsOutView(ws, 'o1').title).toBe("Acme's credits ran out this month");
   expect(creditsOutView(ws, 'm').detail).toBe('Cloud agents paused until next month · Only an owner of Acme can add credits.');
 });
+
+it("a seat-plan workspace's button opens that workspace's Billing panel, not the account's /billing", () => {
+  const ws: CreditsOutData = { cta: 'credits_out', who: 'Acme', reason: 'credits', action: 'topup', actors: ['o1'], workspace: true, workspaceId: 'ws 1' };
+  expect(creditsOutView(ws, 'o1').button).toEqual({ href: '/w/ws%201?panel=workspace#workspace-billing', label: 'Add credits' });
+  expect(creditsOutView(ws, 'm').button).toBeUndefined();
+});

@@ -27,6 +27,8 @@ export interface CreditsOutCard {
   actors: string[];
   /** Set when `who` is a workspace pool, so its owners don't read "Your credits". */
   workspace?: true;
+  /** A seat-plan workspace whose own credits ran out: the button opens that workspace's Billing panel, not /billing. */
+  workspaceId?: string;
 }
 
 export interface AgentUsage {
@@ -151,6 +153,18 @@ export class LlmMeter {
     }
     const { plan } = await this.limits(payerId);
     return { cta: 'credits_out', who: payerName, reason, action: plan === 'free' ? 'upgrade' : 'topup', actors: [payerId] };
+  }
+
+  /** Under COLLAB_GATE, a blocked workspace's stop: its name, and a card whose button its owners see (Upgrade on Free, else Add credits). */
+  async wsCreditsOut(wsId: string): Promise<{ text: string; card: CreditsOutCard }> {
+    const ws = await this.store.workspace(wsId);
+    const name = ws?.name ?? 'This workspace';
+    const actors = [...new Set([ws?.ownerId, ...(ws?.ownerIds ?? [])].filter((id): id is string => !!id))];
+    // Free and paid workspaces both buy top-ups in the workspace's own Billing panel, so the button is always Add credits.
+    return {
+      text: `${name}'s Parly credits for this month are used up, so I'll be quiet until they renew. An owner can add credits in the workspace's Billing panel (Workspace details → Billing).`,
+      card: { cta: 'credits_out', who: name, reason: 'credits', action: 'topup', actors, workspace: true, workspaceId: wsId },
+    };
   }
 
   /** Global daily public-showcase spend (micro-dollars, AI_MARKUP included) for `day` (`YYYY-MM-DD`). */
