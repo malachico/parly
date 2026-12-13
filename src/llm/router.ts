@@ -117,7 +117,8 @@ function stopAnswer(res: Response, text: string, stream: boolean): void {
   res.end(chunk({ index: 0, delta: { role: 'assistant', content: text } }) + chunk({ index: 0, delta: {}, finish_reason: 'stop' }) + 'data: [DONE]\n\n');
 }
 
-type Answer = { i: number; res: globalThis.Response; reader?: ReadableStreamDefaultReader<Uint8Array>; first?: Uint8Array };
+/** `raced`: a second call was launched past the hedge delay, so the prompt went to Vertex twice (see hedged()). */
+type Answer = { i: number; res: globalThis.Response; reader?: ReadableStreamDefaultReader<Uint8Array>; first?: Uint8Array; raced?: boolean };
 
 /** A 400's `error.message`, once its body is complete JSON. Vertex wraps it in an array. */
 function errorMessage(body: Buffer): string | undefined {
@@ -157,8 +158,11 @@ async function signatureRefused(a: Answer, ms: number): Promise<boolean> {
  * Vertex answers most calls in a few seconds but now and then sits on one for minutes (1 in ~15 in testing, up to
  * 4 min). Past `delayMs` without a first byte, a second identical call races the first; the first to answer wins and
  * the other is cancelled. With no `delayMs`, no second call (see relay: an answer that isn't streamed).
+ *
+ * The cancelled one is marked `raced`: Vertex bills the input it already read, and relay bills that too (an estimate
+ * from the winner's prompt — both calls sent the same body). Nothing here tells us whether the loser got as far as
+ * reading its prompt, so a hedge that fires and wins at once can over-bill by one prompt.
  */
-// ponytail: one hedge; a cancelled call may still be billed for its input, which the meter doesn't count.
 async function hedged(call: (signal: AbortSignal) => Promise<globalThis.Response>, delayMs: number | undefined, timeoutMs?: number): Promise<Answer> {
   const controllers: AbortController[] = [];
   const launch = (i: number): Promise<Answer> => {
@@ -173,6 +177,7 @@ async function hedged(call: (signal: AbortSignal) => Promise<globalThis.Response
     return p;
   };
   const a = launch(0);
+  let raced = false;
   let timer: NodeJS.Timeout | undefined;
   let timeoutTimer: NodeJS.Timeout | undefined;
   const late = delayMs === undefined ? new Promise<'late'>(() => {}) : new Promise<'late'>((r) => (timer = setTimeout(() => r('late'), delayMs)));
@@ -187,13 +192,14 @@ async function hedged(call: (signal: AbortSignal) => Promise<globalThis.Response
   try {
     let winner = await Promise.race([a, late, ...(timedOut ? [timedOut] : [])]).finally(() => clearTimeout(timer));
     if (winner === 'late') {
+      raced = true;
       const both = Promise.any([a, launch(1)]);
       both.catch(() => {});
       winner = await (timedOut ? Promise.race([both, timedOut]) : both);
     }
     const won = winner;
     controllers.forEach((c, i) => i !== won.i && c.abort());
-    return won;
+    return raced ? { ...won, raced } : won;
   } catch (err) {
     controllers.forEach((c) => c.abort());
     throw err;
@@ -477,6 +483,12 @@ export function llmRouter(
     const type = up.headers.get('content-type');
     if (type) res.setHeader('content-type', type);
     const tap = new UsageTap();
+    /** The prompt the hedge sent twice: Vertex bills the cancelled call's input, which never shows up as usage. */
+    const billRaced = async () => {
+      if (!metered || !answer?.raced) return;
+      const prompt: LlmUsage = { promptTokenCount: tap.usage.promptTokenCount, cachedContentTokenCount: tap.usage.cachedContentTokenCount };
+      if (costMicros(vertex.prices, prompt) > 0) await bill(prompt);
+    };
     const sse = (type ?? '').includes('text/event-stream');
     const decoder = new TextDecoder();
     let whole = '';
@@ -492,8 +504,9 @@ export function llmRouter(
       }
     } catch (err) {
       // Upstream broke mid-stream: bill the usage it already reported, then let the caller close the response.
-      if (metered && up.ok && Object.keys(tap.usage).length) {
-        await bill(tap.usage).catch((e) => console.error('llm meter', e));
+      if (metered && up.ok) {
+        if (Object.keys(tap.usage).length) await bill(tap.usage).catch((e) => console.error('llm meter', e));
+        await billRaced().catch((e) => console.error('llm meter', e));
       }
       throw err;
     }
@@ -503,6 +516,7 @@ export function llmRouter(
     if (!metered || !up.ok) return;
     if (!sse) tap.json(whole);
     await bill(tap.usage);
+    await billRaced();
   }
 
   const failed = (res: Response, err: unknown) => {

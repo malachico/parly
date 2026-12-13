@@ -204,8 +204,10 @@ describe('LLM proxy', () => {
     expect(await res.text()).toBe(SSE);
     expect(p.seen).toHaveLength(2);
     expect(cancelled).toBe(true);
-    // Billed once, from the answer that was used.
-    await expect.poll(() => meter.used('owner-hedge')).toBeCloseTo(AI_MARKUP * (2 * 1000 + 2 * 0.05 * 2000 + 12 * 500) / 1_000_000);
+    // Billed twice: the answer that was used, plus the cancelled call's prompt (Vertex bills it, no usage comes back).
+    const used = 2 * 1000 + 2 * 0.05 * 2000 + 12 * 500;
+    const racedPrompt = 2 * 1000 + 2 * 0.05 * 2000;
+    await expect.poll(() => meter.used('owner-hedge')).toBeCloseTo((AI_MARKUP * (used + racedPrompt)) / 1_000_000);
     p.close();
   });
 

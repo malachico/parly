@@ -268,7 +268,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/llm/router.ts`
 
-- `no-trigger` one hedge; a cancelled call may still be billed for its input, which the meter doesn't count.
 - calls already under way can overshoot the allowance by their own cost; a reservation per call if that matters
 - checked before each call, so a turn overshoots by its last call; a runner that changes its turn id isn't stopped.
 - only error.message, the rest of a 400 can echo the prompt; delete once the signature resend is proven live.
@@ -547,7 +546,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**201 markers, 26 with no trigger.**
+**200 markers, 25 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 
