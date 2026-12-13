@@ -5,6 +5,9 @@ import { joinCreatedChannel } from '../hub/managementActor.js';
 import { HubError } from '../lib/errors.js';
 import { agentView, channelView, workspaceView } from '../lib/present.js';
 import { json, managed, manager, roomSetup, str } from './helpers.js';
+import { RateLimiter } from '../lib/rateLimit.js';
+
+const voucherLimiter = new RateLimiter(10, 60_000, 'voucher attempts');
 
 /** Workspaces, channels and shared rooms: members, owners, roles, invites. */
 export function workspacesRoutes(router: Router, hub: HubService): void {
@@ -172,6 +175,20 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
       if (!(hub.registry.collabGate && hub.registry.plans)) throw new HubError('not_found', 'Not found');
       const ws = await hub.registry.requireWorkspaceOwner(agentOf(req)!, String(req.params.id));
       return { workspaceId: ws.id, ...(await hub.billing.store.wsView(ws.id)) };
+    }),
+  );
+
+  /** Owner only (COLLAB_GATE): redeem a voucher on the workspace: `{code}`. Credits add to the top-up; comp gives free months. */
+  router.post(
+    '/workspaces/:id/voucher',
+    requireAgent,
+    json(async (req) => {
+      if (!(hub.registry.collabGate && hub.registry.plans)) throw new HubError('not_found', 'Not found');
+      const me = agentOf(req)!;
+      voucherLimiter.hit(me.id);
+      const ws = await hub.registry.requireWorkspaceOwner(me, String(req.params.id));
+      const result = await hub.billing.redeemWsVoucher(ws.id, (req.body ?? {}).code);
+      return { ...result, workspaceId: ws.id, billing: await hub.billing.store.wsView(ws.id) };
     }),
   );
 

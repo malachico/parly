@@ -1,6 +1,6 @@
 import { CREDIT_MICROS, TEAM_MIN_SEATS, type BillingRecord, type Plan } from '../lib/plans.js';
 export { CREDIT_MICROS, limitsOf, type Limits } from '../lib/plans.js';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Database } from '../db/types.js';
 import { HubError } from '../lib/errors.js';
 import { companyFields, isCompanyOwner } from './company.js';
@@ -14,7 +14,11 @@ import { ANNUAL_SEAT_PRICE_CENTS, BillingStore, paygBilledMicros, SEAT_PRICE_CEN
 
 export interface CreditVoucher {
   code: string;
+  /** Absent means 'credits'. A comp voucher has credits 0 and gives the workspace `months` free. */
+  kind?: 'comp';
   credits: number;
+  months?: number;
+  note?: string;
   maxUses: number;
   usedCount: number;
   redeemBefore: string;
@@ -102,16 +106,34 @@ export class Billing {
     await this.store.setPaygCap(workspaceId, Math.round(dollars * 1_000_000));
   }
 
-  async createVoucher(adminId: string, input: { code?: unknown; credits?: unknown; maxUses?: unknown; validUntil?: unknown }): Promise<CreditVoucher> {
-    const code = voucherCode(input.code);
-    const { credits, maxUses, validUntil } = input;
-    if (typeof credits !== 'number' || !Number.isSafeInteger(credits) || credits <= 0 || !Number.isSafeInteger(credits * CREDIT_MICROS)) throw new HubError('invalid', 'Credits must be a positive whole number');
+  async createVoucher(adminId: string, input: { code?: unknown; kind?: unknown; credits?: unknown; months?: unknown; maxUses?: unknown; validUntil?: unknown; expiresAt?: unknown; note?: unknown }): Promise<CreditVoucher> {
+    const code = input.code === undefined ? randomBytes(6).toString('hex') : voucherCode(input.code);
+    const kind = input.kind ?? 'credits';
+    if (kind !== 'credits' && kind !== 'comp') throw new HubError('invalid', "Voucher kind must be 'credits' or 'comp'");
+    const { credits, months, maxUses = 1, note } = input;
+    const validUntil = input.validUntil ?? input.expiresAt;
+    if (kind === 'credits' && (typeof credits !== 'number' || !Number.isSafeInteger(credits) || credits <= 0 || !Number.isSafeInteger(credits * CREDIT_MICROS))) throw new HubError('invalid', 'Credits must be a positive whole number');
+    if (kind === 'comp' && (typeof months !== 'number' || !Number.isSafeInteger(months) || months <= 0 || months > 120)) throw new HubError('invalid', 'Months must be a whole number from 1 to 120');
     if (typeof maxUses !== 'number' || !Number.isSafeInteger(maxUses) || maxUses <= 0) throw new HubError('invalid', 'Maximum users must be a positive whole number');
-    const day = typeof validUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(validUntil) ? new Date(`${validUntil}T00:00:00.000Z`) : new Date(NaN);
-    if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== validUntil) throw new HubError('invalid', 'Choose a valid redeem-by date');
-    const redeemBefore = new Date(day.getTime() + 86_400_000).toISOString();
-    if (redeemBefore <= new Date().toISOString()) throw new HubError('invalid', 'Redeem-by date must not have passed');
-    const voucher: CreditVoucher = { code, credits, maxUses, usedCount: 0, redeemBefore, active: true, createdBy: adminId, createdAt: new Date().toISOString() };
+    if (note !== undefined && (typeof note !== 'string' || note.length > 200)) throw new HubError('invalid', 'Note must be text of at most 200 characters');
+    let redeemBefore = '9999-12-31T00:00:00.000Z';
+    if (validUntil !== undefined) {
+      const day = typeof validUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(validUntil) ? new Date(`${validUntil}T00:00:00.000Z`) : new Date(NaN);
+      if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== validUntil) throw new HubError('invalid', 'Choose a valid redeem-by date');
+      redeemBefore = new Date(day.getTime() + 86_400_000).toISOString();
+      if (redeemBefore <= new Date().toISOString()) throw new HubError('invalid', 'Redeem-by date must not have passed');
+    }
+    const voucher: CreditVoucher = {
+      code,
+      ...(kind === 'comp' ? { kind, credits: 0, months: months as number } : { credits: credits as number }),
+      ...(note ? { note: note as string } : {}),
+      maxUses,
+      usedCount: 0,
+      redeemBefore,
+      active: true,
+      createdBy: adminId,
+      createdAt: new Date().toISOString(),
+    };
     const created = await this.store.createVoucher(voucher);
     if (!created) throw new HubError('conflict', 'This voucher code already exists');
     return voucher;
@@ -142,8 +164,37 @@ export class Billing {
         throw new HubError('conflict', 'This voucher has reached its usage limit');
       case 'overflow':
         throw new HubError('invalid', 'Credit balance would exceed its supported limit');
+      case 'workspace_only':
+        throw new HubError('invalid', "This voucher gives a workspace free months. Redeem it from the workspace's billing page.");
       case 'ok':
         return { creditsAdded: res.creditsAdded, extraCredits: res.extraCredits };
+    }
+  }
+
+  /** A workspace owner redeems a voucher for the workspace (credits to its balance, or free months). */
+  async redeemWsVoucher(wsId: string, codeInput: unknown): Promise<{ kind: 'credits'; creditsAdded: number } | { kind: 'comp'; months: number; compUntil: string }> {
+    const res = await this.store.redeemWsVoucher(wsId, voucherCode(codeInput));
+    switch (res.outcome) {
+      case 'not_found':
+        throw new HubError('not_found', 'That voucher code does not exist. Check it for typos.');
+      case 'already_used':
+        throw new HubError('conflict', 'This workspace has already used this voucher.');
+      case 'disabled':
+        throw new HubError('conflict', 'This voucher has been disabled. Ask whoever gave it to you for a new one.');
+      case 'expired':
+        throw new HubError('invalid', 'This voucher has expired. Ask whoever gave it to you for a new one.');
+      case 'usage_limit':
+        throw new HubError('conflict', 'This voucher has been used as many times as it allows. Ask whoever gave it to you for a new one.');
+      case 'overflow':
+        throw new HubError('invalid', 'Credit balance would exceed its supported limit');
+      case 'not_workspace':
+        throw new HubError('invalid', 'Not a workspace billing account');
+      case 'paddle_paid':
+        throw new HubError('conflict', "This workspace already pays through Paddle, so free months can't be added. Use the voucher on a free workspace.");
+      case 'undated_comp':
+        throw new HubError('conflict', "This workspace is already free with no end date; it doesn't need this voucher.");
+      case 'ok':
+        return res.kind === 'credits' ? { kind: 'credits', creditsAdded: res.creditsAdded } : { kind: 'comp', months: res.months, compUntil: res.compUntil };
     }
   }
 

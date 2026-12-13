@@ -22,11 +22,11 @@ export function adminRouter(admin: Admin, billing: Billing, viewAsSecret?: Buffe
   const router = Router();
   router.use('/admin', superAdminOnly);
   router.get('/admin/vouchers', json(async () => ({ vouchers: await billing.listVouchers() })));
-  router.post('/admin/vouchers', json(async (req) => billing.createVoucher(agentOf(req)!.id, req.body ?? {})));
+  router.post('/admin/vouchers', json(async (req) => admin.createVoucher(agentOf(req)!, req.body ?? {})));
+  router.post('/admin/vouchers/:code/disable', json(async (req) => admin.disableVoucher(agentOf(req)!, req.params.code)));
   router.patch('/admin/vouchers/:code', json(async (req) => {
     if (req.body?.active !== false) throw new HubError('invalid', 'A voucher can only be disabled');
-    await billing.disableVoucher(req.params.code, agentOf(req)!.id);
-    return { ok: true };
+    return admin.disableVoucher(agentOf(req)!, req.params.code);
   }));
 
   /** Anyone signed in with Google: `{plan}` (pro-monthly or pro-yearly), joining the Pro waitlist. Emailed to super admins; listed at /admin/leads. */

@@ -23,7 +23,7 @@ const SCAN_LIMIT = 10_000;
 /** 1,000,000 credits = $10k; guards a few typed zeros too many. */
 const MAX_ADMIN_CREDITS = 1_000_000;
 
-export type AdminAction = 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan' | 'workspace-credits' | 'view-as';
+export type AdminAction = 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan' | 'workspace-credits' | 'view-as' | 'voucher-create' | 'voucher-disable';
 
 /** A person asking for a client the Connect page doesn't offer yet (POST /client-requests). */
 export interface ClientRequest {
@@ -215,6 +215,19 @@ export class Admin {
     const applied = r.appliedMicros / CREDIT_MICROS;
     await this.log(actor, 'workspace-credits', ws, `${applied > 0 ? '+' : ''}${applied} credits${note ? `: ${note.slice(0, 200)}` : ''}`);
     return { workspaceId: wsId, appliedCredits: applied, topupUsd: r.topupMicros / 1e6 };
+  }
+
+  /** Creates a voucher (see Billing.createVoucher) and logs it. */
+  async createVoucher(actor: AgentRecord, input: Record<string, unknown>) {
+    const v = await this.hub.billing.createVoucher(actor.id, input);
+    await this.log(actor, 'voucher-create', { id: v.code, name: v.code }, `${v.kind === 'comp' ? `${v.months} free months` : `${v.credits} credits`}, ${v.maxUses} uses${v.note ? `: ${v.note}` : ''}`);
+    return v;
+  }
+
+  async disableVoucher(actor: AgentRecord, code: unknown) {
+    await this.hub.billing.disableVoucher(code, actor.id);
+    await this.log(actor, 'voucher-disable', { id: String(code), name: String(code) });
+    return { ok: true };
   }
 
   private async billingWs(wsId: string) {

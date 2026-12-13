@@ -255,6 +255,7 @@ export class BillingStore {
     | { outcome: 'expired' }
     | { outcome: 'usage_limit' }
     | { outcome: 'overflow' }
+    | { outcome: 'workspace_only' }
   > {
     const ref = this.db.collection(VOUCHERS).doc(code);
     const redemption = ref.collection('redemptions').doc(ownerId);
@@ -263,6 +264,7 @@ export class BillingStore {
       const [voucherDoc, used, billingDoc] = await tx.getAll(ref, redemption, billingRef);
       const voucher = voucherDoc!.data() as CreditVoucher | undefined;
       if (!voucher) return { outcome: 'not_found' };
+      if (voucher.kind === 'comp') return { outcome: 'workspace_only' };
       if (used!.exists) return { outcome: 'already_used' };
       if (!voucher.active) return { outcome: 'disabled' };
       const now = new Date().toISOString();
@@ -946,7 +948,7 @@ export class BillingStore {
       if (ws?.plan === 'paid' && !ws.comp && ws.paddleSubscriptionId) throw new HubError('conflict', 'This workspace has a Paddle subscription; change it in Paddle');
       const patch: Record<string, unknown> =
         change.plan === 'comp'
-          ? { kind: 'workspace', plan: 'paid', comp: true, status: 'active', goodStanding: true, anchorAt: ws?.anchorAt ?? now.toISOString().slice(0, 10), lapsedAt: FieldValue.delete(), graceUntil: FieldValue.delete(), failedAt: FieldValue.delete(), cancelAt: FieldValue.delete(), canceledBy: FieldValue.delete(), compUntil: change.compUntil ?? FieldValue.delete() }
+          ? compPatch(ws, now, change.compUntil)
           : { kind: 'workspace', plan: 'free', comp: FieldValue.delete(), compUntil: FieldValue.delete(), status: FieldValue.delete(), goodStanding: FieldValue.delete(), ...(change.graceUntil ? { graceUntil: change.graceUntil, lapsedAt: FieldValue.delete() } : {}) };
       tx.set(ref, patch, { merge: true });
     });
@@ -962,6 +964,56 @@ export class BillingStore {
       const topupMicros = Math.max(0, before + micros);
       tx.set(ref, { kind: 'workspace', ...(b?.plan ? {} : { plan: 'free' }), topupMicros, updatedAt: now.toISOString() }, { merge: true });
       return { appliedMicros: topupMicros - before, topupMicros };
+    });
+  }
+
+  /**
+   * A workspace owner redeems a voucher for the workspace: credits go to its top-up balance (like `adminAddWsCredit`);
+   * comp months make a free workspace comp until now + N months, or push a dated comp's end out by N months.
+   * One redemption per workspace per voucher (`vouchers/{code}/redemptions/ws_{wsId}`).
+   */
+  async redeemWsVoucher(
+    wsId: string,
+    code: string,
+    now = new Date(),
+  ): Promise<
+    | { outcome: 'ok'; kind: 'credits'; creditsAdded: number; topupMicros: number }
+    | { outcome: 'ok'; kind: 'comp'; months: number; compUntil: string }
+    | { outcome: 'not_found' | 'already_used' | 'disabled' | 'expired' | 'usage_limit' | 'overflow' | 'not_workspace' | 'paddle_paid' | 'undated_comp' }
+  > {
+    const ref = this.db.collection(VOUCHERS).doc(code);
+    const redemption = ref.collection('redemptions').doc(`ws_${wsId}`);
+    const billingRef = this.col().doc(wsId);
+    return this.db.runTransaction(async (tx) => {
+      const [voucherDoc, used, billingDoc] = await tx.getAll(ref, redemption, billingRef);
+      const voucher = voucherDoc!.data() as CreditVoucher | undefined;
+      if (!voucher) return { outcome: 'not_found' };
+      if (used!.exists) return { outcome: 'already_used' };
+      if (!voucher.active) return { outcome: 'disabled' };
+      const at = now.toISOString();
+      if (at >= voucher.redeemBefore) return { outcome: 'expired' };
+      if (voucher.usedCount >= voucher.maxUses) return { outcome: 'usage_limit' };
+      const b = billingDoc!.data() as WorkspaceBilling | BillingRecord | undefined;
+      if (b && (b as WorkspaceBilling).kind !== 'workspace') return { outcome: 'not_workspace' };
+      const ws = b as WorkspaceBilling | undefined;
+      let result: { outcome: 'ok'; kind: 'credits'; creditsAdded: number; topupMicros: number } | { outcome: 'ok'; kind: 'comp'; months: number; compUntil: string };
+      if (voucher.kind === 'comp') {
+        if (ws?.plan === 'paid' && !ws.comp) return { outcome: 'paddle_paid' };
+        if (ws?.comp && !ws.compUntil) return { outcome: 'undated_comp' };
+        const from = new Date(Math.max(now.getTime(), ws?.compUntil ? Date.parse(ws.compUntil) : 0));
+        from.setUTCMonth(from.getUTCMonth() + voucher.months!);
+        const compUntil = from.toISOString();
+        tx.set(billingRef, { ...compPatch(ws, now, compUntil), updatedAt: at }, { merge: true });
+        result = { outcome: 'ok', kind: 'comp', months: voucher.months!, compUntil };
+      } else {
+        const topupMicros = (ws?.topupMicros ?? 0) + voucher.credits * CREDIT_MICROS;
+        if (!Number.isSafeInteger(topupMicros)) return { outcome: 'overflow' };
+        tx.set(billingRef, { kind: 'workspace', ...(ws?.plan ? {} : { plan: 'free' }), topupMicros, updatedAt: at }, { merge: true });
+        result = { outcome: 'ok', kind: 'credits', creditsAdded: voucher.credits, topupMicros };
+      }
+      tx.create(redemption, { wsId, kind: voucher.kind ?? 'credits', credits: voucher.credits, months: voucher.months ?? null, redeemedAt: at });
+      tx.update(ref, { usedCount: voucher.usedCount + 1 });
+      return result;
     });
   }
 
@@ -1241,4 +1293,9 @@ export class BillingStore {
       return { ok: false, error: (err as Error).message };
     }
   }
+}
+
+/** The fields that make a workspace comp (paid seats and limits, nothing billed), ending at `compUntil` (unset: never). */
+function compPatch(ws: WorkspaceBilling | undefined, now: Date, compUntil?: string): Record<string, unknown> {
+  return { kind: 'workspace', plan: 'paid', comp: true, status: 'active', goodStanding: true, anchorAt: ws?.anchorAt ?? now.toISOString().slice(0, 10), lapsedAt: FieldValue.delete(), graceUntil: FieldValue.delete(), failedAt: FieldValue.delete(), cancelAt: FieldValue.delete(), canceledBy: FieldValue.delete(), compUntil: compUntil ?? FieldValue.delete() }
 }
