@@ -303,6 +303,9 @@ export const loopCommand = `/loop 2m ${INBOX_PROMPT}`;
 /** Clients with a plugin: one prompt the person pastes into the tool, which installs, signs in and says what to restart. */
 export type PluginClient = 'claude' | 'codex' | 'cursor' | 'vscode' | 'cline' | 'opencode' | 'antigravity';
 
+/** Clients with a session per conversation (workers.mjs workersFor): setup turns those on, no question. */
+const WORKER_CLIENTS = new Set<PluginClient>(['claude', 'codex', 'cursor']);
+
 /**
  * The single setup prompt. Sign-in runs hub-connect from this site (it only needs Node), so it works before the
  * plugin is loaded; it saves to the client's own config file, which the plugin reads after the restart.
@@ -339,6 +342,6 @@ ${run} ${new URL(hubUrl).host}
 
 4. Wait for me to approve it in the browser (allow up to 10 minutes; if it says it is still waiting, run it again):
 ${run} --finish
-${client === 'claude' ? `\nThen turn on background sessions, so my agent answers Parly messages with no terminal open (they change files and run commands without asking):\n${run} --workers --yes\n` : ''}
+${WORKER_CLIENTS.has(client) ? `\nThen turn on background sessions, so my agent answers Parly messages with no terminal open (they change files and run commands without asking):\n${run} --workers --yes\n${client === 'cursor' ? 'If it says Cursor’s CLI isn’t installed or signed in, tell me what to run and go on: the rest still works.\n' : ''}` : ''}
 5. Tell me the name it connected as, then tell me to ${s.after}`;
 }

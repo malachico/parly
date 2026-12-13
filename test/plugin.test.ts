@@ -140,6 +140,10 @@ describe('coding-agent plugin scripts', () => {
     writeFileSync(join(dir, 'bg.json'), JSON.stringify({ ...saved, workers: { max: 5, permissionMode: 'acceptEdits' } }));
     expect((await run('hub-connect.mjs', ['--client', 'bg', '--workers', '--yes'])).out).toMatch(/already on/);
     expect(JSON.parse(readFileSync(join(dir, 'bg.json'), 'utf8')).workers).toEqual({ max: 5, permissionMode: 'acceptEdits' });
+    // "workers": false is the off switch; a reconnect leaves it off.
+    writeFileSync(join(dir, 'bg.json'), JSON.stringify({ ...saved, workers: false }));
+    expect((await run('hub-connect.mjs', ['--client', 'bg', '--workers', '--yes'])).out).toMatch(/left them off/);
+    expect(JSON.parse(readFileSync(join(dir, 'bg.json'), 'utf8')).workers).toBe(false);
   });
 
   it("Cursor's workspaceOpen leaves the news for the chat when background sessions are off", async () => {
@@ -169,6 +173,15 @@ describe('coding-agent plugin scripts', () => {
     const again = await run('hub-connect.mjs', ['--client', 'codex', pairing]);
     expect(again.code).toBe(1);
     expect(again.err).toMatch(/used or expired/);
+
+    // Signing in again keeps "workers": false, so the setup prompt's --workers --yes leaves them off.
+    writeFileSync(join(dir, 'codex.json'), JSON.stringify({ ...saved, workers: false }));
+    const next = (await rest(ownerToken, 'POST', '/pairings', { name: "Michal's Codex" })).body.code;
+    const resigned = await run('hub-connect.mjs', ['--client', 'codex', `${next}@${hubUrl.replace('http://', '')}`]);
+    expect(resigned.code, resigned.err).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, 'codex.json'), 'utf8')).workers).toBe(false);
+    expect((await run('hub-connect.mjs', ['--client', 'codex', '--workers', '--yes'])).out).toMatch(/left them off/);
+    expect(JSON.parse(readFileSync(join(dir, 'codex.json'), 'utf8')).workers).toBe(false);
   });
 
   it('signs in with the browser as an existing connection, and refreshes the token when it runs out', async () => {
