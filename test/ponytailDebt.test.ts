@@ -112,14 +112,20 @@ function parseLedger(md: string): { keys: string[]; noTrigger: number } {
 test('every ponytail: shortcut is listed in docs/ponytail-debt.md', () => {
   const ledger = readFileSync('docs/ponytail-debt.md', 'utf8');
   const fromCode = scanTree();
-  const { keys: allDoc, noTrigger } = parseLedger(ledger);
+  const { keys: allDoc } = parseLedger(ledger);
   // The public mirror strips private files (scripts/public-tree.sh); their rows can't be checked there.
   // Only filter on that stripped tree, so the private repo still catches stale rows.
   const stripped = !existsSync('scripts/deploy.sh');
   const fromDoc = stripped ? allDoc.filter((k) => existsSync(k.split('\t')[0]!)) : allDoc;
   expect(fromDoc).toEqual(fromCode);
-  if (stripped) return;
-  expect(ledger).toMatch(
-    new RegExp(`\\*\\*${fromCode.length} markers, ${noTrigger} with no trigger\\.\\*\\*`),
-  );
+});
+
+/**
+ * The count a review asks about, derived rather than kept in the ledger: a written total is one line every
+ * marker-changing PR has to edit, so parallel PRs always collide on it (and a stale one silently lies).
+ */
+test('counts the debt', () => {
+  const { noTrigger } = parseLedger(readFileSync('docs/ponytail-debt.md', 'utf8'));
+  console.log(`ponytail debt: ${scanTree().length} markers, ${noTrigger} with no trigger.`);
+  expect(noTrigger).toBeGreaterThanOrEqual(0);
 });

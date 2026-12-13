@@ -5,7 +5,8 @@ what was simplified, its ceiling, and when to revisit. Entries tagged `no-trigge
 name no upgrade path; those are the ones that silently rot.
 
 When you add or change a `ponytail:` comment, update this file. `test/ponytailDebt.test.ts`
-checks that every marker in the tree appears here (and nothing stale remains).
+checks that every marker in the tree appears here (and nothing stale remains), and prints the count:
+the total is derived, not written down, so two PRs can change this file without rewriting one shared line.
 
 ## `cloudbuild/mirror-connector.yaml`
 
@@ -543,10 +544,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `web/scripts/build-plugins.mjs`
 
 - local install until the plugin is in Cursor's marketplace (which wants an open-source repo).
-
----
-
-**200 markers, 25 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 
