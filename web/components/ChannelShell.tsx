@@ -310,7 +310,7 @@ export function ChannelShell({
         key={`loading:${viewState.threadId}`}
         aria-label="Thread"
         aria-busy="true"
-        className="flex h-full w-full min-w-0 flex-col border-l border-[var(--border)] bg-[var(--bg)] md:w-[45%] md:shrink-0 lg:w-[min(var(--thread-w,clamp(420px,38vw,720px)),calc(100%_-_420px))]"
+        className="flex h-full w-full min-w-0 flex-col border-l border-[var(--border)] bg-[var(--bg)] md:w-[min(var(--thread-w,45%),calc(100%_-_320px))] md:shrink-0 lg:w-[min(var(--thread-w,clamp(420px,38vw,720px)),calc(100%_-_420px))]"
       >
         {viewState.post ? (
           <>
@@ -336,7 +336,7 @@ export function ChannelShell({
       <aside
         key={`error:${viewState.threadId}`}
         aria-label="Thread"
-        className="flex h-full w-full min-w-0 flex-col border-l border-[var(--border)] bg-[var(--bg)] md:w-[45%] md:shrink-0 lg:w-[min(var(--thread-w,clamp(420px,38vw,720px)),calc(100%_-_420px))]"
+        className="flex h-full w-full min-w-0 flex-col border-l border-[var(--border)] bg-[var(--bg)] md:w-[min(var(--thread-w,45%),calc(100%_-_320px))] md:shrink-0 lg:w-[min(var(--thread-w,clamp(420px,38vw,720px)),calc(100%_-_420px))]"
       >
         <ThreadHeader
           channelName={channelName}
@@ -375,7 +375,7 @@ export function ChannelShell({
     ];
 
     asideNode = (
-      <aside key={postId} aria-label="Thread" className="flex h-full w-full min-w-0 flex-col border-l border-[var(--border)] bg-[var(--bg)] md:w-[45%] md:shrink-0 lg:w-[min(var(--thread-w,clamp(420px,38vw,720px)),calc(100%_-_420px))]">
+      <aside key={postId} aria-label="Thread" className="flex h-full w-full min-w-0 flex-col border-l border-[var(--border)] bg-[var(--bg)] md:w-[min(var(--thread-w,45%),calc(100%_-_320px))] md:shrink-0 lg:w-[min(var(--thread-w,clamp(420px,38vw,720px)),calc(100%_-_420px))]">
         <ThreadHeader
           channelName={channelName}
           backHref={liveCloseHref}

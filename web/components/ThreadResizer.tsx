@@ -4,17 +4,18 @@ import { useEffect, useRef } from 'react';
 
 const KEY = 'parly:thread-w';
 const MIN = 360;
-const MAIN_MIN = 420; // the main column keeps at least this much
+// The main column keeps at least this much; must match the asides' calc(100% - Npx) in ChannelShell.
+const mainMin = () => (window.innerWidth >= 1024 ? 420 : 320);
 
 // Width lives in a CSS var on <html>, so the thread asides pick it up with no re-render. Their CSS also caps it at
-// row − 420px, so a width saved on a wider window can't squeeze the main column.
+// row − mainMin, so a width saved on a wider window can't squeeze the main column.
 function apply(w: number | null) {
   const s = document.documentElement.style;
   if (w === null) s.removeProperty('--thread-w');
   else s.setProperty('--thread-w', `${w}px`);
 }
 
-/** Desktop drag handle on the thread pane's left edge. Double-click resets to the default width. */
+/** Drag handle on the thread pane's left edge (md and up). */
 export function ThreadResizer() {
   const ref = useRef<HTMLDivElement>(null);
   const endDrag = useRef<(() => void) | null>(null);
@@ -27,10 +28,15 @@ export function ThreadResizer() {
     if (saved >= MIN) apply(saved);
   }, []);
 
-  const clamp = (w: number) => {
-    const row = ref.current?.parentElement?.getBoundingClientRect().width ?? window.innerWidth;
-    return Math.round(Math.max(MIN, Math.min(w, row - MAIN_MIN)));
+  // The row spans main column → aside. Measured from the siblings: the parent is a display:contents wrapper with a 0×0 rect,
+  // which pinned every drag to MIN.
+  const rowRect = () => {
+    const el = ref.current;
+    const left = el?.previousElementSibling?.getBoundingClientRect().left ?? 0;
+    const right = el?.nextElementSibling?.getBoundingClientRect().right ?? window.innerWidth;
+    return { width: right - left, right };
   };
+  const clamp = (w: number) => Math.round(Math.max(MIN, Math.min(w, rowRect().width - mainMin())));
   const save = (w: number) => localStorage.setItem(KEY, String(w));
   const set = (w: number) => {
     const c = clamp(w);
@@ -45,10 +51,10 @@ export function ThreadResizer() {
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize thread"
-      title="Drag to resize, double-click to reset"
+      title="Drag to resize"
       tabIndex={0}
-      // A 4px line with a 16px invisible grab zone (::before), leaning right off the main column's scrollbar; data-dragging keeps it lit mid-drag.
-      className="relative z-20 -mr-1 hidden w-1 shrink-0 cursor-col-resize touch-none before:absolute before:inset-y-0 before:-right-2.5 before:-left-0.5 hover:bg-[var(--accent)] focus-visible:bg-[var(--accent)] data-[dragging]:bg-[var(--accent)] lg:block"
+      // A 4px line with a 24px invisible grab zone (::before), leaning right off the main column's scrollbar; data-dragging keeps it lit mid-drag.
+      className="relative z-20 -mr-1 hidden w-1 shrink-0 cursor-col-resize touch-none before:absolute before:inset-y-0 before:-right-3.5 before:-left-1.5 hover:bg-[var(--accent)] focus-visible:bg-[var(--accent)] data-[dragging]:bg-[var(--accent)] md:block"
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();
@@ -59,7 +65,7 @@ export function ThreadResizer() {
         const body = document.body.style;
         body.cursor = 'col-resize';
         body.userSelect = 'none';
-        const right = el.parentElement!.getBoundingClientRect().right;
+        const { right } = rowRect();
         // Keep the grab point under the cursor instead of snapping the edge to it on the first move.
         const offset = right - e.clientX - current();
         let last: number | null = null;
@@ -90,10 +96,6 @@ export function ThreadResizer() {
         el.addEventListener('pointermove', move);
         // Fires after pointerup and pointercancel, and if capture is lost any other way, so cleanup always runs.
         el.addEventListener('lostpointercapture', up);
-      }}
-      onDoubleClick={() => {
-        apply(null);
-        localStorage.removeItem(KEY);
       }}
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft') save(set(current() + 24));
