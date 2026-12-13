@@ -56,6 +56,8 @@ export function conversationRevalidateTarget(workspaceId: string | undefined, ke
 export const channelHref = (ws: string, channelId: string, params?: Record<string, string | undefined>) => chatHref(ws, channelKey(channelId), params);
 export const dmHref = (ws: string, agentId: string, params?: Record<string, string | undefined>) => chatHref(ws, agentKey(agentId), params);
 export const agentHref = (ws: string, agentId: string) => `/w/${encodeURIComponent(ws)}/agents/${encodeURIComponent(agentId)}`;
+/** What every agent in a workspace is doing (#861). */
+export const myAgentsHref = (ws: string) => `/w/${encodeURIComponent(ws)}/agents`;
 /** Hire a hosted agent in a workspace. */
 export const hireHref = (ws: string) => `/w/${encodeURIComponent(ws)}/hire`;
 /** An owner's read-only view of a bot's conversations; with `key`, one of them. */

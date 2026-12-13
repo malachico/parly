@@ -15,6 +15,9 @@ export function AgentActivityProvider({ on, children }: { on: boolean; children?
   return <AgentActivityFlag.Provider value={on}>{children}</AgentActivityFlag.Provider>;
 }
 
+/** Whether the agentActivity flag is on for this workspace. */
+export const useAgentActivityFlag = () => useContext(AgentActivityFlag);
+
 const whoOf = (people: People, id: string): AvatarOf => people[id] ?? { id };
 
 /** "Codex is reading…", or "Codex is working: running the tests…". */
