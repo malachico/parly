@@ -143,7 +143,7 @@ describe('triggers', () => {
     const ws = await hub.registry.createWorkspace(person, 'Dana team');
     const agent = await hub.createCloudAgent((person = (await hub.registry.get(person.id))!), { name: 'Mail', workspaceId: ws.id });
     person = (await hub.registry.get(person.id))!;
-    await hub.triggerService.createTrigger(person, agent.id, { kind: 'gmail', from: 'acme.test' });
+    const trigger = await hub.triggerService.createTrigger(person, agent.id, { kind: 'gmail', from: 'acme.test' });
     const event = (id: string) => ({ id, type: 'composio.trigger.message', metadata: { trigger_id: 'ti_dm' }, data: { sender: 'Boss <boss@acme.test>', subject: 'Invoice', message_text: 'Numbers?' } });
 
     expect(await hub.triggerService.onComposioEvent(event('d1'))).toBe('delivered');
@@ -151,6 +151,13 @@ describe('triggers', () => {
     const dm = `dm:${[person.id, agent.id].sort().join('_')}`;
     expect((await hub.chat.page(person, dm, 10)).messages.filter((m) => m.meta?.webhook)).toHaveLength(1);
     expect((await hub.llm.store.wsView(ws.id)).usedMicros).toBe(CREDIT_MICROS / 10);
+
+    // No workspace left that they share: skipped (and logged), not posted or billed.
+    await hub.registry.workspaceCol.doc(ws.id).update({ archived: true });
+    expect(await hub.triggerService.onComposioEvent(event('d2'))).toBe('filtered');
+    expect((await hub.chat.page(person, dm, 10)).messages.filter((m) => m.meta?.webhook)).toHaveLength(1);
+    expect((await hub.llm.store.wsView(ws.id)).usedMicros).toBe(CREDIT_MICROS / 10);
+    expect((await hub.triggers.history(trigger.id))[0]).toMatchObject({ outcome: 'skipped', why: 'no workspace you and the agent share' });
   });
 
   it('triggers sharing one Composio trigger each get the email, and Composio stops watching only when the last goes', async () => {
