@@ -207,10 +207,14 @@ export class Pusher {
       },
     };
     // Throws when the agent can't be reached: the queue tries again later, from the same cursor.
-    // It's working on an answer from here until it posts one (or passes).
-    await this.chat.activity
-      ?.set(agent.id, conversation.id, 'working', { source: 'push', run: { runId: newest.id, runUntilMs: Date.now() + (this.opts.turnDeadlineMs ?? 0) + POLL_FOR_MS } })
-      .catch((err) => console.error('activity not recorded', err));
+    // It's working on an answer from here until it posts one (or passes). A cloud agent's run starts "Thinking" (#861 A6).
+    const activity = this.chat.activity;
+    if (activity) {
+      const text = agent.cloud && (await activity.on().catch(() => false)) ? 'Thinking' : undefined;
+      await activity
+        .set(agent.id, conversation.id, 'working', { source: 'push', ...(text ? { text } : {}), run: { runId: newest.id, runUntilMs: Date.now() + (this.opts.turnDeadlineMs ?? 0) + POLL_FOR_MS } })
+        .catch((err) => console.error('activity not recorded', err));
+    }
     await this.chat.store.sending(agent.id, conversation.id, newest.seq);
     const signal = AbortSignal.any([this.stopping.signal, ...(this.opts.turnDeadlineMs ? [AbortSignal.timeout(this.opts.turnDeadlineMs)] : [])]);
     const result = await this.forwarder.send(agent, outgoing, signal).catch(async (err) => {

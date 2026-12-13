@@ -15,6 +15,7 @@ import type { WebSearch } from './webSearch.js';
 import type { ForwardResult, Forwarder } from './forward.js';
 import { compactArgs, type KnownTool } from './toolUsage.js';
 import type { AppAccounts } from './appAccounts.js';
+import { CHANGE_GAP_MS, type SetResult } from '../chat/activity.js';
 import { PICKED_RESULT_MAX, appsOf, compact, hasGitHubToolkit, useAppTool, writeApps, type Attachment } from './cloudTools.js';
 
 // Tools safe to run again if Cloud Tasks replays the whole turn: reads and idempotent/keyed calls. Anything NOT here is
@@ -59,6 +60,8 @@ interface CloudAgentOptions {
   githubInstalls?: { forOwner(ownerId: string): Promise<GitHubInstall | undefined> };
   /** A line in the agent's day (a tool it ran), written by the hub. */
   onActivity?: (agentId: string, text: string, conversationId: string) => void;
+  /** What it's doing now (#861 A6): "Thinking", or a tool's label. Written as a tool signal, through the write limit. */
+  onStep?: (agentId: string, conversationId: string, text: string) => Promise<SetResult>;
   /** A run of one of its owner's apps' tools (counted per agent and app). */
   onToolUse?: (ownerId: string, agentId: string, toolkit: string, tool: string, ok: boolean) => void;
   /** The tools each agent found before (find_tools), so a later turn runs them without looking again. */
@@ -141,6 +144,92 @@ export function compactHistory<T extends { text: string }>(earlier: T[]): T[] {
 }
 
 /** Most model calls in one turn segment before checking progress / auto-continuing. */
+/** What a cloud agent is shown doing while a tool runs (#861 label table). */
+const TOOL_LABELS: Record<string, string> = {
+  read_thread: 'Reading the thread',
+  parly_read_channel: 'Reading the channel',
+  get_file: 'Reading a file',
+  room_document: 'Reading a file',
+  web_search: 'Searching the web',
+  related: 'Looking up past decisions',
+  find_decisions: 'Looking up past decisions',
+  upload_file: 'Uploading a file',
+  create_upload: 'Uploading a file',
+  find_tools: 'Looking for tools',
+};
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** A tool call's label: from the table, else "Using {app}" for an app's tool, else "Using {tool}". */
+export function toolLabel(name: string, args: Record<string, unknown>, apps: string[]): string {
+  const slug = name === 'run_tool' ? String(args.tool ?? '') : name;
+  if (TOOL_LABELS[slug]) return TOOL_LABELS[slug];
+  if (name.startsWith('github_')) return 'Using GitHub';
+  const app = name === 'run_tool' ? toolkitOf(slug, apps) : undefined;
+  if (app) return `Using ${capital(app.toLowerCase())}`;
+  return `Using ${slug.toLowerCase().replace(/_/g, ' ') || 'a tool'}`;
+}
+
+/**
+ * A run's steps, sent through the write limit (#861 A10). A step inside the change gap of the last one shown is not
+ * sent; the newest such one is kept and sent once the gap passes (one timer, one trailing write). Its write goes through
+ * the same filter as any tool signal, so after the run's clear it does nothing.
+ */
+export class RunSteps {
+  private shown: string;
+  private shownAt: number;
+  private pending?: string;
+  private timer?: ReturnType<typeof setTimeout>;
+  private stopped = false;
+  constructor(
+    private readonly send: (text: string) => Promise<SetResult>,
+    first = 'Thinking',
+  ) {
+    this.shown = first;
+    this.shownAt = Date.now();
+  }
+
+  step(text: string): void {
+    if (this.stopped) return;
+    if (text === this.shown) {
+      this.pending = undefined;
+      return;
+    }
+    if (Date.now() - this.shownAt < CHANGE_GAP_MS) {
+      this.hold(text, this.shownAt + CHANGE_GAP_MS - Date.now());
+      return;
+    }
+    this.pending = undefined;
+    void this.write(text, false);
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.pending = undefined;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  private async write(text: string, trailing: boolean): Promise<void> {
+    const result = await this.send(text).catch((): SetResult => 'dropped');
+    if (result === 'written') {
+      this.shown = text;
+      this.shownAt = Date.now();
+    } else if (result === 'limited' && !trailing) this.hold(text, CHANGE_GAP_MS); // another write was newer
+  }
+
+  private hold(text: string, ms: number): void {
+    this.pending = text;
+    if (this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      const next = this.pending;
+      this.pending = undefined;
+      if (next && !this.stopped && next !== this.shown) void this.write(next, true);
+    }, Math.max(0, ms));
+    this.timer.unref?.();
+  }
+}
+
 export const MAX_ROUNDS = 15;
 /** Hard per-task max-rounds circuit breaker across auto-continued turn segments. */
 export const TASK_MAX_ROUNDS = 60;
@@ -549,6 +638,8 @@ export class CloudAgents {
     let nudgedContinue = false;
     // It posted part of its answer with its own tool, then failed: the push queue counts a turn it posted in as answered,
     // so a rethrow would leave the fragment standing as the whole answer. Say so instead. Nothing posted: rethrow and retry.
+    const onStep = this.opts.onStep;
+    const runSteps = conversationId && onStep ? new RunSteps((text) => onStep(agent.id, conversationId, text)) : undefined;
     try {
       for (let totalRounds = 0; totalRounds < taskMaxRounds; totalRounds++, turnRounds++) {
         signal?.throwIfAborted();
@@ -574,6 +665,7 @@ export class CloudAgents {
               : await this.opts.meter.stopText(turnPayer, fromId, 'Parly credits or the public showcase budget are used up, so I stopped before another model call.'),
           );
         if (totalRounds === 0) roundHasCredits = Promise.resolve(true);
+        else runSteps?.step('Thinking');
         const res = await this.fetchImpl(url, {
           method: 'POST',
           headers: { authorization: `Bearer ${await this.token()}`, 'content-type': 'application/json' },
@@ -666,6 +758,7 @@ export class CloudAgents {
           if (!RETRY_SAFE_TOOLS.has(call!.name)) mutated = true;
           const args = call!.args ?? {};
           const slug = call!.name === 'run_tool' ? String(args.tool ?? '') : '';
+          runSteps?.step(toolLabel(call!.name, args, apps));
           const use = () => this.useTool(agent.id, owner, apps, write, githubEnabled, call!.name, args, { award: awardEnabled, fetch: fetchUrlEnabled, recipientId: showcaseRecipientId, key: messageId }, { payer: turnPayer, agentId: agent.id, meterOpts, ...(wsId ? { wsId } : {}) }, roundCredits);
           const run = isPublicTurn && (call!.name === 'parly_read_channel' || ON_DEMAND_PARLY_TOOLS.has(slug))
             ? Promise.resolve({ ok: false, error: 'Not available in a public conversation.' })
@@ -720,6 +813,8 @@ export class CloudAgents {
       if (timedOut) return reply(`I'm still working on this but ran out of time for this turn${incomplete}. Say 'continue' and I'll pick it up from there.`);
       console.error(`cloud agent ${agent.id}: failed partway through the turn`, err);
       return reply(`I hit an error partway through${incomplete}. Say 'continue' and I'll pick it up from there.`);
+    } finally {
+      runSteps?.stop();
     }
   }
 

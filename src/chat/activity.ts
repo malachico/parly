@@ -60,6 +60,31 @@ export const ACTIVITY_TEXT_MAX = 120;
 export const HANDOVER_RUN_MS = 5 * 60_000;
 /** Fresh: written within this long (dots bounce; where a tool-run log goes). Older but still live is quiet. */
 export const FRESH_MS = 5 * 60_000;
+/**
+ * The write limit (#861 A10), flag on, for hub-made signals (tool) on a live doc: a new text needs the last write
+ * this old, the same text this old. Part of the same transaction as the write, so it holds across instances; a
+ * signal that misses it is dropped, never held.
+ */
+export const CHANGE_GAP_MS = 3_000;
+export const SAME_GAP_MS = 60_000;
+
+/** What a signal did: written, dropped by the write limit (worth one later try), or dropped for good. */
+export type SetResult = 'written' | 'limited' | 'dropped';
+
+/** activity_writes_total, by source (clear for ends), since boot; logged once a minute when it moved. */
+const writes: Record<string, number> = {};
+let logged = '';
+let flusher: ReturnType<typeof setInterval> | undefined;
+const count = (source: string): void => {
+  writes[source] = (writes[source] ?? 0) + 1;
+  flusher ??= setInterval(() => {
+    const now = JSON.stringify(writes);
+    if (now !== logged) console.log(JSON.stringify({ event: 'activity_writes_total', counts: writes }));
+    logged = now;
+  }, 60_000);
+  flusher.unref?.();
+};
+export const activityWritesTotal = (): Readonly<Record<string, number>> => ({ ...writes });
 
 const live = (a: ActivityDoc | undefined, now: number): a is ActivityDoc => !!a && a.untilMs > now;
 /** Still inside a hub-given run, whatever its state's TTL says. */
@@ -79,7 +104,8 @@ export class Activity {
     this.enabled = opts.enabled;
   }
 
-  private async on(): Promise<boolean> {
+  /** The agentActivity flag, cached. */
+  async on(): Promise<boolean> {
     if (!this.enabled) return false;
     const now = Date.now();
     if (!this.flag || now - this.flag.atMs >= FLAG_CACHE_MS) {
@@ -111,25 +137,36 @@ export class Activity {
       if ((opts.only && a.conversationId !== opts.only) || (opts.runId !== undefined && (a.runId ?? '') !== opts.runId)) return undefined;
       return { ...a, atMs: Math.max(now, a.atMs), untilMs: 0, runUntilMs: 0 };
     });
-    if (done) changed({ ...done, activity: true });
+    if (!done) return;
+    count('clear');
+    changed({ ...done, activity: true });
   }
 
   /**
    * A signal: `run` marks a handover (wake, inbox, push), which starts a run and is the only thing that sets the
    * run fields. Starts a new doc (or revives a dead one, `sinceMs` from now); a signal older than the doc's last
-   * write is dropped. tool signals (PR 3) only update a live, fresh doc: they never revive a quiet one.
+   * write is dropped. tool signals only update a live, fresh doc: they never revive a quiet one; flag on, they
+   * also pass the write limit.
    */
-  async set(agentId: string, conversationId: string, state: ActivityState, opts: { source: ActivitySource; text?: string; run?: ActivityRun }): Promise<void> {
+  async set(agentId: string, conversationId: string, state: ActivityState, opts: { source: ActivitySource; text?: string; run?: ActivityRun }): Promise<SetResult> {
     const at = Date.now();
     const p = parseKey(conversationId);
     const ttl = await this.ttls();
     const flagOn = await this.on();
+    let limited = false;
     const written = await this.store.mutateActivity(this.docId(agentId, conversationId), (cur) => {
       const now = Date.now();
       if (cur && cur.atMs > at) return undefined;
       // Inside its run counts as going too: a set_status at minute 3 of a 5 min inbox run keeps sinceMs.
       const going = live(cur, now) || inRun(cur, now);
       if (opts.source === 'tool' && !(live(cur, now) && (!flagOn || isFresh(cur, now)))) return undefined;
+      if (flagOn && opts.source === 'tool' && !opts.run && live(cur, now)) {
+        const text = opts.text?.slice(0, ACTIVITY_TEXT_MAX) ?? '';
+        if (now - cur.atMs < (text === (cur.text ?? '') ? SAME_GAP_MS : CHANGE_GAP_MS)) {
+          limited = true;
+          return undefined;
+        }
+      }
       const run = opts.run
         ? { askedAtMs: now, runUntilMs: opts.run.runUntilMs, runId: opts.run.runId }
         : { askedAtMs: cur?.askedAtMs ?? 0, runUntilMs: cur?.runUntilMs ?? 0, runId: cur?.runId ?? '' };
@@ -146,10 +183,21 @@ export class Activity {
         ...run,
       };
     });
-    if (!written) return;
+    if (!written) return limited ? 'limited' : 'dropped';
+    count(opts.source);
     changed({ ...written, activity: true });
     // Moved into a thread: what it was doing on the channel itself (woken for the post, reading it) is superseded.
     if (p.kind === 'thread') await this.expire(this.docId(agentId, channelKey(p.channelId)));
+    return 'written';
+  }
+
+  /**
+   * A cloud run's step (#861 A6): "Thinking" or a tool's label, as a tool signal, so it only updates a live, fresh
+   * doc and passes the write limit. Flag off: nothing.
+   */
+  async step(agentId: string, conversationId: string, text: string): Promise<SetResult> {
+    if (!(await this.on())) return 'dropped';
+    return this.set(agentId, conversationId, 'working', { source: 'tool', text });
   }
 
   /** Still at it (a long task being polled): keeps the state and its words alive longer. After a clear it's a no-op. */

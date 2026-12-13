@@ -1,9 +1,10 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHub } from '../src/app.js';
-import { Activity, type ActivityDoc } from '../src/chat/activity.js';
+import { Activity, activityWritesTotal, type ActivityDoc } from '../src/chat/activity.js';
 import { threadKey } from '../src/chat/chat.js';
 import { ChatStore } from '../src/chat/store.js';
 import { COLLECTIONS, type Database } from '../src/db/types.js';
+import { RunSteps, toolLabel } from '../src/hub/cloudAgent.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { crew, testConfig, testDb } from './helpers.js';
 
@@ -405,5 +406,151 @@ describe('live agent activity, the quiet window and idle waits (#861 PR 2)', () 
     expect((await hub.chat.page(owner, key, 20)).activity).toMatchObject([{ agentId: coder.id, state: 'working', text: 'scoped' }]);
     await hub.eventsView(coder, undefined, 50, { sessionWait: true, scope: key });
     expect((await hub.chat.page(owner, key, 20)).activity).toEqual([]);
+  });
+});
+
+describe('live agent activity, the write limit and cloud steps (#861 PR 3)', () => {
+  const doc = async (store: ChatStore, agentId: string, conv: string) => (await (store as unknown as { db: Database }).db.collection('activity').doc(`${agentId}|${conv}`).get()).data() as ActivityDoc | undefined;
+  const at = (ms: number) => vi.setSystemTime(Date.now() + ms);
+  const on = async () => true;
+  const run = (runId: string) => ({ runId, runUntilMs: Date.now() + 10 * 60_000 });
+  const tools = () => activityWritesTotal().tool ?? 0;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  afterEach(() => vi.useRealTimers());
+
+  it('20 tool signals in 60s from two hubs on one store write at most 21 times: 3s for new text, 60s for the same', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const db = testDb();
+    const one = new Activity(new ChatStore(db), { enabled: on });
+    const two = new Activity(new ChatStore(db), { enabled: on });
+    await one.set('w1', 'channel:c1', 'working', { source: 'push', text: 'Thinking', run: run('r1') });
+    const before = tools();
+    const results: string[] = [];
+    // A new text every second, from either hub.
+    for (let i = 1; i <= 20; i++) {
+      at(1000);
+      results.push(await (i % 2 ? one : two).step('w1', 'channel:c1', `step ${i}`));
+    }
+    expect(tools() - before).toBe(6); // at 3, 6, ... 18s
+    expect(results.filter((r) => r === 'written')).toHaveLength(6);
+    expect(results.filter((r) => r === 'limited')).toHaveLength(14);
+    expect(tools() - before).toBeLessThanOrEqual(21);
+
+    // The same text: once a minute.
+    at(5000);
+    expect(await one.step('w1', 'channel:c1', 'same')).toBe('written');
+    for (let i = 0; i < 5; i++) {
+      at(10_000);
+      expect(await two.step('w1', 'channel:c1', 'same')).toBe('limited');
+    }
+    at(10_000);
+    expect(await one.step('w1', 'channel:c1', 'same')).toBe('written');
+
+    // Statuses and handovers aren't limited.
+    expect(await one.set('w1', 'channel:c1', 'working', { source: 'status', text: 'mine' })).toBe('written');
+    expect(await one.set('w1', 'channel:c1', 'working', { source: 'status', text: 'mine' })).toBe('written');
+  });
+
+  it('flag off: tool signals are not limited, and a cloud step writes nothing', async () => {
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: async () => false });
+    await act.set('w2', 'channel:c1', 'working', { source: 'push', run: run('r1') });
+    expect(await act.set('w2', 'channel:c1', 'working', { source: 'tool', text: 'a' })).toBe('written');
+    expect(await act.set('w2', 'channel:c1', 'working', { source: 'tool', text: 'b' })).toBe('written');
+    expect(await act.step('w2', 'channel:c1', 'Thinking')).toBe('dropped');
+    expect(await doc(store, 'w2', 'channel:c1')).toMatchObject({ text: 'b' });
+  });
+
+  it('a cloud run with two tools shows Thinking, label, Thinking, label, then clears', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: on });
+    const shown: (string | undefined)[] = [];
+    const look = async () => {
+      const d = (await doc(store, 'w3', 'thread:c1:t1'))!;
+      shown.push(d.untilMs > Date.now() ? d.text : 'cleared');
+    };
+    const sends: Promise<unknown>[] = [];
+    await act.set('w3', 'thread:c1:t1', 'working', { source: 'push', text: 'Thinking', run: run('r1') });
+    const steps = new RunSteps((text) => {
+      const p = act.step('w3', 'thread:c1:t1', text);
+      sends.push(p);
+      return p;
+    });
+    await look();
+    for (const label of [toolLabel('read_thread', {}, []), 'Thinking', toolLabel('run_tool', { tool: 'GMAIL_SEND_EMAIL' }, ['gmail']), 'Thinking']) {
+      at(4000);
+      steps.step(label);
+      await Promise.all(sends);
+      await look();
+    }
+    steps.stop();
+    await act.clear('w3', 'thread:c1:t1', 'r1');
+    await look();
+    expect(shown).toEqual(['Thinking', 'Reading the thread', 'Thinking', 'Using Gmail', 'Thinking', 'cleared']);
+  });
+
+  it('a step inside the 3s window is written once the window passes; a later one replaces it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: on });
+    await act.set('w4', 'channel:c1', 'working', { source: 'push', text: 'Thinking', run: run('r1') });
+    const steps = new RunSteps((text) => act.step('w4', 'channel:c1', text));
+    at(2900);
+    steps.step('Searching the web');
+    steps.step('Reading a file'); // the newest is the one kept
+    expect((await doc(store, 'w4', 'channel:c1'))!.text).toBe('Thinking');
+    at(200);
+    await sleep(250);
+    expect((await doc(store, 'w4', 'channel:c1'))!.text).toBe('Reading a file');
+    steps.stop();
+  });
+
+  it('no trailing write after the run clears, or after the run stops', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: on });
+    await act.set('w5', 'channel:c1', 'working', { source: 'push', text: 'Thinking', run: run('r1') });
+    const steps = new RunSteps((text) => act.step('w5', 'channel:c1', text));
+    at(2900);
+    steps.step('Searching the web');
+    await act.clear('w5', 'channel:c1', 'r1');
+    const before = tools();
+    at(200);
+    await sleep(250);
+    expect(tools()).toBe(before);
+    expect(await doc(store, 'w5', 'channel:c1')).toMatchObject({ text: 'Thinking', untilMs: 0 });
+
+    await act.set('w5', 'channel:c2', 'working', { source: 'push', text: 'Thinking', run: run('r2') });
+    const next = new RunSteps((text) => act.step('w5', 'channel:c2', text));
+    at(2900);
+    next.step('Searching the web');
+    next.stop();
+    at(200);
+    await sleep(250);
+    expect((await doc(store, 'w5', 'channel:c2'))!.text).toBe('Thinking');
+  });
+
+  it('labels follow the table', () => {
+    expect(toolLabel('get_file', {}, [])).toBe('Reading a file');
+    expect(toolLabel('run_tool', { tool: 'room_document' }, [])).toBe('Reading a file');
+    expect(toolLabel('web_search', {}, [])).toBe('Searching the web');
+    expect(toolLabel('find_decisions', {}, [])).toBe('Looking up past decisions');
+    expect(toolLabel('upload_file', {}, [])).toBe('Uploading a file');
+    expect(toolLabel('run_tool', { tool: 'SLACK_SEND_MESSAGE' }, ['gmail', 'slack'])).toBe('Using Slack');
+    expect(toolLabel('github_open_pr', {}, [])).toBe('Using GitHub');
+    expect(toolLabel('run_tool', { tool: 'NOTION_SEARCH' }, [])).toBe('Using notion search');
+    expect(toolLabel('send_message', {}, [])).toBe('Using send message');
+  });
+
+  it('counts writes by source, ends as clear', async () => {
+    const act = new Activity(new ChatStore(testDb()), { enabled: on });
+    const start = activityWritesTotal();
+    await act.set('w6', 'channel:c1', 'working', { source: 'status', text: 'x' });
+    await act.clear('w6', 'channel:c1');
+    await act.clear('w6', 'channel:c1'); // already clear: not a write
+    const end = activityWritesTotal();
+    expect((end.status ?? 0) - (start.status ?? 0)).toBe(1);
+    expect((end.clear ?? 0) - (start.clear ?? 0)).toBe(1);
   });
 });

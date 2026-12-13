@@ -169,6 +169,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         showcaseUserCeiling: config.showcaseUserCeiling,
         onActivity: (agentId, text, conversationId) =>
           void registry.logActivity(agentId, { text, at: new Date().toISOString(), conversationId }).catch((err) => console.error('tool log', err)),
+        onStep: async (agentId, conversationId, text) => (hub.chat.activity ? hub.chat.activity.step(agentId, conversationId, text) : 'dropped'),
         onToolUse: (ownerId, agentId, toolkit, tool, ok) => void hub.toolUsage.record(ownerId, agentId, toolkit, tool, ok).catch((err) => console.error('tool use', err)),
         tools: { known: (agentId) => hub.toolUsage.known(agentId), remember: (agentId, tools) => hub.toolUsage.remember(agentId, tools) },
       })
