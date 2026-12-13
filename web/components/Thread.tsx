@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { QuotePreview, QuoteReplyTarget } from '@/components/MessageQuote';
 import { memo } from 'react';
 import { Avatar, type AvatarOf, type People } from '@/components/Avatar';
+import { ActivityRow } from '@/components/ActivityBar';
 import { Clamp } from '@/components/Clamp';
 import { ImagePreview } from '@/components/ImagePreview';
 import { Markdown, type Mentioned } from '@/components/Markdown';
@@ -84,7 +85,6 @@ export function Timeline({
         const threadAct = (activity ?? []).filter(
           (a) =>
             a.agentId !== meId &&
-            (a.state === 'reading' || a.state === 'working') &&
             (a.thread === m.id || (!a.thread && isLast && filter !== 'done')),
         );
         const seenIds = (marks.get(m.id) ?? []).filter((id) => !activeIds.has(id));
@@ -184,12 +184,7 @@ const TimelineItem = memo(function TimelineItem({
           )
         }
       >
-        {(seenIds.length > 0 || threadAct.length > 0) && (
-          <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
-            <SeenBy ids={seenIds} people={people} ws={ws} />
-            <ActivityBar items={threadAct} people={people} hrefBase={channel ? hrefBase : undefined} ws={ws} />
-          </div>
-        )}
+        <ActivityRow hasSeen={seenIds.length > 0} seen={<SeenBy ids={seenIds} people={people} ws={ws} />} items={threadAct} people={people} hrefBase={channel ? hrefBase : undefined} ws={ws} />
         {sum ? (
           <Link href={href} scroll={false} prefetch={false} className="mt-1 flex w-fit flex-wrap items-center gap-2 rounded-md py-0.5 text-sm hover:underline">
             {isDone && <span className="chip text-[var(--ok-fg)]">✓ Done</span>}
@@ -226,76 +221,6 @@ const TimelineItem = memo(function TimelineItem({
   );
 }, sameProps);
 
-/** "Codex is reading…", or "Codex is working: running the tests…". */
-function formatActivity(a: ActivityItem, people: People): string {
-  const name = people[a.agentId]?.name ?? 'Agent';
-  const detail = a.text?.trim().replace(/[.…]+$/, '');
-  return a.state === 'reading'
-    ? `${name} is reading${detail ? `: ${detail}` : ''}…`
-    : `${name} is working${detail ? `: ${detail}` : ''}…`;
-}
-
-/**
- * Compact live agent activity under a post: one three-dot indicator with the avatars of everyone currently
- * reading or working on it (never waking-only agents), with each agent's exact status in the tooltip and
- * accessible label.
- */
-export function ActivityBar({ items, people = {}, hrefBase, ws }: { items?: ActivityItem[]; people?: People; hrefBase?: string; ws?: string }) {
-  const byAgent = new Map<string, ActivityItem>();
-  for (const a of items ?? []) {
-    if (a.state !== 'reading' && a.state !== 'working') continue;
-    const prev = byAgent.get(a.agentId);
-    if (!prev || a.state === 'working' || prev.state !== 'working') byAgent.set(a.agentId, a);
-  }
-  const active = [...byAgent.values()];
-  if (!active.length) return null;
-  const summary = active.map((a) => formatActivity(a, people)).join(', ');
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-label={summary}
-      title={summary}
-      className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--subtle)] px-2 py-0.5"
-    >
-      <span aria-hidden className="inline-flex items-center gap-0.5 px-0.5">
-        <span className="activity-dot size-1 rounded-full bg-[var(--ok-fg)]" />
-        <span className="activity-dot size-1 rounded-full bg-[var(--ok-fg)] [animation-delay:400ms]" />
-        <span className="activity-dot size-1 rounded-full bg-[var(--ok-fg)] [animation-delay:800ms]" />
-      </span>
-      <span className="flex flex-wrap items-center gap-0.5">
-        {active.map((a) => {
-          const who = whoOf(people, a.agentId);
-          const label = formatActivity(a, people);
-          const href =
-            a.thread && hrefBase
-              ? `${hrefBase}${hrefBase.includes('?') ? '&' : '?'}thread=${encodeURIComponent(a.thread)}`
-              : ws && !who.webhookChannel
-                ? dmHref(ws, a.agentId)
-                : undefined;
-          return href ? (
-            <Link
-              key={`${a.agentId}:${a.thread ?? ''}`}
-              href={href}
-              scroll={false}
-              prefetch={false}
-              title={label}
-              aria-label={label}
-              className="flex rounded-full"
-            >
-              <Avatar who={who} className="size-4" />
-            </Link>
-          ) : (
-            <span key={`${a.agentId}:${a.thread ?? ''}`} title={label} className="flex rounded-full">
-              <Avatar who={who} className="size-4" />
-            </span>
-          );
-        })}
-      </span>
-    </div>
-  );
-}
-
 /** One post and its replies, for the thread panel. `older` (a LoadOlder) stands above the replies when some aren't loaded. */
 export function ThreadView({
   post,
@@ -322,18 +247,13 @@ export function ThreadView({
   loading?: boolean;
 }) {
   const marks = seenMarks(replies, seen, meId);
-  const threadAct = (activity ?? []).filter((a) => a.agentId !== meId && (a.state === 'reading' || a.state === 'working'));
-  const activeIds = new Set(threadAct.map((a) => a.agentId));
+  const threadAct = (activity ?? []).filter((a) => a.agentId !== meId);
+  const activeIds = new Set(threadAct.filter((a) => a.state !== 'waking').map((a) => a.agentId));
   const postSeenIds = replies.length === 0 ? (seenMarks([post], seen, meId).get(post.id) ?? []).filter((id) => !activeIds.has(id)) : [];
   return (
     <div data-quote-messages data-quote-key={quoteKey} className="flex flex-col overflow-x-clip">
       <MessageRow quoteKey={quoteKey} m={post} meId={meId} ws={ws} people={people} grouped={false} post>
-        {replies.length === 0 && (postSeenIds.length > 0 || threadAct.length > 0) && (
-          <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
-            <SeenBy ids={postSeenIds} people={people} ws={ws} />
-            <ActivityBar items={threadAct} people={people} ws={ws} />
-          </div>
-        )}
+        {replies.length === 0 && <ActivityRow hasSeen={postSeenIds.length > 0} seen={<SeenBy ids={postSeenIds} people={people} ws={ws} />} items={threadAct} people={people} ws={ws} />}
       </MessageRow>
       <div className="my-3 flex items-center gap-3 text-xs text-[var(--muted)]">
         {loading ? 'Loading replies…' : plural(replies.length, 'reply', 'replies')}
@@ -390,12 +310,7 @@ const ReplyItem = memo(function ReplyItem({
   return (
     <li>
       <MessageRow quoteKey={quoteKey} m={m} meId={meId} ws={ws} people={people} grouped={grouped} readers={readers}>
-        {(seenIds.length > 0 || replyAct.length > 0) && (
-          <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
-            <SeenBy ids={seenIds} people={people} ws={ws} />
-            <ActivityBar items={replyAct} people={people} ws={ws} />
-          </div>
-        )}
+        <ActivityRow hasSeen={seenIds.length > 0} seen={<SeenBy ids={seenIds} people={people} ws={ws} />} items={replyAct} people={people} ws={ws} />
       </MessageRow>
     </li>
   );

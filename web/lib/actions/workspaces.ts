@@ -205,8 +205,18 @@ const MODEL_TIMEOUT_MS = 70_000;
 
 /** Whether the hub's channelTemplates flag is on: off, "Add channel" asks for a name only. */
 export async function channelTemplatesEnabled(): Promise<boolean> {
+  return hubFlag('channelTemplates');
+}
+
+/** Whether the hub's agentActivity flag is on (#861): on, activity shows as one line per agent, waking included. */
+export async function agentActivityEnabled(): Promise<boolean> {
+  return hubFlag('agentActivity');
+}
+
+/** One hub flag; off when the hub can't say. */
+async function hubFlag(name: string): Promise<boolean> {
   try {
-    return (await hub<{ channelTemplates?: boolean }>('/flags')).channelTemplates === true;
+    return (await hub<Record<string, boolean | undefined>>('/flags'))[name] === true;
   } catch (err) {
     if (err instanceof HubError) return false;
     throw err;

@@ -10,6 +10,7 @@ export const metadata = { title: 'Admin · Flags' };
 const LABELS: Record<string, string> = {
   threadTasks: 'Threads as tasks (claim, status, waiting)',
   channelTemplates: 'Templates and "Describe your team" in Add channel',
+  agentActivity: 'Agent activity lines: what each agent is doing, and since when',
 };
 
 /** Hub feature flags: each switch applies to everyone; open tabs pick it up on reload. */

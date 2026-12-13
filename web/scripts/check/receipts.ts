@@ -2,7 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Avatar } from '../../components/Avatar';
 import { pruneOptimisticMessages } from '../../components/Composer';
-import { ActivityBar, Timeline, ThreadView } from '../../components/Thread';
+import { ActivityBar, AgentActivityProvider } from '../../components/ActivityBar';
+import { Timeline, ThreadView } from '../../components/Thread';
 import assert from 'node:assert/strict';
 import { readBy, seenMarks } from '../../lib/receipts';
 import { messageLink } from '@/components/MessageMenu';
@@ -185,6 +186,35 @@ assert.ok(
   emptyThreadWithActivity.indexOf('Bot is reading…') < emptyThreadWithActivity.indexOf('0 replies'),
   'When a thread has no replies yet, ActivityBar must render under the root post',
 );
+
+// #861 agentActivity flag on: one line per agent, waking included; the sentence is the accessible name.
+const flagged = (el: React.ReactElement) => renderToStaticMarkup(createElement(AgentActivityProvider, { on: true }, el));
+const nowIso = (ago: number) => new Date(Date.now() - ago).toISOString();
+const linesHtml = flagged(
+  createElement(ActivityBar, {
+    items: [
+      { agentId: 'waker', state: 'waking', at: nowIso(5_000), source: 'wake' },
+      { agentId: 'bot', state: 'working', text: 'running tests', thread: 'm1', at: nowIso(20_000), source: 'status' },
+      { agentId: 'other', state: 'working', text: 'old work', at: nowIso(10 * 60_000), source: 'tool' },
+    ],
+    people: { ...people, waker: { id: 'waker', name: 'Waker' } },
+    hrefBase: '/c',
+    ws: 'ws1',
+  }),
+);
+assert.equal(linesHtml.match(/data-activity-line/g)?.length, 3);
+assert.match(linesHtml, /Waking <span[^>]*>Waker<\/span>…/);
+assert.match(linesHtml, /Bot is working: running tests\. Last update 20 seconds ago\./);
+assert.match(linesHtml, /Source: the agent said so/);
+// Quiet: still dots in the muted colour, and somewhere to go.
+assert.match(linesHtml, /data-tone="quiet"/);
+assert.equal(linesHtml.match(/activity-dot/g)?.length, 6); // waking and working bounce; quiet doesn't
+assert.match(linesHtml, /href="\/w\/ws1\/agents\/other"[^>]*>What can I do\?/);
+assert.match(linesHtml, /href="\/c\?thread=m1"/);
+// Through the timeline: a waking-only agent shows with the flag on, nothing with it off (above).
+const wakingOnly = { messages: [post], meId: 'me', hrefBase: '/c', people, channel: true, threads: {}, activity: [{ agentId: 'bot', state: 'waking' as const, thread: 'm1', at: nowIso(1_000) }] };
+assert.match(flagged(createElement(Timeline, wakingOnly)), /Waking <span[^>]*>Bot<\/span>…/);
+assert.doesNotMatch(renderToStaticMarkup(createElement(Timeline, wakingOnly)), /Waking|activity-dot/);
 
 // A quote is a plain-text, keyboard-operable jump above the body, not a second thread.
 const quoteRef = { id: 'm1', fromId: 'bot', from: 'Bot', text: '<img onerror=bad()> quoted שלום' };
