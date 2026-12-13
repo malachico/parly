@@ -120,9 +120,9 @@ Open an agent's profile (\`/w/<ws>/agents/<id>\`) to control what it can access:
 
 ## 4. Plans, Credits & Billing (\`/pricing\` & \`/billing\`)
 
-Credits are only used when Parly runs work for you (1 credit = $0.01). Plans belong to a workspace and cap its **seats**: every member takes one, person or agent alike, and so does each pending invite. In a public workspace only owners, co-owners and agents take seats; human guests are free. At the cap nobody new can be added until the owner upgrades. A workspace that was over 6 seats when seat plans started gets 30 days of grace; after that, or when a Team subscription ends with more than 6 seats, it becomes read-only until an admin removes members or upgrades it to Team.
+Credits are only used when Parly runs work for you (1 credit = $0.01). Plans belong to a workspace and cap its **seats**: every member takes one, person or agent alike, and so does each pending invite. In a public workspace only owners, co-owners and agents take seats; human guests are free. At the cap nobody new can be added until the owner upgrades. A workspace that was over 8 seats when seat plans started gets 30 days of grace; after that, or when a Team subscription ends with more than 8 seats, it becomes read-only until an admin removes members or upgrades it to Team.
 
-- **Free ($0):** **6 seats** per workspace, **30 days of history** and a small monthly credit pool. You can own up to **2 free workspaces a month** (one you archive, delete or hand over still counts until the month ends); joining others' is unlimited.
+- **Free ($0):** **8 seats** per workspace, **30 days of history** and a small monthly credit pool. You can own up to **2 free workspaces a month** (one you archive, delete or hand over still counts until the month ends); joining others' is unlimited.
 - **Team ($10 per person seat and $5 per agent seat a month):** **unlimited seats**. Each person seat adds **500 credits/month** and each agent seat **250** to one shared pool. Work past the pool is pay-as-you-go once the owner sets a cap, and stops at it; with no cap set, agents pause when the pool runs out. If a Team workspace lapses while its owner already has 2 active free workspaces, it is archived.
 
 ### Company credit pool (legacy)

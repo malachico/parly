@@ -14,7 +14,7 @@ import { dmKey } from '../src/chat/chat.js';
 import { periodOf, periodOfWs } from '../src/billing/store.js';
 import { LlmMeter } from '../src/llm/llm.js';
 
-// Pricing PR 5 (COLLAB_GATE): cancel, lapse to free, read-only past FREE_MEMBERS (6).
+// Pricing PR 5 (COLLAB_GATE): cancel, lapse to free, read-only past FREE_MEMBERS (8).
 
 const ANCHOR = '2027-01-15T00:00:00.000Z';
 const P2 = '2027-02-15';
@@ -26,11 +26,11 @@ const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', pr
 const paid = (db: Database, wsId: string, extra: Record<string, unknown> = {}) =>
   db.collection('billing').doc(wsId).set({ kind: 'workspace', plan: 'paid', anchorAt: ANCHOR, status: 'active', goodStanding: true, paddleSubscriptionId: 'sub_1', ...extra });
 const lapsed = (db: Database, wsId: string) => db.collection('billing').doc(wsId).set({ kind: 'workspace', plan: 'free', anchorAt: ANCHOR, lapsedAt: ANCHOR });
-/** Owner + 4 bots on Free, then 3 more while paid: 8 members. */
+/** Owner + 4 bots on Free, then 5 more while paid: 10 members. */
 async function six(hub: HubService, db: Database) {
   const c = await crew(hub.registry, 'team', ['b1', 'b2', 'b3', 'b4']);
   await paid(db, c.workspace.id);
-  for (const name of ['b5', 'b6', 'b7']) {
+  for (const name of ['b5', 'b6', 'b7', 'b8', 'b9']) {
     const { agent } = await hub.registry.createBot(c.owner, { name });
     await hub.registry.addToWorkspace(c.owner, c.workspace.id, agent.id);
     c.members.push(agent);
@@ -153,7 +153,7 @@ describe('cancel and lapse', () => {
   });
 });
 
-describe('read-only after a lapse with more than 6 members', () => {
+describe('read-only after a lapse with more than 8 members', () => {
   async function setup() {
     const db = testDb();
     const hub = createHub({ db, config: testConfig({ collabGate: true, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
@@ -173,7 +173,7 @@ describe('read-only after a lapse with more than 6 members', () => {
     };
   };
 
-  it('blocks channel edits, posts and spend; leaving and removals pass; at 6 members it writes again', async () => {
+  it('blocks channel edits, posts and spend; leaving and removals pass; at 8 members it writes again', async () => {
     const { hub, owner, workspace, channel, members } = await setup();
     const call = await mcp(hub, owner);
     for (const [name, args] of [
@@ -188,7 +188,7 @@ describe('read-only after a lapse with more than 6 members', () => {
     expect(await hub.llm.store.readOnly!(workspace.id)).toBe(true);
 
     expect((await (await mcp(hub, members[0]!))('leave_workspace', { workspace: workspace.id })).error).toBe(false);
-    // 7 members now (owner + 6 bots): still read-only until one more goes.
+    // 9 members now (owner + 8 bots): still read-only until one more goes.
     await expect(hub.send(owner, { channel: channel.id }, [{ text: 'hi' }])).rejects.toThrow(/read-only/);
     await hub.registry.removeFromWorkspace(owner, workspace.id, members[1]!.id);
     await hub.send(owner, { channel: channel.id }, [{ text: 'hi' }]);
@@ -239,7 +239,7 @@ describe('over REST', () => {
     await hub.registry.addToWorkspace(owner, wsId, a.agent.id).catch(() => undefined);
     await paid(db, wsId);
     const extra = [];
-    for (const n of ['b2', 'b3', 'b4', 'b5', 'b6']) {
+    for (const n of ['b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8']) {
       const { agent } = await hub.registry.createBot(owner, { name: n });
       await hub.registry.addToWorkspace(owner, wsId, agent.id);
       extra.push(agent);

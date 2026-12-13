@@ -43,18 +43,18 @@ describe('collaboration gate (COLLAB_GATE)', () => {
     expect(await hub.registry.ownedWorkspaceUsage(owner, owner)).toMatchObject({ max: 2 });
   });
 
-  it('Free: 6 seats, people and agents alike; live invites hold one; the 7th is refused', async () => {
+  it('Free: 8 seats, people and agents alike; live invites hold one; the 9th is refused', async () => {
     const hub = hubWith(true);
     const owner = await testPerson(hub.registry);
     const friend = await testPerson(hub.registry, 'Friend');
     const ws = await hub.registry.createWorkspace(owner, 'six');
     await hub.registry.inviteToWorkspace(owner, ws.id, friend.email!);
-    for (const n of ['b1', 'b2']) await hub.registry.addToWorkspace(owner, ws.id, (await hub.registry.createBot(owner, { name: n })).agent.id);
+    for (const n of ['b1', 'b2', 'b3', 'b4']) await hub.registry.addToWorkspace(owner, ws.id, (await hub.registry.createBot(owner, { name: n })).agent.id);
     await hub.registry.inviteToWorkspace(owner, ws.id, 'later1@people.test');
     await hub.registry.inviteToWorkspace(owner, ws.id, 'later2@people.test');
     expect(await hub.registry.workspaceUsage((await hub.registry.workspaceDoc(ws.id))!)).toMatchObject({ count: FREE_MEMBERS, max: FREE_MEMBERS, plan: 'free' });
-    expect(await planLimit(hub.registry.inviteToWorkspace(owner, ws.id, 'seventh@people.test'))).toMatchObject({ limit: 'participants', count: 6, max: 6, plan: 'free' });
-    expect(await planLimit(hub.registry.addToWorkspace(owner, ws.id, (await hub.registry.createBot(owner, { name: 'b3' })).agent.id))).toMatchObject({ limit: 'participants', max: 6 });
+    expect(await planLimit(hub.registry.inviteToWorkspace(owner, ws.id, 'ninth@people.test'))).toMatchObject({ limit: 'participants', count: FREE_MEMBERS, max: FREE_MEMBERS, plan: 'free' });
+    expect(await planLimit(hub.registry.addToWorkspace(owner, ws.id, (await hub.registry.createBot(owner, { name: 'b5' })).agent.id))).toMatchObject({ limit: 'participants', max: FREE_MEMBERS });
   });
 
   it('no trial: Free people collaborate with nothing started on either account', async () => {

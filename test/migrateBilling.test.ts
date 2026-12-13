@@ -19,9 +19,9 @@ async function setup() {
 
   // Pro person: home workspace (1 member) plus a bigger crew workspace; credit goes home.
   const big = await crew(hub.registry, 'big', ['b1', 'b2', 'b3', 'b4']);
-  // Free caps adds at 6, so grow it while paid, then drop the doc to look legacy: 8 members.
+  // Free caps adds at 8, so grow it while paid, then drop the doc to look legacy: 9 members.
   await bill(big.workspace.id).set({ kind: 'workspace', plan: 'paid' });
-  for (const name of ['b5', 'b6', 'b7']) {
+  for (const name of ['b5', 'b6', 'b7', 'b8']) {
     const { agent: a } = await hub.registry.createBot(big.owner, { name });
     await hub.registry.addToWorkspace(big.owner, big.workspace.id, a.id);
   }
@@ -70,7 +70,7 @@ describe('migrate-billing', () => {
     const { db, hub, paddle, posts, dump, data, big, pro, home, solo, multi } = await setup();
     const r = await migrateBilling(db, paddle, { apply: true, now: NOW });
 
-    // Every workspace has a workspace doc; big (8 members) gets 30 days.
+    // Every workspace has a workspace doc; big (9 members) gets 30 days.
     expect(await data(big.workspace.id)).toMatchObject({ kind: 'workspace', plan: 'free', graceUntil: new Date(NOW.getTime() + GRACE_MS).toISOString() });
     expect((await data(home.id))!.graceUntil).toBeUndefined();
 
@@ -93,7 +93,7 @@ describe('migrate-billing', () => {
     expect(posts).toHaveLength(1);
     expect(again.counts).toEqual({ companyManual: 1 });
 
-    // Grace is honored: writable until graceUntil, read-only after (8 > FREE_MEMBERS).
+    // Grace is honored: writable until graceUntil, read-only after (9 > FREE_MEMBERS).
     expect(await hub.llm.store.readOnly!(big.workspace.id)).toBe(false);
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW.getTime() + GRACE_MS + 1) });
     onTestFinished(() => void vi.useRealTimers());

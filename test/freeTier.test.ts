@@ -6,7 +6,7 @@ import { toMillis, type Database } from '../src/db/types.js';
 import type { AgentRecord, WorkspaceRecord } from '../src/registry/types.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
-// Pricing §7-8, §15: the Free tier under COLLAB_GATE (6 members, people and agents together; 500 on a paid workspace).
+// Pricing §7-8, §15: the Free tier under COLLAB_GATE (8 members, people and agents together; 500 on a paid workspace).
 const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 const verifyGoogle = async (idToken: string) => {
   const [email = '', sub = ''] = idToken.split('|');
@@ -51,27 +51,27 @@ async function workspaceWith(hub: Hub, bots: number): Promise<{ owner: AgentReco
   return { owner, ws, botIds };
 }
 
-describe('Free tier: 6 members (COLLAB_GATE)', () => {
-  it('agents count: the owner and 5 bots fill it; a 6th bot or person is refused on every join path', async () => {
+describe('Free tier: 8 members (COLLAB_GATE)', () => {
+  it('agents count: the owner and 7 bots fill it; an 8th bot or person is refused on every join path', async () => {
     const hub = hubWith();
-    const { owner, ws } = await workspaceWith(hub, 5);
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 6, max: 6, plan: 'free' });
+    const { owner, ws } = await workspaceWith(hub, 7);
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 8, max: 8, plan: 'free' });
     const { agent: bot } = await hub.registry.createBot(owner, { name: 'extra' });
     const person = await testPerson(hub.registry, 'Sixth');
-    expect(await planLimit(hub.registry.addToWorkspace(owner, ws.id, bot.id))).toMatchObject({ limit: 'participants', max: 6 });
+    expect(await planLimit(hub.registry.addToWorkspace(owner, ws.id, bot.id))).toMatchObject({ limit: 'participants', max: 8 });
     expect(await planLimit(hub.registry.inviteToWorkspace(owner, ws.id, person.email!))).toMatchObject({ limit: 'participants' });
     expect(await planLimit(hub.registry.inviteToWorkspace(owner, ws.id, 'nobody-yet@people.test'))).toMatchObject({ limit: 'participants' });
     expect((await fresh(hub, person.id)).workspaces).not.toContain(ws.id);
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 6 });
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 8 });
   });
 
   it('a pending invite holds a seat; past 14 days it expires and frees it', async () => {
     const hub = hubWith();
-    const { owner, ws } = await workspaceWith(hub, 4);
+    const { owner, ws } = await workspaceWith(hub, 6);
     await hub.registry.inviteToWorkspace(owner, ws.id, 'later@people.test');
     const [invite] = await hub.registry.workspaceStore.listInvitesOfWorkspace(ws.id, Date.now());
     expect(toMillis(invite!.expiresAt) - Date.now()).toBeLessThanOrEqual(14 * DAY);
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 6 });
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 8 });
     await planLimit(hub.registry.inviteToWorkspace(owner, ws.id, 'another@people.test'));
     // 15 days on, it no longer counts.
     expect((await hub.registry.workspaceStore.listInvitesOfWorkspace(ws.id, Date.now() + 15 * DAY)).length).toBe(0);
@@ -79,14 +79,14 @@ describe('Free tier: 6 members (COLLAB_GATE)', () => {
 
   it('accepting an invite is net zero; an over-full workspace leaves it pending', async () => {
     const hub = hubWith();
-    const { owner, ws } = await workspaceWith(hub, 4);
+    const { owner, ws } = await workspaceWith(hub, 6);
     await hub.registry.inviteToWorkspace(owner, ws.id, 'joiner@ok-co.test');
     const joiner = await signIn(hub, 'joiner@ok-co.test');
     expect(joiner.workspaces).toContain(ws.id);
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 6 });
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 8 });
 
-    // A pre-gate invite on a now-full workspace (6 members + the invite = 7) stays pending.
-    const { owner: o2, ws: full } = await workspaceWith(hub, 5);
+    // A pre-gate invite on a now-full workspace (8 members + the invite = 9) stays pending.
+    const { owner: o2, ws: full } = await workspaceWith(hub, 7);
     await hub.registry.workspaceStore.saveInvite({ workspaceId: full.id, email: 'late@ok-co.test', invitedBy: o2.id, invitedByName: o2.name, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 20 * DAY) });
     const late = await signIn(hub, 'late@ok-co.test');
     expect(late.workspaces ?? []).not.toContain(full.id);
@@ -100,7 +100,7 @@ describe('Free tier: 6 members (COLLAB_GATE)', () => {
     await hub.billing.setPlan(boss.id, { plan: 'pro' });
     const [ws] = await hub.registry.workspacesOf(boss);
     await hub.registry.setWorkspaceDomains(boss, ws!.id, ['full-co.test']);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 7; i++) {
       const { agent } = await hub.registry.createBot(boss, { name: `b${i}` });
       await hub.registry.addToWorkspace(boss, ws!.id, agent.id);
     }
@@ -113,9 +113,9 @@ describe('Free tier: 6 members (COLLAB_GATE)', () => {
 
   it('archived bots free their seat; restoring one into a full workspace is refused', async () => {
     const hub = hubWith();
-    const { owner, ws, botIds } = await workspaceWith(hub, 5);
+    const { owner, ws, botIds } = await workspaceWith(hub, 7);
     await hub.registry.setArchived(owner, botIds[0]!, true);
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 5 });
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 7 });
     const { agent } = await hub.registry.createBot(owner, { name: 'filler' });
     await hub.registry.addToWorkspace(owner, ws.id, agent.id);
     await planLimit(hub.registry.setArchived(owner, botIds[0]!, false));
@@ -124,27 +124,27 @@ describe('Free tier: 6 members (COLLAB_GATE)', () => {
 
   it('the owner removes a member and re-adds them: the seat comes back, and only once', async () => {
     const hub = hubWith();
-    const { owner, ws, botIds } = await workspaceWith(hub, 5);
+    const { owner, ws, botIds } = await workspaceWith(hub, 7);
     await hub.registry.removeFromWorkspace(owner, ws.id, botIds[0]!);
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 5 });
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 7 });
     await hub.registry.addToWorkspace(owner, ws.id, botIds[0]!);
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 6 });
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 8 });
     await planLimit(hub.registry.addToWorkspace(owner, ws.id, (await hub.registry.createBot(owner, { name: 'x' })).agent.id));
   });
 
   it('a race of 8 adds for the last seat: exactly one wins, the rest get PLAN_LIMIT', async () => {
     const hub = hubWith();
-    const { owner, ws } = await workspaceWith(hub, 4);
+    const { owner, ws } = await workspaceWith(hub, 6);
     const bots = await Promise.all(Array.from({ length: 8 }, (_, i) => hub.registry.createBot(owner, { name: `r${i}` })));
     const results = await Promise.allSettled(bots.map(({ agent }) => hub.registry.addToWorkspace(owner, ws.id, agent.id)));
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     for (const r of results) if (r.status === 'rejected') expect(r.reason).toBeInstanceOf(PlanLimitError);
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 6 });
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 8 });
   });
 
   it('legacy public workspaces: guests take no seat; promoting one to owner, or going private, needs room', async () => {
     const hub = hubWith();
-    const { owner, ws: created } = await workspaceWith(hub, 4);
+    const { owner, ws: created } = await workspaceWith(hub, 6);
     const table = await hub.registry.createChannel(owner, created.id, 'table');
     // The gate refuses going public and joining; seed the pre-gate state with it off.
     hub.registry.collabGate = false;
@@ -153,11 +153,11 @@ describe('Free tier: 6 members (COLLAB_GATE)', () => {
     for (const g of guests) await hub.registry.joinPublicWorkspace(g, ws.id);
     await hub.registry.joinChannel(await testPerson(hub.registry, 'G3'), table.id);
     hub.registry.collabGate = true;
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 5 });
-    // Its 6th seat goes to one guest made co-owner; the next promotion is refused.
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 7 });
+    // Its 8th seat goes to one guest made co-owner; the next promotion is refused.
     await hub.registry.addWorkspaceOwner(owner, ws.id, guests[0]!.id);
     await planLimit(hub.registry.addWorkspaceOwner(owner, ws.id, guests[1]!.id));
-    // A guest in a private channel stays when the workspace goes private, and would be the 7th seat.
+    // A guest in a private channel stays when the workspace goes private, and would be the 9th seat.
     const secret = await hub.registry.createChannel(owner, ws.id, 'secret');
     await hub.registry.addToChannel(owner, secret.id, guests[1]!.id);
     await planLimit(hub.registry.setWorkspacePublicShowcase(owner, ws.id, false));
@@ -166,33 +166,33 @@ describe('Free tier: 6 members (COLLAB_GATE)', () => {
 
   it('hiring an agent into a full workspace is refused', async () => {
     const hub = hubWith();
-    const { owner, ws } = await workspaceWith(hub, 5);
+    const { owner, ws } = await workspaceWith(hub, 7);
     await planLimit(hub.hire(owner, 'Atlas', ws.id));
   });
 
   it('a cloud agent joins a full workspace: it takes no seat', async () => {
     const hub = hubWith();
-    const { owner, ws } = await workspaceWith(hub, 5);
+    const { owner, ws } = await workspaceWith(hub, 7);
     await hub.createCloudAgent(owner, { name: 'Cloudy', workspaceId: ws.id });
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 6, max: 6 });
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 8, max: 8 });
   });
 
   it('a paid workspace takes 500', async () => {
     const hub = hubWith();
-    const { owner, ws } = await workspaceWith(hub, 5);
+    const { owner, ws } = await workspaceWith(hub, 7);
     await payFor(hub, ws.id);
-    const { agent } = await hub.registry.createBot(owner, { name: 'sixth' });
+    const { agent } = await hub.registry.createBot(owner, { name: 'eighth' });
     await hub.registry.addToWorkspace(owner, ws.id, agent.id);
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 7, max: 500 });
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 9, max: 500 });
   });
 
-  it('gate off: no 6 cap from the gate, and invites last 30 days', async () => {
+  it('gate off: no 8 cap from the gate, and invites last 30 days', async () => {
     const hub = hubWith(false);
-    const { owner, ws } = await workspaceWith(hub, 6);
+    const { owner, ws } = await workspaceWith(hub, 8);
     await hub.registry.inviteToWorkspace(owner, ws.id, 'later@people.test');
     const [invite] = await hub.registry.workspaceStore.listInvitesOfWorkspace(ws.id, Date.now());
     expect(toMillis(invite!.expiresAt) - Date.now()).toBeGreaterThan(29 * DAY);
-    expect((await usage(hub, ws.id)).count).toBe(8);
+    expect((await usage(hub, ws.id)).count).toBe(10);
   });
 });
 
@@ -352,7 +352,7 @@ describe('Outside agents wait for an owner (COLLAB_GATE, spec §8)', () => {
     expect((await hub.registry.addToWorkspace(owner, ws.id, other.id)).pending).toBeUndefined();
   });
 
-  it('only an owner reviews; deny clears it; approve adds it and respects the 6 cap', async () => {
+  it('only an owner reviews; deny clears it; approve adds it and respects the 8 cap', async () => {
     const hub = hubWith();
     const { owner, member, ws, stranger } = await team(hub);
     await hub.registry.addToWorkspace(member, ws.id, stranger.id);
@@ -362,8 +362,8 @@ describe('Outside agents wait for an owner (COLLAB_GATE, spec §8)', () => {
     await expect(hub.registry.reviewPendingAgent(owner, ws.id, stranger.id, true)).rejects.toMatchObject({ code: 'not_found' });
 
     await hub.registry.addToWorkspace(member, ws.id, stranger.id);
-    for (const n of ['f1', 'f2', 'f3']) await hub.registry.addToWorkspace(owner, ws.id, (await hub.registry.createBot(owner, { name: n })).agent.id);
-    expect(await usage(hub, ws.id)).toMatchObject({ count: 5 });
+    for (const n of ['f1', 'f2', 'f3', 'f4', 'f5']) await hub.registry.addToWorkspace(owner, ws.id, (await hub.registry.createBot(owner, { name: n })).agent.id);
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 7 });
     const { agent: late } = await hub.registry.createBot(await testPerson(hub.registry), { name: 'late', public: true });
     await hub.registry.addToWorkspace(member, ws.id, late.id);
     expect((await hub.registry.reviewPendingAgent(owner, ws.id, stranger.id, true)).pendingAgents).toEqual({ [late.id]: expect.anything() });

@@ -25,7 +25,7 @@ const INVITE_TTL_MS = 30 * DAY_MS;
 /** COLLAB_GATE: pending invites expire sooner, so stale ones don't hold a Free seat for long. */
 const GATED_INVITE_TTL_MS = 14 * DAY_MS;
 /** COLLAB_GATE: seats in a free workspace (people and agents count alike), and the anti-runaway cap of a paid one. */
-export const FREE_MEMBERS = 6;
+export const FREE_MEMBERS = 8;
 // ponytail: a fair-use ceiling, "unlimited" in product terms; raise it if a real team gets near it.
 const PAID_MEMBERS = 500;
 

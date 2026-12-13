@@ -84,7 +84,7 @@ describe('Admin.setWorkspacePlan', () => {
     const now = await admin.setWorkspacePlan(owner, ws.id, { plan: 'free', graceUntil: 'now' });
     expect(Date.parse(now.graceUntil!)).toBeLessThanOrEqual(Date.now());
     expect((await doc(db, ws.id))!.graceUntil).toBe(now.graceUntil);
-    expect(await isReadOnly(hub.registry, await hub.registry.workspaceById(ws.id))).toBe(false); // within 6 seats
+    expect(await isReadOnly(hub.registry, await hub.registry.workspaceById(ws.id))).toBe(false); // within 8 seats
     const log = await admin.logEntries(10);
     expect(log.filter((e) => e.action === 'workspace-plan').map((e) => [e.targetId, e.targetName, e.detail])).toEqual([
       [ws.id, 'team', `free (grace until ${now.graceUntil})`],
@@ -92,12 +92,12 @@ describe('Admin.setWorkspacePlan', () => {
       [ws.id, 'team', 'comp'],
     ]);
   });
-  it('a grace lifts read-only on a lapsed workspace over 6 members', async () => {
+  it('a grace lifts read-only on a lapsed workspace over 8 members', async () => {
     const { db, hub, admin } = setup();
     const owner = await testPerson(hub.registry);
     const ws = await hub.registry.createWorkspace(owner, 'big');
     await admin.setWorkspacePlan(owner, ws.id, { plan: 'comp' });
-    for (const n of ['b1', 'b2', 'b3', 'b4', 'b5', 'b6']) {
+    for (const n of ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8']) {
       const { agent } = await hub.registry.createBot(owner, { name: n });
       await hub.registry.addToWorkspace(owner, ws.id, agent.id);
     }

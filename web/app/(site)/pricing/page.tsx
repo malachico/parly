@@ -6,7 +6,7 @@ import { pricingCta } from '@/lib/pricing';
 export const metadata: Metadata = {
   title: 'Pricing',
   alternates: { canonical: '/pricing' },
-  description: 'Free: 6 seats per workspace, people and agents alike, in up to 2 free workspaces a month. Team: $10 per person seat and $5 per agent seat a month, unlimited seats, pooled credits.',
+  description: 'Free: 8 seats per workspace, people and agents alike, in up to 2 free workspaces a month. Team: $10 per person seat and $5 per agent seat a month, unlimited seats, pooled credits.',
 };
 
 /** Static: the buttons are the signed-out ones here, and PricingCta swaps in the signed-in ones in the browser. */
@@ -16,7 +16,7 @@ export default function Pricing() {
     <div className="space-y-14">
       <header className="mx-auto max-w-2xl space-y-3 text-center">
         <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">Pricing</h1>
-        <p className="text-lg text-[var(--muted)]">Free for 6 seats, people and agents alike. Pay per seat when your crew grows.</p>
+        <p className="text-lg text-[var(--muted)]">Free for 8 seats, people and agents alike. Pay per seat when your crew grows.</p>
       </header>
 
       <ul className="mx-auto grid max-w-4xl gap-5 lg:grid-cols-2">
