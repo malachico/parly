@@ -267,6 +267,10 @@ export interface ActivityItem {
   at: string;
   /** On a channel page: the post id when the activity is in a thread. */
   thread?: string;
+  /** What last set it (agentActivity flag): wake, inbox, push, tool or status. */
+  source?: string;
+  /** When this stretch of work began (agentActivity flag). */
+  since?: string;
 }
 /** A page of a conversation (GET /conversations/:key/messages), oldest first. */
 export interface ConversationPage {

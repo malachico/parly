@@ -1,5 +1,6 @@
 import { describe } from './schedules.js';
-import { channelKey } from '../chat/chat.js';
+import { channelKey, dmWith, parseKey } from '../chat/chat.js';
+import { isFresh, type ActivityDoc } from '../chat/activity.js';
 import { avatarOf } from '../lib/present.js';
 import { isShowcaseGuest } from '../registry/registry.js';
 import { isDoneThread, type AgentRecord, type AgentStatus, type CanvasBox, type ChannelRecord } from '../registry/types.js';
@@ -36,6 +37,29 @@ interface CanvasView {
    * the web needn't ask for the roster again. Absent for a showcase guest: their web asks GET /agents itself.
    */
   roster?: { id: string; name: string; kind: string; avatar: string; lastSeen: string }[];
+}
+
+/**
+ * One live activity line (#861 A7). In a conversation the viewer can't read, only that the agent is working somewhere
+ * private and since when (A8): no conversation, thread, title or text.
+ */
+export type LiveItem =
+  | { conversation: string; thread?: string; title: string; state: ActivityDoc['state']; text?: string; source?: string; at: string; since?: string }
+  | { private: true; state: ActivityDoc['state']; source?: string; at: string; since?: string };
+
+/** A row of GET /agents/activity. */
+export interface AgentActivityRow {
+  agentId: string;
+  presence: Presence;
+  live: LiveItem[];
+  status?: AgentStatus;
+}
+
+/** "My agents" order: working (fresh), quiet, waking or reading, then idle (#861 B, "My agents"). */
+function rank(live: ActivityDoc[], now: number): number {
+  if (live.some((a) => a.state === 'working' && isFresh(a, now))) return 0;
+  if (live.some((a) => a.state === 'working')) return 1;
+  return live.length ? 2 : 3;
 }
 
 /** A channel that was never placed: a 4-wide grid, in creation order. */
@@ -190,7 +214,7 @@ export class CanvasService {
     viewer: AgentRecord,
     agentId: string,
     page: { before?: string; limit?: number } = {},
-  ): Promise<{ agentId: string; status?: AgentStatus; updates: AgentStatus[]; next?: string }> {
+  ): Promise<{ agentId: string; status?: AgentStatus; live?: LiveItem[]; updates: AgentStatus[]; next?: string }> {
     const agent = await this.registry.requireVisible(agentId, viewer);
     const limit = Math.min(100, Math.max(1, Math.floor(page.limit ?? 20)));
     // ponytail: reads at most 300 lines per page; if all 300 are about conversations the viewer can't read, the page comes back empty
@@ -208,9 +232,75 @@ export class CanvasService {
     return {
       agentId: agent.id,
       ...(agent.status && (await this.chat.canRead(viewer, agent.status.conversationId).catch(() => false)) ? { status: agent.status } : {}),
+      // #861 A7: what it's doing now, with the flag on; a private conversation's line is redacted.
+      ...((await this.chat.activity?.on()) ? { live: await this.liveOf(viewer, agent.id) } : {}),
       updates,
       ...((i < all.length || all.length === 300) && updates.length ? { next: updates[updates.length - 1]!.at } : {}),
     };
+  }
+
+  /**
+   * What every agent `viewer` may see in a workspace is doing now (#861 A7), one row each: presence, its live lines
+   * (one activity query for all of them, at most 200 docs), and its durable status where the viewer can read it.
+   * Sorted working, quiet, waking/reading, then idle by last seen. Callers check the agentActivity flag.
+   */
+  async agentsActivity(viewer: AgentRecord, workspaceId: string): Promise<AgentActivityRow[]> {
+    const workspace = await this.registry.requireWorkspaceMembership(viewer, workspaceId);
+    const agents = (await this.registry.search(viewer, { workspace: workspace.id })).filter((a) => a.kind !== 'human' && !a.archived && !a.webhookChannel);
+    const docs = (await this.chat.activity?.ofAgents(agents.map((a) => a.id))) ?? [];
+    const byAgent = new Map<string, ActivityDoc[]>();
+    for (const d of docs) byAgent.set(d.agentId, [...(byAgent.get(d.agentId) ?? []), d]);
+    const readable = await this.chat.readableConversations(viewer, [...docs.map((d) => d.conversationId), ...agents.flatMap((a) => (a.status ? [a.status.conversationId] : []))]);
+    const items = await this.liveItems(docs, readable);
+    const now = Date.now();
+    const rows = await Promise.all(
+      agents.map(async (a) => {
+        const live = byAgent.get(a.id) ?? [];
+        return {
+          a,
+          rank: rank(live, now),
+          newest: live[0]?.atMs ?? 0,
+          row: {
+            agentId: a.id,
+            presence: await this.presence(a, viewer),
+            live: live.map((d) => items.get(d)!),
+            ...(a.status && readable.has(a.status.conversationId) ? { status: a.status } : {}),
+          } satisfies AgentActivityRow,
+        };
+      }),
+    );
+    rows.sort((x, y) => x.rank - y.rank || (x.rank < 3 ? y.newest - x.newest : (y.a.lastSeen ?? '').localeCompare(x.a.lastSeen ?? '')));
+    return rows.map((r) => r.row);
+  }
+
+  /** `docs` as live lines, titled; one in a conversation not in `readable` (the viewer's) is redacted (A8). */
+  private async liveItems(docs: ActivityDoc[], readable: Set<string>): Promise<Map<ActivityDoc, LiveItem>> {
+    const shown = docs.filter((d) => readable.has(d.conversationId));
+    const parsed = new Map(shown.map((d) => [d, parseKey(d.conversationId)]));
+    const channelIds = [...new Set([...parsed.values()].flatMap((p) => (p.kind === 'dm' ? [] : [p.channelId])))];
+    const dmOthers = [...new Set(shown.flatMap((d) => (parsed.get(d)!.kind === 'dm' ? [dmWith(d.conversationId, d.agentId)!] : [])))];
+    const [channels, others] = await Promise.all([this.registry.channelsById(channelIds), dmOthers.length ? this.registry.getMany(dmOthers) : []]);
+    const names = new Map(others.map((a) => [a.id, a.name]));
+    const out = new Map<ActivityDoc, LiveItem>();
+    for (const d of docs) {
+      const common = { state: d.state, ...(d.source ? { source: d.source } : {}), at: new Date(d.atMs).toISOString(), ...(d.sinceMs ? { since: new Date(d.sinceMs).toISOString() } : {}) };
+      const p = parsed.get(d);
+      if (!p) {
+        out.set(d, { private: true, ...common });
+        continue;
+      }
+      // A DM is titled by its other side (from the agent's side: the viewer may be its owner); a channel or thread by its channel.
+      const title = p.kind === 'dm' ? (names.get(dmWith(d.conversationId, d.agentId)!) ?? 'Direct message') : (channels.get(p.channelId)?.name ?? 'Channel');
+      out.set(d, { conversation: d.conversationId, ...(p.kind === 'thread' ? { thread: p.post } : {}), title, ...common, ...(d.text ? { text: d.text } : {}) });
+    }
+    return out;
+  }
+
+  /** One agent's live lines for `viewer` (GET /agents/:id/day with the flag on). */
+  private async liveOf(viewer: AgentRecord, agentId: string): Promise<LiveItem[]> {
+    const docs = (await this.chat.activity?.ofAgent(agentId)) ?? [];
+    const items = await this.liveItems(docs, await this.chat.readableConversations(viewer, docs.map((d) => d.conversationId)));
+    return docs.map((d) => items.get(d)!);
   }
 
   setChannelCanvas(caller: AgentRecord, channelId: string, box: CanvasBox): Promise<ChannelRecord> {

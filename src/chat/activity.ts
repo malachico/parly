@@ -352,6 +352,14 @@ export class Activity {
       .sort((a, b) => b.atMs - a.atMs);
   }
 
+  /** What several agents have live now, newest signal first: at most 200 docs (#861 A7). */
+  // The 200 cap is shared by all the agents, not per agent: past 200 live docs in a workspace,
+  // the quietest agents drop off and show as idle. If that starts to matter, query per agent or cap per agent.
+  async ofAgents(agentIds: string[]): Promise<ActivityDoc[]> {
+    const now = Date.now();
+    return (await this.store.listActivityByAgents(agentIds, 200)).filter((a) => live(a, now)).sort((a, b) => b.atMs - a.atMs);
+  }
+
   /** What's live in a channel (and its threads) or a DM now. */
   async of(conversationId: string): Promise<ActivityDoc[]> {
     const p = parseKey(conversationId);

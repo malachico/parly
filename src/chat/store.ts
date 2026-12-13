@@ -652,6 +652,12 @@ export class ChatStore {
     return [...new Map([...a, ...b].map((d) => [d.conversationId, d])).values()];
   }
 
+  /** Live activity of several agents (GET /agents/activity): one query, the newest `limit` docs. */
+  async listActivityByAgents(agentIds: string[], limit: number): Promise<ActivityDoc[]> {
+    if (!agentIds.length) return [];
+    return (await this.activityCol.where('agentId', 'in', agentIds).where('untilMs', '>', Date.now()).orderBy('atMs', 'desc').limit(limit).get()).docs.map((d) => d.data() as ActivityDoc);
+  }
+
   async listActivityByConversation(conversationId: string): Promise<ActivityDoc[]> {
     return (await this.activityCol.where('conversationId', '==', conversationId).where('untilMs', '>', Date.now()).get()).docs.map((d) => d.data() as ActivityDoc);
   }

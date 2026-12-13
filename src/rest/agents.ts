@@ -243,6 +243,21 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     }),
   );
 
+  /**
+   * What every agent you can see in a workspace is doing now (#861 A7): one row each, working first. A line in a
+   * conversation you can't read says only that it's private. 404 while the agentActivity flag is off.
+   */
+  router.get(
+    '/agents/activity',
+    requireAgent,
+    json(async (req) => {
+      if (!(await hub.chat.activity?.on())) throw new HubError('not_found', 'Not found');
+      const workspace = str(req.query.workspace);
+      if (!workspace) throw new HubError('invalid', 'workspace is required');
+      return { agents: await hub.canvasService.agentsActivity(agentOf(req)!, workspace) };
+    }),
+  );
+
   /** An agent's log: what it said it was working on, newest first, `?limit=` (20) at a time, older with `?before=<next>`. */
   router.get(
     '/agents/:id/day',

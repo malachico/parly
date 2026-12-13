@@ -988,7 +988,7 @@ export class ChatService {
     }
     return live.map((a) => {
       const q = parseKey(a.conversationId);
-      return { agentId: a.agentId, state: a.state, ...(a.text ? { text: a.text } : {}), at: new Date(a.atMs).toISOString(), ...(q.kind === 'thread' ? { thread: q.post } : {}) };
+      return { agentId: a.agentId, state: a.state, ...(a.text ? { text: a.text } : {}), at: new Date(a.atMs).toISOString(), ...(q.kind === 'thread' ? { thread: q.post } : {}), ...(a.source ? { source: a.source } : {}), ...(a.sinceMs ? { since: new Date(a.sinceMs).toISOString() } : {}) };
     });
   }
 
