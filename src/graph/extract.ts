@@ -90,7 +90,7 @@ export function graphPrompt(messages: Pick<MessageDoc, 'from' | 'parts'>[], repl
     ...(replaceable.length
       ? ['', 'Earlier decisions in this channel, numbered. If a decision here changes or reverses one of them, set its "replaces" to that number. Do not repeat an earlier decision that is only mentioned again:', ...replaceable.map((c, i) => `${i + 1}. ${c.title}`)]
       : []),
-    // ponytail: the model is trusted to skip these; a reworded duplicate becomes a second node. Match by embedding once #787 lands.
+    // ponytail: the model is trusted to skip these; a reworded duplicate becomes a second node. Match by embedding once decision nodes are embedded (nothing writes graph_embeddings yet).
     ...(recorded.length ? ['', 'Already recorded from this conversation; do not extract these again:', ...recorded.map((t) => `- ${t}`)] : []),
     '',
     ...messages.map((m, i) => `[${i + 1}] ${m.from}: ${truncateMessageText(textOf(m))}`),
@@ -221,7 +221,7 @@ export function graphExtractor(deps: {
       if (decision && old && old.id !== decision && !(old.evidenceAt && evidenceAt && old.evidenceAt >= evidenceAt)) {
         await graph.upsertEdge({ workspaceId, kind: 'supersedes', from: { id: decision, conversationId }, to: { id: old.id, conversationId: old.conversationId } });
       }
-      // TODO(#787): embed the decision nodes once graph embeddings land.
+      // TODO: embed the decision nodes (#787 shipped vector search, but no writer yet); that also unlocks duplicate matching above.
       await Promise.all([
         ...d.people.map((p) => {
           const a = authors.get(p.toLowerCase());
