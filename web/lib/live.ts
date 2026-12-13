@@ -5,11 +5,13 @@ import type { ActivityItem, MessageView } from '@/lib/hub';
 import { forgetTicket, ticket } from '@/lib/hubDirect';
 
 /** What the hub's GET /events/stream sends: each event carries the data to draw it. */
-type LiveEvent = { type: 'message'; message: MessageView & { forYou?: boolean } } | { type: 'activity'; conversation: string; activity: ActivityItem[] } | { type: 'read'; conversation: string };
+type LiveEvent = { type: 'message'; message: MessageView & { forYou?: boolean } } | { type: 'activity'; conversation: string; activity: ActivityItem[] } | { type: 'read'; conversation: string } | { type: 'presence' };
 
 const listeners = new Set<(e: LiveEvent) => void>();
 let source: EventSource | undefined;
 let lastId = '';
+// The last presence hash the hub sent: a new stream's first one differs only if someone went on or off meanwhile.
+let lastPresence = '';
 // Bumped on sign-out, so a ticket asked for before it isn't used after.
 let epoch = 0;
 // The epoch a ticket is being asked for in: one from before a sign-out doesn't hold up the next person's.
@@ -67,6 +69,14 @@ async function connect(fresh = false) {
     track(e as MessageEvent);
     emit({ type: 'read', conversation: (JSON.parse((e as MessageEvent).data) as { conversation: string }).conversation });
   });
+  // An agent the person can see went online or offline (also while disconnected): LiveRefresh re-renders the page (its avatars' dots).
+  // The tab's first stream always refreshes once, which also covers changes between the page's render and the stream opening.
+  s.addEventListener('presence', (e) => {
+    const { online } = JSON.parse((e as MessageEvent).data) as { online: string };
+    if (online === lastPresence) return;
+    lastPresence = online;
+    emit({ type: 'presence' });
+  });
   // A dropped connection retries by itself; a refused one (an old ticket) closes, so open again with a new ticket.
   s.addEventListener('error', () => {
     drops++;
@@ -84,6 +94,7 @@ export function forgetLive() {
   source?.close();
   source = undefined;
   lastId = '';
+  lastPresence = '';
   arrived.clear();
 }
 

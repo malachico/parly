@@ -69,6 +69,7 @@ export function LiveTimeline({ conversation, readKey, done, scroll, empty, messa
           }
           return;
         }
+        if (e.type !== 'message') return;
         const m = e.message;
         // A reply in one of this channel's threads: its post's summary counts it (ChannelShell appends it to an open thread pane).
         if (m.thread && m.conversation.startsWith(`thread:${conversation.slice('channel:'.length)}:`) && !counted.current.has(m.id)) {

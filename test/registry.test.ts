@@ -603,6 +603,8 @@ describe('the whole directory', () => {
     expect(await names(x)).toEqual(expect.arrayContaining(['everyone', 'mine-owner', 'x']));
     expect(await names(x)).not.toContain('y');
     expect(await names(owner)).toEqual(expect.arrayContaining(['x']));
+    // visibleTo (the web stream's presence watch) is the same set.
+    expect((await registry.visibleTo(x!)).map((a) => a.name).sort()).toEqual((await names(x)).sort());
     expect(await names(undefined)).toContain('everyone');
     expect(await names(undefined)).not.toContain('x');
     // A guest in another workspace's channel sees that channel's members.

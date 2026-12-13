@@ -38,11 +38,11 @@ function visiblePage() {
   vi.stubGlobal('window', { dispatchEvent: vi.fn() });
 }
 
-it('LiveRefresh: live events never re-render the page; a tab shown again after 30s, or after the stream dropped, does, once', async () => {
+it('LiveRefresh: message, activity and read events never re-render the page; a tab shown again after 30s, or after the stream dropped, does, once', async () => {
   visiblePage();
   const { LiveRefresh } = await import('../web/components/LiveRefresh.js');
   LiveRefresh({});
-  expect(hooks.event).toBeUndefined();
+  for (const type of ['message', 'activity', 'read']) hooks.event!({ type });
   vi.advanceTimersByTime(60_000);
   expect(hooks.refresh).not.toHaveBeenCalled();
   const onVisible = vi.mocked(document.addEventListener).mock.calls.find(([type]) => type === 'visibilitychange')![1] as () => void;
@@ -69,6 +69,26 @@ it('LiveRefresh: live events never re-render the page; a tab shown again after 3
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('LiveRefresh: a presence event re-renders a visible page at once, and a hidden one as soon as it is shown again', async () => {
+  visiblePage();
+  const { LiveRefresh } = await import('../web/components/LiveRefresh.js');
+  LiveRefresh({});
+  hooks.event!({ type: 'presence' });
+  expect(hooks.refresh).toHaveBeenCalledTimes(1);
+  const onVisible = vi.mocked(document.addEventListener).mock.calls.find(([type]) => type === 'visibilitychange')![1] as () => void;
+  const page = document as { visibilityState: string };
+  page.visibilityState = 'hidden';
+  onVisible();
+  hooks.event!({ type: 'presence' });
+  expect(hooks.refresh).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(2_000);
+  page.visibilityState = 'visible';
+  onVisible();
+  expect(hooks.refresh).toHaveBeenCalledTimes(2);
+  hooks.cleanup?.();
+  expect(hooks.unsubscribe).toHaveBeenCalled();
+});
+
 it('MarkRead marks the conversation read without re-rendering the page, even when the read fails', async () => {
   visiblePage();
   const { MarkRead } = await import('../web/components/MarkRead.js');
@@ -87,6 +107,7 @@ it('a burst of live messages and reads re-reads the canvas counts once; activity
   const set = vi.fn();
   const stop = liveConversations('acme', 'me', set);
   hooks.event!({ type: 'activity' });
+  hooks.event!({ type: 'presence' });
   await vi.advanceTimersByTimeAsync(1_000);
   expect(fetched).not.toHaveBeenCalled();
   for (const type of ['message', 'read', 'message', 'message', 'read']) hooks.event!({ type });

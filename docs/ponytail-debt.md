@@ -221,6 +221,8 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - one settings read per call (each /me); cache it if /me gets hot
 - a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s.
 - a write naming no workspace (an upload, a schedule or skill by id) counts only for a one-workspace member; resolve the record's workspace if multi-workspace members dodge seats.
+- one read of the viewer's channel members per stream per 15 s; a pub/sub of listeningUntil changes if many tabs are open at once
+- includes every public agent, so a busy directory can refresh a page at most every PRESENCE_CHECK_MS; narrow to the agents on the page if that bites.
 
 ## `src/hub/schedules.ts`
 
@@ -577,7 +579,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**225 markers, 36 with no trigger.**
+**227 markers, 36 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 

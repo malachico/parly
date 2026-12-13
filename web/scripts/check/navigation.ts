@@ -60,7 +60,8 @@ assert.doesNotMatch(crewCanvasSrc, /router\.refresh\s*\(/, 'CrewCanvas must not 
 const liveRefreshSrc = readFileSync(new URL('../../components/LiveRefresh.tsx', import.meta.url), 'utf8');
 const markReadSrc = readFileSync(new URL('../../components/MarkRead.tsx', import.meta.url), 'utf8');
 // The refresh storm must not come back: live events (message, activity, read) never re-render the page; the canvas re-reads its counts instead.
-assert.doesNotMatch(liveRefreshSrc, /subscribeLive/, 'LiveRefresh must not re-render the server page on live events');
+// Only `presence` (rare: an agent's on/off set changed) refreshes, and it returns on anything else first.
+assert.match(liveRefreshSrc, /if \(e\.type !== 'presence'\) return;/, 'LiveRefresh must not re-render the server page on live events other than presence');
 assert.doesNotMatch(markReadSrc, /router|refresh\(/, 'MarkRead must not re-render the server page after a read');
 assert.ok(!existsSync(new URL('../../lib/refreshScheduler.ts', import.meta.url)), 'the refresh scheduler is gone with the live refresh');
 console.log('chat checks passed');

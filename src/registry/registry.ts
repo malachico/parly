@@ -686,6 +686,11 @@ export class Registry {
     return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  /** Every agent `viewer` may see (see `canSeeInScope`): the web stream watches their presence. */
+  async visibleTo(viewer: AgentRecord): Promise<AgentRecord[]> {
+    return this.visibleAgents(viewer, await this.visibilityScope(viewer));
+  }
+
   /** The agent with this id, but only if `viewer` may see it (see `canSeeInScope`). */
   async getVisible(id: string, viewer: AgentRecord | undefined): Promise<AgentRecord | undefined> {
     const agent = await this.get(id);

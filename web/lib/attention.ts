@@ -74,7 +74,7 @@ export function liveConversations(ws: string, meId: string, set: (list: CanvasCo
   };
   // Not reset by later events: a steady stream still reads every 400ms, or as fast as the hub answers.
   const stop = subscribeLive((e) => {
-    if (e.type === 'activity') return;
+    if (e.type === 'activity' || e.type === 'presence') return;
     if (busy) again = true;
     else timer ??= setTimeout(load, 400);
   });

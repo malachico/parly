@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BoundedMap } from '../lib/boundedMap.js';
 import type { GitHubInstalls } from './githubInstalls.js';
 import type { GitHubInstallOAuth } from './githubInstallOAuth.js';
@@ -57,6 +58,9 @@ import { WakeService, type WakeTiming } from './wakeService.js';
 
 /** Whether the hub can call an endpoint agent with its credential, as the owner sees it. */
 type CheckResult = { ok: true } | { ok: false; problem: string };
+/** How often a web stream re-checks who of the viewer's peers is online (HubService.streamEvents). */
+// ponytail: one read of the viewer's channel members per stream per 15 s; a pub/sub of listeningUntil changes if many tabs are open at once
+const PRESENCE_CHECK_MS = 15_000;
 /** How long an endpoint agent's online check holds (each one is a call to the agent). */
 const ONLINE_CHECK_MS = 60_000;
 
@@ -452,13 +456,25 @@ export class HubService {
 
   /**
    * The feed as server-sent events, each carrying what a page needs to draw it: `message` (the message, as
-   * messageView), `activity` (a conversation's live activity, as on its page), `read` (the person read a conversation). The batch's last event carries the
+   * messageView), `activity` (a conversation's live activity, as on its page), `read` (the person read a conversation), `presence` (`{online}`,
+   * a short hash of which agents the person can see are online: sent first thing on every stream and again when it
+   * changes, so a client that compares it with the last one it saw catches changes made while it was disconnected; no id). The batch's last event carries the
    * cursor as its `id`, so a reconnect (Last-Event-ID) resumes after it. Ends when `isOpen()` turns false or at `untilMs`.
    */
   async streamEvents(agent: AgentRecord, cursor: string | undefined, send: (event: string, data: unknown, id?: string) => void, isOpen: () => boolean, untilMs: number) {
+    // Who of the viewer's peers is online, as last sent: the first check and each change are a `presence` event.
+    let online: string | undefined;
+    let checkedAt = 0;
     while (isOpen() && Date.now() < untilMs) {
       // Re-read each round: a channel joined or left while the stream is open counts at once, not at the next reconnect.
       agent = (await this.registry.get(agent.id)) ?? agent;
+      // Going offline writes nothing (a wait's lease just lapses, see isListening), so it's re-checked here, at most every PRESENCE_CHECK_MS.
+      if (Date.now() - checkedAt >= PRESENCE_CHECK_MS) {
+        checkedAt = Date.now();
+        const now = await this.peersOnline(agent);
+        if (now !== online && isOpen()) send('presence', { online: now });
+        online = now;
+      }
       const { events, activityIn, reads, cursor: next } = await this.chat.events(agent, cursor, Math.min(25_000, untilMs - Date.now()), true, true);
       if (!isOpen()) return;
       const batch: [string, unknown][] = events.map((m) => ['message', { ...messageView(m), forYou: isFor(agent, m) }]);
@@ -471,6 +487,18 @@ export class HubService {
       }
       cursor = next;
     }
+  }
+
+  /**
+   * A short hash of which agents `viewer` can see (Registry.visibleTo) are online now (see online(); endpoints from the
+   * cached check only): streamEvents compares it round to round, and the client across reconnects.
+   * ponytail: includes every public agent, so a busy directory can refresh a page at most every PRESENCE_CHECK_MS; narrow to the agents on the page if that bites.
+   */
+  private async peersOnline(viewer: AgentRecord): Promise<string> {
+    const peers = (await this.registry.visibleTo(viewer)).filter((a) => a.kind !== 'human' && !a.archived && !a.webhookChannel);
+    const on = await Promise.all(peers.map((a) => this.online(a, { probe: false })));
+    const ids = peers.filter((_, i) => on[i]).map((a) => a.id).sort().join(',');
+    return createHash('sha1').update(ids).digest('base64url').slice(0, 12);
   }
 
   /**
