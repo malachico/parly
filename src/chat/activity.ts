@@ -48,20 +48,49 @@ export interface ActivityDoc {
 
 /** How long each state lasts unless renewed. A Routine can take a while to start; reading is quick. */
 const TTL_MS: Record<ActivityState, number> = { waking: 5 * 60_000, reading: 2 * 60_000, working: 5 * 60_000 };
+/**
+ * With the agentActivity flag on, working lasts this long: fresh for FRESH_MS after its last write, then quiet (no
+ * update for a while, the run never closed) until it's gone. waking and reading keep their TTLs.
+ */
+export const QUIET_MS = 30 * 60_000;
+/** How long the agentActivity flag is cached: it's read on every signal. */
+const FLAG_CACHE_MS = 30_000;
 export const ACTIVITY_TEXT_MAX = 120;
 /** A wake or check_inbox handover's run: the agent has this long to start on it. Pushes use their own deadline. */
 export const HANDOVER_RUN_MS = 5 * 60_000;
-/** `ofAgent({freshOnly})`: written within this long, so a log never lands in an old thread. */
-const FRESH_MS = 5 * 60_000;
+/** Fresh: written within this long (dots bounce; where a tool-run log goes). Older but still live is quiet. */
+export const FRESH_MS = 5 * 60_000;
 
 const live = (a: ActivityDoc | undefined, now: number): a is ActivityDoc => !!a && a.untilMs > now;
+/** Still inside a hub-given run, whatever its state's TTL says. */
+const inRun = (a: ActivityDoc | undefined, now: number): boolean => !!a && (a.runUntilMs ?? 0) > now;
+/** Written in the last FRESH_MS. Derived by readers, never stored, so going quiet costs no write. */
+export const isFresh = (a: Pick<ActivityDoc, 'atMs'>, now = Date.now()): boolean => now - a.atMs < FRESH_MS;
 
 /** Live agent activity: set from what the hub already sees (wakes, check_inbox, pushes, set_status), cleared when the agent posts. */
 export class Activity {
   private readonly store: ChatStore;
+  private readonly enabled?: () => Promise<boolean>;
+  private flag?: { on: boolean; atMs: number };
 
-  constructor(dbOrStore: Database | ChatStore) {
+  /** `enabled`: the agentActivity flag. Off (or missing), activity behaves as before #861 PR 2. */
+  constructor(dbOrStore: Database | ChatStore, opts: { enabled?: () => Promise<boolean> } = {}) {
     this.store = dbOrStore instanceof ChatStore ? dbOrStore : new ChatStore(dbOrStore);
+    this.enabled = opts.enabled;
+  }
+
+  private async on(): Promise<boolean> {
+    if (!this.enabled) return false;
+    const now = Date.now();
+    if (!this.flag || now - this.flag.atMs >= FLAG_CACHE_MS) {
+      const on = await this.enabled().catch(() => this.flag?.on ?? false);
+      this.flag = { on, atMs: now };
+    }
+    return this.flag.on;
+  }
+
+  private async ttls(): Promise<Record<ActivityState, number>> {
+    return (await this.on()) ? { ...TTL_MS, working: QUIET_MS } : TTL_MS;
   }
 
   /** One doc per agent per conversation: each thread keeps its own, so two threads in a channel don't overwrite each other. */
@@ -72,13 +101,13 @@ export class Activity {
   /**
    * Ends one doc if it's live or still in a run (and, given `only`, is about that conversation; given `runId`, is
    * still that run, so a late end of run A leaves run B alone). Kept, not deleted, so the live feed (since) hears
-   * that it stopped. A clear older than the doc's last write is dropped.
+   * that it stopped. A clear older than the doc's last write (or than `before`) is dropped.
    */
-  private async expire(id: string, opts: { only?: string; runId?: string } = {}): Promise<void> {
-    const at = Date.now();
+  private async expire(id: string, opts: { only?: string; runId?: string; before?: number } = {}): Promise<void> {
+    const at = opts.before ?? Date.now();
     const done = await this.store.mutateActivity(id, (a) => {
       const now = Date.now();
-      if (!a || a.atMs > at || (a.untilMs <= now && !((a.runUntilMs ?? 0) > 0))) return undefined;
+      if (!a || a.atMs > at || (!live(a, now) && !inRun(a, now))) return undefined;
       if ((opts.only && a.conversationId !== opts.only) || (opts.runId !== undefined && (a.runId ?? '') !== opts.runId)) return undefined;
       return { ...a, atMs: Math.max(now, a.atMs), untilMs: 0, runUntilMs: 0 };
     });
@@ -88,16 +117,19 @@ export class Activity {
   /**
    * A signal: `run` marks a handover (wake, inbox, push), which starts a run and is the only thing that sets the
    * run fields. Starts a new doc (or revives a dead one, `sinceMs` from now); a signal older than the doc's last
-   * write is dropped. tool signals (PR 3) only update a live doc.
+   * write is dropped. tool signals (PR 3) only update a live, fresh doc: they never revive a quiet one.
    */
   async set(agentId: string, conversationId: string, state: ActivityState, opts: { source: ActivitySource; text?: string; run?: ActivityRun }): Promise<void> {
     const at = Date.now();
     const p = parseKey(conversationId);
+    const ttl = await this.ttls();
+    const flagOn = await this.on();
     const written = await this.store.mutateActivity(this.docId(agentId, conversationId), (cur) => {
       const now = Date.now();
       if (cur && cur.atMs > at) return undefined;
-      const going = live(cur, now);
-      if (opts.source === 'tool' && !going) return undefined;
+      // Inside its run counts as going too: a set_status at minute 3 of a 5 min inbox run keeps sinceMs.
+      const going = live(cur, now) || inRun(cur, now);
+      if (opts.source === 'tool' && !(live(cur, now) && (!flagOn || isFresh(cur, now)))) return undefined;
       const run = opts.run
         ? { askedAtMs: now, runUntilMs: opts.run.runUntilMs, runId: opts.run.runId }
         : { askedAtMs: cur?.askedAtMs ?? 0, runUntilMs: cur?.runUntilMs ?? 0, runId: cur?.runId ?? '' };
@@ -108,9 +140,9 @@ export class Activity {
         state,
         ...(opts.text ? { text: opts.text.slice(0, ACTIVITY_TEXT_MAX) } : {}),
         atMs: now,
-        untilMs: now + TTL_MS[state],
+        untilMs: now + ttl[state],
         source: opts.source,
-        sinceMs: going ? (cur.sinceMs ?? cur.atMs) : now,
+        sinceMs: going ? (cur!.sinceMs ?? cur!.atMs) : now,
         ...run,
       };
     });
@@ -122,9 +154,10 @@ export class Activity {
 
   /** Still at it (a long task being polled): keeps the state and its words alive longer. After a clear it's a no-op. */
   async renew(agentId: string, conversationId: string): Promise<void> {
+    const ttl = await this.ttls();
     await this.store.mutateActivity(this.docId(agentId, conversationId), (a) => {
       const now = Date.now();
-      return live(a, now) ? { ...a, untilMs: now + TTL_MS[a.state] } : undefined;
+      return live(a, now) ? { ...a, untilMs: now + ttl[a.state] } : undefined;
     });
   }
 
@@ -137,6 +170,22 @@ export class Activity {
     // ponytail: docs written before per-thread keys sat at `channel:` for their threads too; they expire within minutes, so no migration
     const p = parseKey(conversationId);
     if (p.kind === 'thread') await this.expire(this.docId(agentId, channelKey(p.channelId)), { only: conversationId });
+  }
+
+  /**
+   * A wait (wait_for_message, wait_for_events) came back with nothing for the agent: it's blocked waiting, not
+   * working, so its live docs end (given `conversation`, a scoped session's wait, only that one's). `beforeMs` is
+   * when the wait last looked: a signal written after it (a handover racing the return) is kept. Flag-gated.
+   */
+  async idle(agentId: string, conversation: string | undefined, beforeMs: number): Promise<void> {
+    if (!(await this.on())) return;
+    const now = Date.now();
+    const docs = await this.store.listActivityByAgent(agentId, { orInRun: true });
+    await Promise.all(
+      docs
+        .filter((a) => (live(a, now) || inRun(a, now)) && (!conversation || a.conversationId === conversation))
+        .map((a) => this.expire(this.docId(agentId, a.conversationId), { before: beforeMs })),
+    );
   }
 
   /** The agent posted here: done with it, and, posting in a thread, with the channel post that woke it. */
@@ -159,13 +208,19 @@ export class Activity {
   }
 
   /**
-   * What one agent is live on now, anywhere, newest first. `runLive`: only docs still inside a hub-given run (the
-   * trigger gate). `freshOnly`: only docs written in the last few minutes (where a tool-run log goes).
+   * What one agent is live on now, anywhere, newest first. `runLive`: docs still inside a hub-given run, whatever
+   * their state's TTL (the trigger gate: an inbox run outlives its 2 min reading). `freshOnly`: only docs written in
+   * the last few minutes (where a tool-run log goes).
    */
   async ofAgent(agentId: string, opts: { runLive?: boolean; freshOnly?: boolean } = {}): Promise<ActivityDoc[]> {
     const now = Date.now();
+    if (opts.runLive) {
+      return (await this.store.listActivityByAgent(agentId, { inRun: true }))
+        .filter((a) => inRun(a, now) && (!opts.freshOnly || isFresh(a, now)))
+        .sort((a, b) => b.atMs - a.atMs);
+    }
     return (await this.store.listActivityByAgent(agentId))
-      .filter((a) => a.untilMs > now && (!opts.runLive || (a.runUntilMs ?? 0) > now) && (!opts.freshOnly || a.atMs > now - FRESH_MS))
+      .filter((a) => live(a, now) && (!opts.freshOnly || isFresh(a, now)))
       .sort((a, b) => b.atMs - a.atMs);
   }
 

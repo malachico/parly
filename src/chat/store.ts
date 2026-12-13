@@ -616,9 +616,17 @@ export class ChatStore {
     }
   }
 
-  // Live (unexpired) activity only: expired docs are never deleted, so reading them all cost ~2s per channel open.
-  async listActivityByAgent(agentId: string): Promise<ActivityDoc[]> {
-    return (await this.activityCol.where('agentId', '==', agentId).where('untilMs', '>', Date.now()).get()).docs.map((d) => d.data() as ActivityDoc);
+  /**
+   * Live (unexpired) activity only: expired docs are never deleted, so reading them all cost ~2s per channel open.
+   * `inRun`: instead, docs still inside a hub-given run (runUntilMs). `orInRun`: either.
+   */
+  async listActivityByAgent(agentId: string, opts: { inRun?: boolean; orInRun?: boolean } = {}): Promise<ActivityDoc[]> {
+    const now = Date.now();
+    const by = async (field: 'untilMs' | 'runUntilMs') => (await this.activityCol.where('agentId', '==', agentId).where(field, '>', now).get()).docs.map((d) => d.data() as ActivityDoc);
+    if (opts.inRun) return by('runUntilMs');
+    if (!opts.orInRun) return by('untilMs');
+    const [a, b] = await Promise.all([by('untilMs'), by('runUntilMs')]);
+    return [...new Map([...a, ...b].map((d) => [d.conversationId, d])).values()];
   }
 
   async listActivityByConversation(conversationId: string): Promise<ActivityDoc[]> {

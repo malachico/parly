@@ -453,6 +453,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - `no-trigger` a deleted app's rooms (appId, no app) show nowhere in the menu; they stay reachable by link.
 - `no-trigger` English label for "הפעל התראות"; the app has no i18n yet.
 
+## `web/components/GaPageViews.tsx`
+
+- enhanced-measurement history page views must also be off on the GA stream (see .env.example); the kill switch is the second line.
+
 ## `web/components/Composer.tsx`
 
 - `no-trigger` prefix-then-substring match over the member list; fine for channels of tens.
@@ -563,7 +567,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**220 markers, 35 with no trigger.**
+**221 markers, 35 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 

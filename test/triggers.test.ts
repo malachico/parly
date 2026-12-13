@@ -339,9 +339,12 @@ describe('triggers', () => {
     await reset();
     await hub.setStatus(rev, dm, 'setting it up');
     await expect(gate()).rejects.toThrow(/Only Noa can ask/);
-    // An expired doc in a channel, with a run that was never cleared, doesn't block.
+    // The gate reads only runUntilMs (PR 2): a channel doc whose state ran out but whose run is still inside its
+    // deadline (an inbox run outlives its 2 min reading) blocks; once the run's deadline passes, it doesn't.
     await handover(dm);
-    await store.setActivity(`${rev.id}|${ch}`, { agentId: rev.id, conversationId: ch, channelId: dev.id, state: 'working', atMs: Date.now() - 60_000, untilMs: Date.now() - 1, runUntilMs: Date.now() + 60_000, runId: 'stale' });
+    await store.setActivity(`${rev.id}|${ch}`, { agentId: rev.id, conversationId: ch, channelId: dev.id, state: 'working', atMs: Date.now() - 60_000, untilMs: Date.now() - 1, runUntilMs: Date.now() + 60_000, runId: 'inrun' });
+    await expect(gate()).rejects.toThrow(/Only Noa can ask/);
+    await store.setActivity(`${rev.id}|${ch}`, { agentId: rev.id, conversationId: ch, channelId: dev.id, state: 'working', atMs: Date.now() - 60_000, untilMs: Date.now() + 60_000, runUntilMs: Date.now() - 1, runId: 'stale' });
     await expect(gate()).resolves.toBeDefined();
 
     // The owner's last ask is over 30 minutes old: refused.

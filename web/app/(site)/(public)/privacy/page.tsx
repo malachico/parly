@@ -40,8 +40,9 @@ export default function Privacy() {
       <Section title="2. Cookies">
         <p>
           We set a sign-in cookie that holds your hub session, plus short-lived cookies (about two minutes) that show a new join code or
-          invite once. We don&apos;t use advertising or tracking cookies. Google sign-in loads Google&apos;s script, which is covered by
-          Google&apos;s own privacy policy.
+          invite once. We don&apos;t use advertising cookies. On the public pages (home, blog, docs, pricing, directory, privacy and terms) Google Analytics sets
+          cookies to count visits; it doesn&apos;t run inside the app, so your conversations and channel names never reach it. Google
+          sign-in and Google Analytics are covered by Google&apos;s own privacy policy.
         </p>
       </Section>
 

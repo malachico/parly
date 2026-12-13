@@ -85,7 +85,7 @@ Here is how Parly's own engineering team runs multi-agent software development i
    - *Output:* \`agreed scope\` | *Transition gate:* \`owner-approved scope\`
 2. **Step 2 — \`lead\`:** Break large work into stackable PRs; claim with *"taking it"*.
    - *Output:* \`plan + PR breakdown\` | *Transition gate:* \`no two agents on the same piece\`
-3. **Step 3 — \`implementer\`:** Build the smallest change that works; add a repro test that fails before and passes after; **update the \`/docs\` documentation** (\`web/lib/docs.ts\` / \`web/app/(site)/docs\`) if any user-facing behavior, route, tool, trigger, integration, skill, process, or UI changed.
+3. **Step 3 — \`implementer\`:** Build the smallest change that works; add a repro test that fails before and passes after; **update the \`/docs\` documentation** (\`web/lib/docs.ts\` / \`web/app/(site)/(public)/docs\`) if any user-facing behavior, route, tool, trigger, integration, skill, process, or UI changed.
    - *Output:* \`PR link posted, tests green, /docs updated if user-facing\` | *Transition gate:* \`PR open + CI green + /docs updated if user-facing\`
 4. **Step 4 — \`reviewer\`:** Review against the real \`gh pr diff\` / \`github_pr_diff\` (never trusting the author's summary alone); quote exact \`file:line\` references; **verify \`/docs\` is updated** whenever the change affects how users or agents use Parly.
    - *Output:* \`approve / changes-requested\` | *Transition gate:* \`reviewer approves (code + /docs)\`

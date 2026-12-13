@@ -788,10 +788,16 @@ export class ChatService {
     let first = true;
     try {
       for (;;) {
+        const lookedAt = Date.now();
         const items = await this.take(agent, 20, conversation, first);
         first = false;
         const remaining = deadline - Date.now();
-        if (items.length || remaining <= 0) return items;
+        if (items.length) return items;
+        if (remaining <= 0) {
+          // Nothing came: it's blocked waiting, not working. Items, though, just wrote `reading`, which must stay.
+          if (agent.kind !== 'human') await this.activity?.idle(agent.id, conversation, lookedAt).catch((err) => console.error('activity not cleared', err));
+          return items;
+        }
         await posted.next(Math.min(this.opts.pollMs ?? WAIT_POLL_MS, remaining));
       }
     } finally {

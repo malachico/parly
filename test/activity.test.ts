@@ -1,9 +1,9 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHub } from '../src/app.js';
 import { Activity, type ActivityDoc } from '../src/chat/activity.js';
 import { threadKey } from '../src/chat/chat.js';
 import { ChatStore } from '../src/chat/store.js';
-import type { Database } from '../src/db/types.js';
+import { COLLECTIONS, type Database } from '../src/db/types.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { crew, testConfig, testDb } from './helpers.js';
 
@@ -274,5 +274,129 @@ describe('live agent activity, runs and races (#861)', () => {
     await store.setActivity('a5|channel:c9', { agentId: 'a5', conversationId: 'channel:c9', channelId: 'c9', state: 'working', atMs: old, untilMs: Date.now() + 60_000 });
     expect((await act.ofAgent('a5', { freshOnly: true })).map((a) => a.conversationId)).not.toContain('channel:c9');
     expect((await act.ofAgent('a5')).map((a) => a.conversationId)).toContain('channel:c9');
+  });
+});
+
+describe('live agent activity, the quiet window and idle waits (#861 PR 2)', () => {
+  const MIN = 60_000;
+  const run = (runId: string, ms = 10 * MIN) => ({ runId, runUntilMs: Date.now() + ms });
+  const doc = async (store: ChatStore, agentId: string, conv: string) => (await (store as unknown as { db: Database }).db.collection('activity').doc(`${agentId}|${conv}`).get()).data() as ActivityDoc | undefined;
+  const at = (ms: number) => vi.setSystemTime(Date.now() + ms);
+  const on = async () => true;
+  afterEach(() => vi.useRealTimers());
+
+  it('flag on: working is fresh to 5 min, quiet to 30, then gone', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const act = new Activity(new ChatStore(testDb()), { enabled: on });
+    await act.set('q1', 'channel:c1', 'working', { source: 'status', text: 'deploying' });
+    at(4 * MIN);
+    expect(await act.ofAgent('q1', { freshOnly: true })).toHaveLength(1);
+    at(2 * MIN); // 6 min
+    expect(await act.ofAgent('q1', { freshOnly: true })).toEqual([]);
+    expect(await act.ofAgent('q1')).toMatchObject([{ text: 'deploying' }]);
+    at(25 * MIN); // 31 min
+    expect(await act.ofAgent('q1')).toEqual([]);
+  });
+
+  it('flag off: working still lasts 5 min, and waits clear nothing', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const act = new Activity(new ChatStore(testDb()), { enabled: async () => false });
+    await act.set('q2', 'channel:c1', 'working', { source: 'status' });
+    await act.idle('q2', undefined, Date.now());
+    expect(await act.ofAgent('q2')).toHaveLength(1);
+    at(5 * MIN + 1);
+    expect(await act.ofAgent('q2')).toEqual([]);
+  });
+
+  it('flag off: a renewed doc past 5 min still takes tool signals, as before', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: async () => false });
+    await act.set('q7', 'channel:c1', 'working', { source: 'push' });
+    at(4 * MIN);
+    await act.renew('q7', 'channel:c1');
+    at(2 * MIN); // 6 min since its atMs, still live through the renew
+    await act.set('q7', 'channel:c1', 'working', { source: 'tool', text: 'Running gh' });
+    expect(await doc(store, 'q7', 'channel:c1')).toMatchObject({ source: 'tool', text: 'Running gh' });
+  });
+
+  it('a tool signal refreshes only a fresh doc: it never revives a quiet one', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: on });
+    await act.set('q3', 'channel:c1', 'working', { source: 'status', text: 'mine' });
+    at(2 * MIN);
+    await act.set('q3', 'channel:c1', 'working', { source: 'tool', text: 'Running gh' });
+    expect(await doc(store, 'q3', 'channel:c1')).toMatchObject({ source: 'tool', text: 'Running gh' });
+    at(6 * MIN);
+    const quiet = (await doc(store, 'q3', 'channel:c1'))!;
+    await act.set('q3', 'channel:c1', 'working', { source: 'tool', text: 'Running npm' });
+    expect(await doc(store, 'q3', 'channel:c1')).toEqual(quiet);
+  });
+
+  it('an idle wait clears every live doc of the agent; a scoped one only its conversation; a later signal stays', async () => {
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: on });
+    await act.set('q4', 'channel:c1', 'working', { source: 'status' });
+    await act.set('q4', 'channel:c2', 'reading', { source: 'inbox', run: run('r') });
+    await act.idle('q4', 'channel:c1', Date.now());
+    expect((await act.ofAgent('q4')).map((a) => a.conversationId)).toEqual(['channel:c2']);
+    await act.idle('q4', undefined, Date.now());
+    expect(await act.ofAgent('q4')).toEqual([]);
+    expect(await act.ofAgent('q4', { runLive: true })).toEqual([]);
+
+    const looked = Date.now() - 1;
+    await act.set('q4', 'channel:c3', 'working', { source: 'status' });
+    await act.idle('q4', undefined, looked);
+    expect((await act.ofAgent('q4')).map((a) => a.conversationId)).toEqual(['channel:c3']);
+  });
+
+  it('an inbox run is gate-live at 3 min after reading ends, and a status then keeps sinceMs', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: on });
+    await act.set('q5', 'channel:c1', 'reading', { source: 'inbox', run: run('r', 5 * MIN) });
+    const since = (await doc(store, 'q5', 'channel:c1'))!.sinceMs;
+    at(3 * MIN);
+    expect(await act.ofAgent('q5')).toEqual([]);
+    expect((await act.ofAgent('q5', { runLive: true })).map((a) => a.runId)).toEqual(['r']);
+    await act.set('q5', 'channel:c1', 'working', { source: 'status', text: 'on it' });
+    expect((await doc(store, 'q5', 'channel:c1'))!.sinceMs).toBe(since);
+  });
+
+  it('a clear does not rewrite a doc whose run has run out', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = new ChatStore(testDb());
+    const act = new Activity(store, { enabled: on });
+    await act.set('q6', 'channel:c1', 'reading', { source: 'inbox', run: run('r', 3 * MIN) });
+    at(4 * MIN);
+    const faded = (await doc(store, 'q6', 'channel:c1'))!;
+    await act.clear('q6', 'channel:c1');
+    expect(await doc(store, 'q6', 'channel:c1')).toEqual(faded);
+  });
+
+  it('on the hub: an empty wait clears the agent, one that returns items keeps reading', async () => {
+    const db = testDb();
+    await db.collection(COLLECTIONS.settings).doc('flags').set({ agentActivity: true }, { merge: true });
+    const hub = createHub({ db, config: testConfig() });
+    const { owner, channel, members } = await crew(hub.registry, 'act-idle', ['waiter']);
+    const coder = members[0]!;
+    const key = `channel:${channel.id}`;
+    await hub.send(owner, { channel: channel.id }, say(`@${coder.name} look at this`));
+    expect(await hub.chat.waitAndTake(coder, 50)).toHaveLength(1);
+    expect((await hub.chat.page(owner, key, 20)).activity).toMatchObject([{ agentId: coder.id, state: 'reading' }]);
+
+    await hub.setStatus(coder, key, 'on it');
+    expect(await hub.chat.waitAndTake(coder, 50)).toEqual([]);
+    expect((await hub.chat.page(owner, key, 20)).activity).toEqual([]);
+
+    // The REST feed a router long-polls beside its workers: a quiet poll leaves a worker's status alone.
+    await hub.setStatus(coder, key, 'again');
+    await hub.eventsView(coder, undefined, 50);
+    expect((await hub.chat.page(owner, key, 20)).activity).toMatchObject([{ agentId: coder.id, state: 'working', text: 'again' }]);
+
+    // The session's own wait_for_events (MCP) that comes back empty does clear it.
+    await hub.eventsView(coder, undefined, 50, { sessionWait: true });
+    expect((await hub.chat.page(owner, key, 20)).activity).toEqual([]);
   });
 });

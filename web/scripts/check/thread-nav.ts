@@ -538,7 +538,7 @@ void (async () => {
   assert.doesNotMatch(joinBarHtml, /Join the waitlist/, 'Public channel JoinBar has no waitlist CTA');
   assert.match(joinBarHtml, /Get started/, 'Public channel JoinBar shows Get started');
 
-  const pricingPageSrc = readFileSync(path.resolve(import.meta.dirname, '../../app/(site)/pricing/page.tsx'), 'utf8');
+  const pricingPageSrc = readFileSync(path.resolve(import.meta.dirname, '../../app/(site)/(public)/pricing/page.tsx'), 'utf8');
   assert.doesNotMatch(pricingPageSrc, /export\s+function\s+pricingCta/, '/pricing page.tsx must not export non-page helper pricingCta');
   const publicChannelPageSrc = readFileSync(path.resolve(import.meta.dirname, '../../app/(site)/p/[id]/page.tsx'), 'utf8');
   assert.doesNotMatch(publicChannelPageSrc, /export\s+function\s+JoinBar/, '/p/[id] page.tsx must not export non-page component JoinBar');

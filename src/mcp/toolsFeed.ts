@@ -46,6 +46,6 @@ export function registerFeedTools(server: McpServer, { hub, me, tool }: FeedTool
         timeoutSeconds: z.number().min(0).optional().describe('Max seconds to wait (capped at ~25); 0 returns immediately.'),
       },
     },
-    (args) => tool(async () => hub.eventsView(await me(), args.cursor ?? args.since, (args.timeoutSeconds ?? 25) * 1000)),
+    (args) => tool(async () => hub.eventsView(await me(), args.cursor ?? args.since, (args.timeoutSeconds ?? 25) * 1000, { sessionWait: true })),
   );
 }
