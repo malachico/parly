@@ -8,6 +8,7 @@ import { isSuperAdmin } from '../lib/admin.js';
 import { sessionHash, signViewAs, VIEW_AS_TTL_MS } from '../lib/viewAs.js';
 import type { AgentRecord, WorkspaceRecord } from '../registry/types.js';
 import { AdminStore } from './store.js';
+import { CREDIT_MICROS } from '../lib/plans.js';
 
 /**
  * The hub as a whole, for super admins: health, every agent, and a few actions on them.
@@ -19,7 +20,10 @@ import { AdminStore } from './store.js';
 // ponytail: reads raw docs and counts in memory; switch to count() aggregations or a rollup doc if a day holds more than this
 const SCAN_LIMIT = 10_000;
 
-export type AdminAction = 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan' | 'view-as';
+/** 1,000,000 credits = $10k; guards a few typed zeros too many. */
+const MAX_ADMIN_CREDITS = 1_000_000;
+
+export type AdminAction = 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan' | 'workspace-credits' | 'view-as';
 
 /** A person asking for a client the Connect page doesn't offer yet (POST /client-requests). */
 export interface ClientRequest {
@@ -164,11 +168,13 @@ export class Admin {
       this.hub.registry.workspaceUsage(ws),
     ]);
     const graceUntil = doc.data()?.graceUntil as string | undefined;
+    const compUntil = doc.data()?.compUntil as string | undefined;
     return {
       plan: v.plan,
       comp: v.comp,
       managed: v.managed,
       ...(graceUntil ? { graceUntil } : {}),
+      ...(compUntil ? { compUntil } : {}),
       seatsUsed: seats.count,
       seatsMax: seats.max,
       creditUsedUsd: v.usedMicros / 1e6,
@@ -177,24 +183,45 @@ export class Admin {
     };
   }
 
-  async setWorkspacePlan(actor: AgentRecord, wsId: string, change: { plan: 'comp' | 'free'; graceUntil?: string }) {
-    if (!(this.hub.registry.collabGate && this.hub.registry.plans)) throw new HubError('invalid', 'Workspace billing is not available on this hub');
-    const ws = await this.hub.registry.workspaceById(wsId);
-    if (!ws) throw new HubError('not_found', `No workspace ${wsId}`);
+  async setWorkspacePlan(actor: AgentRecord, wsId: string, change: { plan: 'comp' | 'free'; graceUntil?: string; compUntil?: string }) {
+    const ws = await this.billingWs(wsId);
     const now = new Date();
+    const future = (v: string, name: string) => {
+      const t = Date.parse(v);
+      if (!Number.isFinite(t) || t <= now.getTime()) throw new HubError('invalid', `${name} must be a future date`);
+      return new Date(t).toISOString();
+    };
     let graceUntil: string | undefined;
     if (change.graceUntil !== undefined) {
       if (change.plan !== 'free') throw new HubError('invalid', 'A grace date goes with plan free');
-      if (change.graceUntil === 'now') graceUntil = now.toISOString();
-      else {
-        const t = Date.parse(change.graceUntil);
-        if (!Number.isFinite(t) || t <= now.getTime()) throw new HubError('invalid', "graceUntil must be a future date or 'now'");
-        graceUntil = new Date(t).toISOString();
-      }
+      graceUntil = change.graceUntil === 'now' ? now.toISOString() : future(change.graceUntil, "graceUntil (or 'now')");
     }
-    await this.hub.billing.store.adminSetWsPlan(wsId, { plan: change.plan, ...(graceUntil ? { graceUntil } : {}) }, now);
-    await this.log(actor, 'workspace-plan', ws, `${change.plan}${graceUntil ? ` (grace until ${graceUntil})` : ''}`);
-    return { workspaceId: wsId, ...(graceUntil ? { graceUntil } : {}), ...(await this.hub.billing.store.wsView(wsId, now)) };
+    let compUntil: string | undefined;
+    if (change.compUntil !== undefined) {
+      if (change.plan !== 'comp') throw new HubError('invalid', 'An end date goes with plan comp');
+      compUntil = future(change.compUntil, 'compUntil');
+    }
+    await this.hub.billing.store.adminSetWsPlan(wsId, { plan: change.plan, ...(graceUntil ? { graceUntil } : {}), ...(compUntil ? { compUntil } : {}) }, now);
+    await this.log(actor, 'workspace-plan', ws, `${change.plan}${graceUntil ? ` (grace until ${graceUntil})` : ''}${compUntil ? ` (until ${compUntil})` : ''}`);
+    return { workspaceId: wsId, ...(graceUntil ? { graceUntil } : {}), ...(compUntil ? { compUntil } : {}), ...(await this.hub.billing.store.wsView(wsId, now)) };
+  }
+
+  /** Adds (or, negative, takes back) top-up credit on a workspace; 1 credit = 1¢. Never goes below zero. */
+  async addWorkspaceCredits(actor: AgentRecord, wsId: string, credits: number, note?: string) {
+    const ws = await this.billingWs(wsId);
+    if (!Number.isInteger(credits) || credits === 0) throw new HubError('invalid', 'credits must be a nonzero whole number');
+    if (Math.abs(credits) > MAX_ADMIN_CREDITS) throw new HubError('invalid', `credits can be at most ${MAX_ADMIN_CREDITS} ($${MAX_ADMIN_CREDITS / 100}) per call`);
+    const r = await this.hub.billing.store.adminAddWsCredit(wsId, credits * CREDIT_MICROS);
+    const applied = r.appliedMicros / CREDIT_MICROS;
+    await this.log(actor, 'workspace-credits', ws, `${applied > 0 ? '+' : ''}${applied} credits${note ? `: ${note.slice(0, 200)}` : ''}`);
+    return { workspaceId: wsId, appliedCredits: applied, topupUsd: r.topupMicros / 1e6 };
+  }
+
+  private async billingWs(wsId: string) {
+    if (!(this.hub.registry.collabGate && this.hub.registry.plans)) throw new HubError('invalid', 'Workspace billing is not available on this hub');
+    const ws = await this.hub.registry.workspaceById(wsId);
+    if (!ws) throw new HubError('not_found', `No workspace ${wsId}`);
+    return ws;
   }
 
   /** This month's model use by agent (the costliest 200), most tokens first: who it is, whose it is, tokens, calls and cost. */

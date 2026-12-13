@@ -86,6 +86,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/billing/store.ts`
 
+- scans every paid workspace; add an index on compUntil if that gets big
 - one indexed `owners` query per call for unlinked people on the model-call path; cache per person if it shows in latency.
 - first Team subscription wins a pool; another one (e.g. a $75 checkout by someone who knows the owner's id) is ignored until the first ends or lapses. A legit replacement needs the first cancelled.
 - a Team pool keeps the buyer's paddleCustomerId (its portal needs it), so ownerOfCustomer's limit(1) may pick the pool or the buyer's own doc for a customer-only event; only adjustments without custom_data hit that fallback.
@@ -579,7 +580,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**227 markers, 36 with no trigger.**
+**228 markers, 36 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 

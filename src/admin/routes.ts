@@ -123,8 +123,18 @@ export function adminRouter(admin: Admin, billing: Billing, viewAsSecret?: Buffe
       const body = (req.body ?? {}) as Record<string, unknown>;
       const plan = String(body.plan ?? '');
       if (plan !== 'comp' && plan !== 'free') throw new HubError('invalid', 'plan must be comp or free');
-      const graceUntil = body.graceUntil == null || body.graceUntil === '' ? undefined : String(body.graceUntil);
-      return admin.setWorkspacePlan(agentOf(req)!, String(req.params.id), { plan, ...(graceUntil ? { graceUntil } : {}) });
+      const opt = (v: unknown) => (v == null || v === '' ? undefined : String(v));
+      const graceUntil = opt(body.graceUntil);
+      const compUntil = opt(body.compUntil);
+      return admin.setWorkspacePlan(agentOf(req)!, String(req.params.id), { plan, ...(graceUntil ? { graceUntil } : {}), ...(compUntil ? { compUntil } : {}) });
+    }),
+  );
+
+  router.post(
+    '/admin/workspaces/:id/credits',
+    json(async (req) => {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      return admin.addWorkspaceCredits(agentOf(req)!, String(req.params.id), typeof body.credits === 'number' ? body.credits : Number.NaN, body.note == null ? undefined : String(body.note));
     }),
   );
 

@@ -6,6 +6,9 @@ import type { AgentUsage } from '../llm/llm.js';
 import type { CreditVoucher } from './billing.js';
 import { type CompanyFields, missingCompanyFields } from './company.js';
 
+/** How long a workspace that drops to free keeps writing over FREE_MEMBERS before it turns read-only. */
+export const GRACE_MS = 30 * 86_400_000;
+
 const VOUCHERS = 'vouchers';
 const EVENTS = 'paddleEvents';
 const USAGE = 'usage';
@@ -62,6 +65,8 @@ export type WorkspaceBilling = {
   checkoutNonce?: string;
   /** Comped by a super admin (POST /admin/workspaces/:id/billing): plan 'paid' for seats and limits, with no Paddle subscription, no seats billed and no AI credit. A real subscription linking replaces it. */
   comp?: boolean;
+  /** A dated comp ends here: the daily sweep (`expireComps`) puts it back on free with a grace. Unset: the comp never ends. */
+  compUntil?: string;
 };
 /** A seat charge's outcome sets the workspace's standing, except once it lapsed (a late event) or after a Paddle-side cancel (the final charge can't un-cancel it). */
 const standingFollows = (b: WorkspaceBilling) => b.plan === 'paid' && !b.comp && !paddleCancelled(b);
@@ -616,6 +621,7 @@ export class BillingStore {
         checkoutNonce: FieldValue.delete(),
         lapsedAt: FieldValue.delete(),
         graceUntil: FieldValue.delete(),
+        compUntil: FieldValue.delete(),
       }, { merge: true });
       return done('done');
     });
@@ -931,7 +937,7 @@ export class BillingStore {
    * Super admin, under COLLAB_GATE: comp a workspace (paid seats and limits, nothing billed) or set it free, optionally with a
    * grace end (`graceUntil`; unset keeps the current one). A workspace with a real Paddle subscription is refused: cancel that in Paddle.
    */
-  async adminSetWsPlan(wsId: string, change: { plan: 'comp' | 'free'; graceUntil?: string }, now = new Date()): Promise<void> {
+  async adminSetWsPlan(wsId: string, change: { plan: 'comp' | 'free'; graceUntil?: string; compUntil?: string }, now = new Date()): Promise<void> {
     const ref = this.col().doc(wsId);
     await this.db.runTransaction(async (tx) => {
       const b = (await tx.get(ref)).data() as WorkspaceBilling | BillingRecord | undefined;
@@ -940,10 +946,43 @@ export class BillingStore {
       if (ws?.plan === 'paid' && !ws.comp && ws.paddleSubscriptionId) throw new HubError('conflict', 'This workspace has a Paddle subscription; change it in Paddle');
       const patch: Record<string, unknown> =
         change.plan === 'comp'
-          ? { kind: 'workspace', plan: 'paid', comp: true, status: 'active', goodStanding: true, anchorAt: ws?.anchorAt ?? now.toISOString().slice(0, 10), lapsedAt: FieldValue.delete(), graceUntil: FieldValue.delete(), failedAt: FieldValue.delete(), cancelAt: FieldValue.delete(), canceledBy: FieldValue.delete() }
-          : { kind: 'workspace', plan: 'free', comp: FieldValue.delete(), status: FieldValue.delete(), goodStanding: FieldValue.delete(), ...(change.graceUntil ? { graceUntil: change.graceUntil, lapsedAt: FieldValue.delete() } : {}) };
+          ? { kind: 'workspace', plan: 'paid', comp: true, status: 'active', goodStanding: true, anchorAt: ws?.anchorAt ?? now.toISOString().slice(0, 10), lapsedAt: FieldValue.delete(), graceUntil: FieldValue.delete(), failedAt: FieldValue.delete(), cancelAt: FieldValue.delete(), canceledBy: FieldValue.delete(), compUntil: change.compUntil ?? FieldValue.delete() }
+          : { kind: 'workspace', plan: 'free', comp: FieldValue.delete(), compUntil: FieldValue.delete(), status: FieldValue.delete(), goodStanding: FieldValue.delete(), ...(change.graceUntil ? { graceUntil: change.graceUntil, lapsedAt: FieldValue.delete() } : {}) };
       tx.set(ref, patch, { merge: true });
     });
+  }
+
+  /** Super admin: adds `micros` (negative takes away, never below 0) to a workspace's top-up credit. Returns the change made and the new balance. */
+  async adminAddWsCredit(wsId: string, micros: number, now = new Date()): Promise<{ appliedMicros: number; topupMicros: number }> {
+    const ref = this.col().doc(wsId);
+    return this.db.runTransaction(async (tx) => {
+      const b = (await tx.get(ref)).data() as WorkspaceBilling | BillingRecord | undefined;
+      if (b && (b as WorkspaceBilling).kind !== 'workspace') throw new HubError('invalid', 'Not a workspace billing account');
+      const before = (b as WorkspaceBilling | undefined)?.topupMicros ?? 0;
+      const topupMicros = Math.max(0, before + micros);
+      tx.set(ref, { kind: 'workspace', ...(b?.plan ? {} : { plan: 'free' }), topupMicros, updatedAt: now.toISOString() }, { merge: true });
+      return { appliedMicros: topupMicros - before, topupMicros };
+    });
+  }
+
+  /** Dated comps whose `compUntil` has passed go back to free with the usual 30-day grace (read-only only bites over FREE_MEMBERS). No lapse, no freeze. */
+  async expireComps(now: Date): Promise<string[]> {
+    const at = now.toISOString();
+    const graceUntil = new Date(now.getTime() + GRACE_MS).toISOString();
+    const out: string[] = [];
+    // ponytail: scans every paid workspace; add an index on compUntil if that gets big
+    for (const d of (await this.col().where('kind', '==', 'workspace').where('plan', '==', 'paid').get()).docs) {
+      const pre = d.data() as WorkspaceBilling;
+      if (!pre.comp || !pre.compUntil || pre.compUntil > at) continue;
+      const done = await this.db.runTransaction(async (tx) => {
+        const b = (await tx.get(d.ref)).data() as WorkspaceBilling;
+        if (b.plan !== 'paid' || !b.comp || !b.compUntil || b.compUntil > at) return false;
+        tx.set(d.ref, { plan: 'free', comp: FieldValue.delete(), compUntil: FieldValue.delete(), status: FieldValue.delete(), goodStanding: FieldValue.delete(), graceUntil, updatedAt: at }, { merge: true });
+        return true;
+      });
+      if (done) out.push(d.id);
+    }
+    return out;
   }
 
   /** Paid workspaces whose last period's seats aren't sent to Paddle yet (past_due ones wait: Paddle can't charge them). Once cancelAt passes, the final period's. */

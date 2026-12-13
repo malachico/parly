@@ -221,6 +221,7 @@ export class Billing {
     // pending decision (a): a workspace lapsed after 7 days past_due has its Paddle subscription cancelled too (a hub-side cancel always does).
     const lapsed = await this.store.lapseWorkspaces(now, CANCEL_SUB_ON_FAILED_LAPSE).catch((err) => (console.error('workspace lapse failed', err), []));
     await this.cancelSubs();
+    await this.store.expireComps(now).catch((err) => console.error('comp expiry failed', err));
     await onLapse?.(lapsed.map((l) => l.wsId)).catch((err) => console.error('workspace lapse failed', err));
     return n;
   }

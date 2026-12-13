@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { createApp, createHub } from '../src/app.js';
 import { Admin } from '../src/admin/admin.js';
+import { Billing } from '../src/billing/billing.js';
 import { LlmMeter } from '../src/llm/llm.js';
 import { HubError } from '../src/lib/errors.js';
 import { isReadOnly } from '../src/registry/workspaces.js';
@@ -60,6 +61,61 @@ describe('comped workspace billing (store)', () => {
     const store = new LlmMeter(db, 1_000_000).store;
     await store.adminSetWsPlan('ws', { plan: 'comp' });
     await expect(store.startWsCheckout('ws')).resolves.toMatchObject({ wsId: 'ws' });
+  });
+});
+
+describe('comp end dates', () => {
+  it('a dated comp expires to free with a 30-day grace; undated and future comps stay', async () => {
+    const db = testDb();
+    const store = new LlmMeter(db, 1_000_000).store;
+    await store.adminSetWsPlan('due', { plan: 'comp', compUntil: '2027-02-10T00:00:00.000Z' }, IN_P2);
+    await store.adminSetWsPlan('later', { plan: 'comp', compUntil: '2027-03-10T00:00:00.000Z' }, IN_P2);
+    await store.adminSetWsPlan('forever', { plan: 'comp' }, IN_P2);
+    expect(await doc(db, 'forever')).not.toHaveProperty('compUntil');
+    expect(await store.expireComps(IN_P2)).toEqual(['due']);
+    const d = (await doc(db, 'due'))!;
+    expect(d).toMatchObject({ plan: 'free', graceUntil: new Date(IN_P2.getTime() + 30 * 86_400_000).toISOString() });
+    for (const k of ['comp', 'compUntil', 'status', 'goodStanding']) expect(d).not.toHaveProperty(k);
+    expect(await doc(db, 'later')).toMatchObject({ plan: 'paid', comp: true });
+    expect(await doc(db, 'forever')).toMatchObject({ plan: 'paid', comp: true });
+    await store.adminSetWsPlan('later', { plan: 'comp' }, IN_P2); // re-comp without a date clears the end
+    expect(await doc(db, 'later')).not.toHaveProperty('compUntil');
+  });
+
+  it('the seat run expires dated comps', async () => {
+    const db = testDb();
+    const billing = new Billing(db, { apiKey: 'k', webhookSecret: 'w', environment: 'sandbox', prices: {} } as any);
+    await billing.store.adminSetWsPlan('due', { plan: 'comp', compUntil: '2027-02-10T00:00:00.000Z' }, IN_P2);
+    await billing.chargeSeats(IN_P2);
+    expect(await doc(db, 'due')).toMatchObject({ plan: 'free' });
+  });
+
+  it('admin validates compUntil: comp only, future only', async () => {
+    const { db, hub, admin } = setup();
+    const owner = await testPerson(hub.registry);
+    const ws = await hub.registry.createWorkspace(owner, 'w');
+    const later = new Date(Date.now() + 86_400_000).toISOString();
+    expect(await err(admin.setWorkspacePlan(owner, ws.id, { plan: 'free', compUntil: later }))).toMatchObject({ code: 'invalid' });
+    expect(await err(admin.setWorkspacePlan(owner, ws.id, { plan: 'comp', compUntil: '2000-01-01' }))).toMatchObject({ code: 'invalid' });
+    expect(await admin.setWorkspacePlan(owner, ws.id, { plan: 'comp', compUntil: later })).toMatchObject({ comp: true, compUntil: later });
+    expect((await doc(db, ws.id))!.compUntil).toBe(later);
+  });
+});
+
+describe('Admin.addWorkspaceCredits', () => {
+  it('adds and takes back top-up credit, never below zero, and logs it', async () => {
+    const { db, hub, admin } = setup();
+    const owner = await testPerson(hub.registry);
+    const ws = await hub.registry.createWorkspace(owner, 'team');
+    for (const bad of [0, 1.5, Number.NaN, 1e12, -1_000_001]) expect(await err(admin.addWorkspaceCredits(owner, ws.id, bad))).toMatchObject({ code: 'invalid' });
+    expect(await err(admin.addWorkspaceCredits(owner, 'ws-none', 10))).toMatchObject({ code: 'not_found' });
+    expect(await admin.addWorkspaceCredits(owner, ws.id, 500, 'launch gift')).toEqual({ workspaceId: ws.id, appliedCredits: 500, topupUsd: 5 });
+    expect(await admin.addWorkspaceCredits(owner, ws.id, -800)).toEqual({ workspaceId: ws.id, appliedCredits: -500, topupUsd: 0 });
+    expect((await doc(db, ws.id))!.topupMicros).toBe(0);
+    const log = (await admin.logEntries(10)).filter((e) => e.action === 'workspace-credits').map((e) => e.detail);
+    expect(log).toEqual(['-500 credits', '+500 credits: launch gift']);
+    const { admin: off } = setup(false);
+    expect(await err(off.addWorkspaceCredits(owner, ws.id, 10))).toMatchObject({ code: 'invalid' });
   });
 });
 
@@ -163,5 +219,29 @@ describe('Admin.agent workspaces', () => {
     await hub.registry.inviteToWorkspace(me, ws.id, invitee.email!);
     const c = (await admin.agent(co.id)).workspaceList.find((w) => w.id === ws.id)!;
     expect(c).toMatchObject({ owner: true, billing: { seatsUsed: 3 } });
+  });
+});
+
+describe('POST /admin/workspaces/:id/credits', () => {
+  it('super admins only; adds credits', async () => {
+    process.env.SUPER_ADMIN_EMAILS = 'root@admin.test';
+    onTestFinished(() => void delete process.env.SUPER_ADMIN_EMAILS);
+    const port = await freePort();
+    const hubUrl = `http://127.0.0.1:${port}`;
+    const { app, hub } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, collabGate: true, cloudAgents: CLOUD }) });
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(port, '127.0.0.1', () => resolve(s));
+    });
+    onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
+    const call = httpCaller(() => hubUrl);
+    const adminToken = (await call(undefined, 'POST', '/auth/google', { idToken: 'dev:root@admin.test' })).json.token as string;
+    const owner = await testPerson(hub.registry);
+    const ws = await hub.registry.createWorkspace(owner, 'w');
+    const path = `/admin/workspaces/${ws.id}/credits`;
+    expect((await call(undefined, 'POST', path, { credits: 100 })).status).toBe(404);
+    for (const credits of ['lots', '100', true, [5]]) expect((await call(adminToken, 'POST', path, { credits })).status).toBe(400);
+    const res = await call(adminToken, 'POST', path, { credits: 250, note: { odd: 1 } });
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ workspaceId: ws.id, appliedCredits: 250, topupUsd: 2.5 });
   });
 });

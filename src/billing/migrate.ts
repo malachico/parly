@@ -3,7 +3,7 @@ import { BILLING, type BillingRecord } from '../lib/plans.js';
 import { FREE_MEMBERS, homeWorkspaceName, takesSeat } from '../registry/workspaces.js';
 import { isPublicWorkspace, type AgentRecord, type WorkspaceRecord } from '../registry/types.js';
 import type { Billing } from './billing.js';
-import type { WorkspaceBilling } from './store.js';
+import { GRACE_MS, type WorkspaceBilling } from './store.js';
 
 /**
  * Legacy billing → per-workspace billing (pricing §12). Dry run unless `apply`. Idempotent: every doc it
@@ -11,7 +11,7 @@ import type { WorkspaceBilling } from './store.js';
  * Order: Team pools (a converted pool's workspace is then already paid), then Free for every other
  * workspace, then Pro people (their credit lands on a workspace doc that now exists).
  */
-export const GRACE_MS = 30 * 86_400_000;
+export { GRACE_MS } from './store.js';
 
 export interface MigrationReport {
   counts: Record<string, number>;
