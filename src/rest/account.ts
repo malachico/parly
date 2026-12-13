@@ -7,20 +7,19 @@ import { GITHUB_CLOUD_TOOLS, GITHUB_NATIVE_LOGO, GITHUB_NATIVE_NAME } from '../h
 import { connectedAccounts } from '../hub/hubApps.js';
 import { isSuperAdmin } from '../lib/admin.js';
 import { agentView } from '../lib/present.js';
-import { isCompanyOwner } from '../billing/company.js';
-import { CREDIT_MICROS, limitsOf } from '../lib/plans.js';
+import { CREDIT_MICROS } from '../lib/plans.js';
 import { delegatedActions } from '../hub/managementActor.js';
 import { MAX_LIVE_BOTS } from '../registry/registry.js';
 import type { AgentRecord } from '../registry/types.js';
 import { json, manager, myWorkspaces, str } from './helpers.js';
 
 /** Accounts and you: sign-in, /me, plan and billing, your apps and tools. */
-/** How much of the credit that pays for this person's work is used (0 to 1): their company pool's when linked, else their own. */
+/** How much of the credit that pays for this person's work is used (0 to 1): their own. */
 export async function usedByPayer(llm: Pick<HubService['llm'], 'payerOf' | 'used'>, me: AgentRecord): Promise<number> {
   return Math.min(1, await llm.used(await llm.payerOf(me)));
 }
 
-/** The caller's own agents' share of this month's model spend, most first. A company payer's rows hold every member's agents: keep only mine. */
+/** The caller's own agents' share of this month's model spend, most first. A workspace payer's rows hold every member's agents: keep only mine. */
 export function mySpend(meId: string, rows: { agentId: string; micros: number }[], agents: Pick<AgentRecord, 'id' | 'name' | 'ownerId'>[]): { agentId: string; name: string; credits: number }[] {
   const mine = new Map(agents.filter((a) => a.id === meId || a.ownerId === meId).map((a) => [a.id, a.name]));
   const sums = new Map<string, number>(); // the store can return several rows per agent; sum them
@@ -183,23 +182,16 @@ export function accountRoutes(router: Router, hub: HubService): void {
       const [rec, limits, { spentMicros, capMicros }, hired] = await Promise.all([hub.billing.get(me.id), hub.llm.limits(me.id), hub.llm.balance(me.id), hub.registry.agentCount(me, true)]);
       const connected = await hub.registry.agentCount(me, false);
       const owned = await hub.registry.ownedWorkspaceUsage(me, me);
-      // Whoever actually pays (payerOf): a company on Team shows by name; the pool's balance is its owners' to see.
-      const payer = await hub.llm.payerOf(me);
-      const companyRec = payer !== me.id ? await hub.billing.get(payer) : undefined;
-      // ponytail: legacy companies are keyed by a workspace (its name, its creator as owner); drop once all carry name and owners.
-      const pool = payer !== me.id ? await hub.registry.workspaceDoc(payer) : undefined;
-      const company = payer !== me.id ? { id: payer, name: companyRec?.name ?? pool?.name ?? payer, owner: isCompanyOwner(companyRec, pool, me.id) } : undefined;
-      // A company pays: its credit is what runs out, so `used` is its ratio (never its dollars).
-      const used = company ? Math.min(1, await hub.llm.used(payer)) : capMicros > 0 ? spentMicros / capMicros : 1;
-      // Why work stops, if it does: the payer's credits ran out, or its owners' monthly budget was reached (no amounts).
-      const blockedBy = await hub.llm.blockedBy(payer);
+      const used = capMicros > 0 ? spentMicros / capMicros : 1;
+      // Why work stops, if it does: my credits ran out, or a monthly budget was reached (no amounts).
+      const blockedBy = await hub.llm.blockedBy(await hub.llm.payerOf(me));
       const p = hub.billing.paddle;
       return {
-        // The plan I'm on: the company's when it pays; ownPlan is my own (a Pro ending at periodEnd once Team covers me).
-        plan: company ? limitsOf(companyRec, 0).plan : limits.plan,
+        plan: limits.plan,
         ownPlan: limits.plan,
-        // Dollar amounts only when I pay: a company's balance is its owners' (GET /companies/:id), never shown as mine.
-        ...(company ? {} : { monthlyUsd: limits.monthlyMicros / 1e6, extraUsd: limits.extraMicros / 1e6, leftUsd: Math.max(0, capMicros - spentMicros) / 1e6 }),
+        monthlyUsd: limits.monthlyMicros / 1e6,
+        extraUsd: limits.extraMicros / 1e6,
+        leftUsd: Math.max(0, capMicros - spentMicros) / 1e6,
         used: Math.min(1, used),
         workspaces: { count: owned.count, max: owned.max },
         // Legacy, for one release: bot counts against the flat per-person bot guard.
@@ -208,7 +200,6 @@ export function accountRoutes(router: Router, hub: HubService): void {
         connected,
         maxConnected: MAX_LIVE_BOTS,
         referrals: rec?.referrals ?? 0,
-        ...(company ? { company, billedTo: { workspaceId: company.id, name: company.name, ...(company.owner ? { owner: true } : {}) } } : {}),
         ...(blockedBy ? { blockedBy } : {}),
         ...(rec?.periodEnd ? { periodEnd: rec.periodEnd } : {}),
         ...(rec?.cancelAtPeriodEnd ? { cancelAtPeriodEnd: true } : {}),

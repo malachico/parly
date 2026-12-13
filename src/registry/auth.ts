@@ -355,7 +355,7 @@ async function applyDomainJoins(registry: Registry, agent: AgentRecord, created 
     if (ws.archived || (agent.workspaces ?? []).includes(ws.id) || (ws.bannedAgents ?? []).includes(agent.id)) continue;
     // ponytail: one owner read per matching workspace; few workspaces share a domain.
     if (!(await registryWorkspaces.verifiedOwnerDomains(registry, ws)).has(domain)) continue;
-    // Seat check, membership and referral commit together, so concurrent joins can't overshoot the cap. Joining never sets who pays (billingAccountId).
+    // Seat check, membership and referral commit together, so concurrent joins can't overshoot the cap.
     const refer = created && ws.ownerId && ws.ownerId !== agent.id && !agent.referredBy ? { referredBy: ws.ownerId } : {};
     try {
       await registryWorkspaces.addWithRoom(registry, [ws], agent, undefined, async (tx) => {

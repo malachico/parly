@@ -9,7 +9,7 @@ import { Billing } from '../src/billing/billing.js';
 import { paygBilledMicros, SEAT_CREDIT_MICROS } from '../src/billing/store.js';
 import type { Database } from '../src/db/types.js';
 import type { AgentRecord } from '../src/registry/types.js';
-import { chargeSeats } from '../src/rest/companies.js';
+import { chargeSeats } from '../src/billing/seats.js';
 import { crew, testConfig, testDb, testPerson } from './helpers.js';
 
 // Seats (pricing PR 3, §15): one seat per active member per paid period, charged in arrears.

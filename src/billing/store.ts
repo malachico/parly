@@ -4,7 +4,6 @@ import { HubError } from '../lib/errors.js';
 import { BILLING, CREDIT_MICROS, limitsOf, type BillingRecord, type Plan } from '../lib/plans.js';
 import type { AgentUsage } from '../llm/llm.js';
 import type { CreditVoucher } from './billing.js';
-import { type CompanyFields, missingCompanyFields } from './company.js';
 
 /** How long a workspace that drops to free keeps writing over FREE_MEMBERS before it turns read-only. */
 export const GRACE_MS = 30 * 86_400_000;
@@ -160,31 +159,11 @@ export class BillingStore {
     return (await this.col().doc(ownerId).get()).data() as BillingRecord | undefined;
   }
 
-  /**
-   * The company (a workspace-keyed pool) this person's usage bills, only while its plan is Team: their
-   * `billingAccountId` if set (it wins, even when that company is inactive), else the oldest active company they own.
-   * ponytail: one indexed `owners` query per call for unlinked people on the model-call path; cache per person if it shows in latency.
-   */
-  async billingAccountOf(personId: string): Promise<string | undefined> {
-    const active = (rec: BillingRecord | undefined) => limitsOf(rec, 0).plan === 'team';
-    const id = ((await this.db.collection('agents').doc(personId).get()).data() as { billingAccountId?: string } | undefined)?.billingAccountId;
-    if (id) return active(await this.getBilling(id)) ? id : undefined;
-    const owned = (await this.col().where('owners', 'array-contains', personId).get()).docs.filter((d) => active(d.data() as BillingRecord)).map((d) => d.id);
-    if (owned.length < 2) return owned[0];
-    const born = new Map(await Promise.all(owned.map(async (w) => [w, String(((await this.workspace(w)) as { createdAt?: unknown } | undefined)?.createdAt ?? '')] as const)));
-    return owned.sort((a, b) => born.get(a)!.localeCompare(born.get(b)!) || a.localeCompare(b))[0];
-  }
-
-  /** A company's billing record: marked `kind: 'company'`, or (ponytail: legacy, until every pool is backfilled) keyed by a workspace id. */
-  async isCompany(id: string): Promise<boolean> {
-    return (await this.getBilling(id))?.kind === 'company' || this.isWorkspace(id);
-  }
-
   async isWorkspace(id: string): Promise<boolean> {
     return (await this.db.collection('workspaces').doc(id).get()).exists;
   }
 
-  /** A workspace's name, domains and owners, to word a company pool's budget stop and name its company. */
+  /** A workspace's name, domains and owners, to word a pool's budget stop. */
   async workspace(id: string): Promise<{ name?: string; domains?: string[]; ownerId?: string; ownerIds?: string[] } | undefined> {
     return (await this.db.collection('workspaces').doc(id).get()).data() as { name?: string; domains?: string[]; ownerId?: string; ownerIds?: string[] } | undefined;
   }
@@ -202,11 +181,6 @@ export class BillingStore {
     if (change.maxParticipants !== undefined) update.maxParticipants = change.maxParticipants === null ? FieldValue.delete() : change.maxParticipants;
     await this.col().doc(ownerId).set(update, { merge: true });
     return (await this.getBilling(ownerId))!;
-  }
-
-  /** A company pool's monthly budget in micros; null removes it. */
-  async setBudget(ownerId: string, micros: number | null): Promise<void> {
-    await this.col().doc(ownerId).set({ ownerId, budgetMicros: micros === null ? FieldValue.delete() : micros, updatedAt: new Date().toISOString() }, { merge: true });
   }
 
   async ownerOfSubscription(subscriptionId: string): Promise<string | undefined> {
@@ -312,8 +286,6 @@ export class BillingStore {
     },
     occurredAt: string | undefined,
     now: string,
-    team?: { seats: number },
-    company?: CompanyFields,
   ): Promise<'done' | 'seen' | 'ignored'> {
     return this.onEvent(eventId, eventType, now, async (tx, done) => {
       if (!ownerId) return done('ignored');
@@ -321,18 +293,12 @@ export class BillingStore {
       const current = (await tx.get(ref)).data() as BillingRecord | undefined;
       const paying = ['active', 'trialing', 'past_due'].includes(data.status ?? '');
       if (!paying && current?.paddleSubscriptionId && current.paddleSubscriptionId !== data.id) return done('ignored');
-      // ponytail: first Team subscription wins a pool; another one (e.g. a $75 checkout by someone who knows the owner's id) is ignored until the first ends or lapses. A legit replacement needs the first cancelled.
-      if (team && limitsOf(current, 0).plan === 'team' && current?.paddleSubscriptionId && current.paddleSubscriptionId !== data.id) return done('ignored');
       if (occurredAt && current?.subscriptionEventAt && Date.parse(occurredAt) < Date.parse(current.subscriptionEventAt)) return done('ignored');
       tx.set(
         ref,
         {
           ownerId,
-          plan: paying ? (team ? 'team' : 'pro') : 'free',
-          ...(team ? { seats: team.seats } : {}),
-          ...missingCompanyFields(current, company),
-          // ponytail: a Team pool keeps the buyer's paddleCustomerId (its portal needs it), so ownerOfCustomer's limit(1) may pick
-          // the pool or the buyer's own doc for a customer-only event; only adjustments without custom_data hit that fallback.
+          plan: paying ? 'pro' : 'free',
           paddleCustomerId: data.customer_id,
           paddleSubscriptionId: data.id,
           ...(data.current_billing_period?.ends_at ? { periodEnd: data.current_billing_period.ends_at } : {}),
@@ -355,7 +321,6 @@ export class BillingStore {
     customerId: string | undefined,
     micros: number,
     now: string,
-    company?: CompanyFields,
     scale = 1,
     /** COLLAB_GATE: `ownerId` is a workspace paying for itself; with no billing record yet, this top-up makes one (`kind: 'workspace'`). */
     wsPayer = false,
@@ -376,7 +341,6 @@ export class BillingStore {
           [field]: FieldValue.increment(micros),
           ...(current?.plan ? {} : { plan: 'free' }),
           ...(customerId ? { paddleCustomerId: customerId } : {}),
-          ...missingCompanyFields(current, ws && !current ? undefined : company),
           updatedAt: now,
         },
         { merge: true },

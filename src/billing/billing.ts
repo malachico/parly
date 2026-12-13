@@ -1,9 +1,8 @@
-import { CREDIT_MICROS, TEAM_MIN_SEATS, type BillingRecord, type Plan } from '../lib/plans.js';
+import { CREDIT_MICROS, type BillingRecord, type Plan } from '../lib/plans.js';
 export { CREDIT_MICROS, limitsOf, type Limits } from '../lib/plans.js';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Database } from '../db/types.js';
 import { HubError } from '../lib/errors.js';
-import { companyFields, isCompanyOwner } from './company.js';
 import { ANNUAL_SEAT_PRICE_CENTS, BillingStore, paygBilledMicros, SEAT_PRICE_CENTS, type SeatKind } from './store.js';
 
 /**
@@ -88,14 +87,6 @@ export class Billing {
 
   async get(ownerId: string): Promise<BillingRecord | undefined> {
     return this.store.getBilling(ownerId);
-  }
-
-  /** Set (`credits`, a non-negative number) or remove (`null`) a company pool's monthly budget. The caller checks it may. */
-  async setBudget(workspaceId: string, credits: unknown): Promise<void> {
-    if (credits !== null && (typeof credits !== 'number' || !Number.isFinite(credits) || credits < 0 || !Number.isSafeInteger(Math.round(credits * CREDIT_MICROS)))) {
-      throw new HubError('invalid', 'Budget must be a number of credits, 0 or more, or null to remove it');
-    }
-    await this.store.setBudget(workspaceId, credits === null ? null : Math.round(credits * CREDIT_MICROS));
   }
 
   /** Set a workspace's pay-as-you-go cap, in dollars (0 = none). The caller checks it may. */
@@ -217,7 +208,7 @@ export class Billing {
   }
 
   /**
-   * Pro ends at its period's end (Paddle then sends the update): for a person a company now covers. No-op without Paddle or a
+   * Pro ends at its period's end (Paddle then sends the update). No-op without Paddle or a
    * subscription; `force` sends it even if a webhook already marked it cancelled (an undo since may not have reached us yet).
    */
   async cancelAtPeriodEnd(ownerId: string, force = false): Promise<boolean> {
@@ -242,24 +233,6 @@ export class Billing {
       body: JSON.stringify({ scheduled_change: null }),
     });
     if (!res.ok) throw new HubError('unavailable', `Paddle answered HTTP ${res.status}`);
-  }
-
-  /**
-   * People left a Team: its subscription drops to `quantity` (the caller counts who's left, never under the minimum) from the
-   * next invoice, no proration. Only ever lowers. No-op without Paddle or a Team subscription. Throws if Paddle refuses, so the
-   * caller keeps the member. Returns the new quantity, or undefined when nothing was sent.
-   */
-  async lowerSeats(companyId: string, quantity: number): Promise<number | undefined> {
-    const rec = await this.get(companyId);
-    if (!this.paddle?.prices.team || rec?.plan !== 'team' || !rec.paddleSubscriptionId) return undefined;
-    if (quantity >= (rec.seats ?? 0)) return undefined;
-    const res = await this.fetchImpl(`${this.apiBase()}/subscriptions/${encodeURIComponent(rec.paddleSubscriptionId)}`, {
-      method: 'PATCH',
-      headers: { authorization: `Bearer ${this.paddle.apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ items: [{ price_id: this.paddle.prices.team, quantity }], proration_billing_mode: 'do_not_bill' }),
-    });
-    if (!res.ok) throw new HubError('unavailable', `Paddle answered HTTP ${res.status}`);
-    return quantity;
   }
 
   /**
@@ -374,26 +347,16 @@ export class Billing {
   /**
    * One webhook event, at most once (Paddle retries): a subscription sets the person's plan; a completed
    * transaction for a top-up adds to their balance. Who it is comes from the checkout's `custom_data`:
-   * `billingAccountId` (a company owner buying for the company pool, keyed by the workspace id) or `ownerId`.
+   * `billingAccountId` (a top-up for a workspace) or `ownerId`.
    */
   async handle(event: PaddleEvent): Promise<'done' | 'seen' | 'ignored'> {
     const d = event.data;
     const isSub = event.event_type.startsWith('subscription.');
     const teamPrice = this.paddle?.prices.team;
     const teamItem = isSub && teamPrice ? (d.items ?? []).find((i: { price?: { id?: string } }) => i.price?.id === teamPrice) : undefined;
-    // custom_data comes from the client, so a pool id (billingAccountId) counts only on a top-up that names a real workspace,
-    // or on a Team-price subscription whose ownerId owns that company (`isCompanyOwner`; as forgeable as Pro's ownerId, so it is no stronger
-    // than the trust Pro already puts in it); a pool keeps its first Team subscription (store), and a Team subscription never lands on ownerId's own doc.
-    // A subscription a pool already holds stays there whatever its price (the Team price id may rotate); no other subscription
-    // touches a workspace-keyed doc, and a paying Team subscription under 3 seats grants nothing.
+    // custom_data comes from the client, so a pool id (billingAccountId) counts only on a top-up that names a real workspace.
     const poolId: string | undefined = d.custom_data?.billingAccountId;
-    const pool = !poolId
-      ? undefined
-      : event.event_type === 'transaction.completed'
-        ? (await this.store.isCompany(poolId)) ? poolId : undefined
-        : teamItem && d.custom_data?.ownerId && isCompanyOwner(await this.store.getBilling(poolId), await this.store.workspace(poolId), d.custom_data.ownerId)
-          ? poolId
-          : undefined;
+    const pool = poolId && event.event_type === 'transaction.completed' && (await this.store.isWorkspace(poolId)) ? poolId : undefined;
     const now = new Date().toISOString();
 
     // A workspace checkout (started by its owner, `startWsCheckout`) names custom_data.wsId + checkoutNonce. Its first webhook,
@@ -416,25 +379,10 @@ export class Billing {
       const known = d.id ? await this.store.ownerOfSubscription(d.id) : undefined;
       if (known && ((await this.store.getBilling(known)) as { kind?: string } | undefined)?.kind === 'workspace')
         return this.store.handleWsSubscriptionEvent(event.event_id, event.event_type, known, d, now, this.prepaidSeats(d.items), event.occurred_at);
-      const knownPool = known && (await this.store.isCompany(known)) ? known : undefined;
-      const toPool = knownPool ?? pool;
-      const person = toPool || teamItem ? undefined : (d.custom_data?.ownerId ?? known);
-      if (person && (await this.store.isCompany(person))) return this.store.markEventSeen(event.event_id, event.event_type, now);
-      const seats = toPool ? Number((teamItem ?? d.items?.[0])?.quantity) || 0 : 0;
-      if (toPool && seats < TEAM_MIN_SEATS && ['active', 'trialing', 'past_due'].includes(d.status ?? '')) {
-        console.warn(`billing: ignoring ${event.event_type} ${d.id}: Team needs ${TEAM_MIN_SEATS}+ seats, got ${seats}`);
-        return this.store.markEventSeen(event.event_id, event.event_type, now);
-      }
-      // Company metadata, set only where missing: a buyer checkout verified (pool, not an existing one) owns it, else the workspace's creator.
-      const buyer = pool && !knownPool ? d.custom_data?.ownerId : undefined;
-      const company = toPool ? companyFields(toPool, await this.store.workspace(toPool), buyer) : undefined;
-      const outcome = await this.store.handleSubscriptionEvent(event.event_id, event.event_type, toPool ?? person, d, event.occurred_at, now, toPool ? { seats } : undefined, company);
-      // Team covers its owners now, so their own Pro ends at its period's end. Runs on redeliveries too ('seen'), so a
-      // Paddle failure here throws, the webhook answers 5xx and Paddle's retry finishes it; cancelAtPeriodEnd skips done ones.
-      if (toPool && ['active', 'trialing'].includes(d.status ?? '')) {
-        for (const o of (await this.store.getBilling(toPool))?.owners ?? []) await this.cancelAtPeriodEnd(o);
-      }
-      return outcome;
+      // ponytail: a legacy Team-price subscription never lands on a person's doc.
+      const person = teamItem ? undefined : (d.custom_data?.ownerId ?? known);
+      if (person && (await this.store.isWorkspace(person))) return this.store.markEventSeen(event.event_id, event.event_type, now);
+      return this.store.handleSubscriptionEvent(event.event_id, event.event_type, person, d, event.occurred_at, now);
     }
     // A seat batch's charge (chargeSeats): only its workspace's own subscription counts, whatever the custom_data says.
     const seats = (d.items ?? []).map((i: { price?: { custom_data?: Record<string, string> } }) => i.price?.custom_data).find((c: { kind?: string } | undefined) => c?.kind === 'seats');
@@ -462,10 +410,8 @@ export class Billing {
       // Bigger packs grant more credit than they charge, so a refund scales by granted/charged (refunds arrive as money).
       const charged = Number(d.details?.totals?.subtotal) * CREDIT_MICROS;
       const scale = charged > 0 ? micros / charged : 1;
-      // A top-up's ownerId is unverified (anyone may top up a pool), so it never adds an owner: a new company's owner is the workspace's creator.
-      const wsPayer = !!pool && this.collabGate && (await this.store.isWorkspace(pool));
-      const company = pool ? companyFields(pool, await this.store.workspace(pool)) : undefined;
-      return this.store.handleTopupTransaction(event.event_id, event.event_type, ownerId, d.id, pool ? undefined : d.customer_id, micros, now, company, scale, wsPayer);
+      const wsPayer = !!pool && this.collabGate;
+      return this.store.handleTopupTransaction(event.event_id, event.event_type, ownerId, d.id, pool ? undefined : d.customer_id, micros, now, scale, wsPayer);
     }
     if (event.event_type === 'adjustment.updated' || event.event_type === 'adjustment.created') {
       // ponytail: derive refund cents from Paddle's adjustment totals.subtotal or items[].amount (before tax)

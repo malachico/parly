@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { verifyPaddleSignature, limitsOf } from '../src/billing/billing.js';
-import { httpCaller, testConfig, testDb, testPerson } from './helpers.js';
+import { testConfig, testDb, testPerson } from './helpers.js';
 
 const SECRET = 'pdl_ntfset_test';
 const PADDLE = { apiKey: 'pdl_sdbx_key', webhookSecret: SECRET, clientToken: 'test_tok', environment: 'sandbox' as const, prices: { pro: 'pri_pro', topups: { '10': 'pri_t10', '25': 'pri_t25' } } };
@@ -65,7 +65,7 @@ describe('plans', () => {
       // A $10 top-up (one pack, 1,000 credits): spent only once the month's 1,500 credits are. Model calls cost twice ours.
       await post({ event_id: 'evt_2', event_type: 'transaction.completed', data: { id: 'txn_1', customer_id: 'ctm_1', custom_data: { ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] } });
       expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
-      // A company pool top-up (the workspace owner buys with billingAccountId) credits the workspace's record, not the buyer's.
+      // A workspace top-up (its owner buys with billingAccountId) credits the workspace's record, not the buyer's.
       const pool = await hub.registry.createWorkspace(person, 'pool-co');
       await post({ event_id: 'evt_pool', event_type: 'transaction.completed', data: { id: 'txn_pool', customer_id: 'ctm_1', custom_data: { billingAccountId: pool.id, ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] } });
       expect(await hub.billing.get(pool.id)).toMatchObject({ extraMicros: 10_000_000 });
@@ -412,151 +412,6 @@ describe('Paddle webhook edge cases', () => {
   });
 });
 
-describe('Team plan', () => {
-  it('a Team subscription sets the pool to team with seats×15 (3-seat floor), refuses steering, and lifts members to Pro caps', async () => {
-    const { app, hub } = createApp({ db: testDb(), config: testConfig({ paddle: { ...PADDLE, prices: { ...PADDLE.prices, team: 'pri_team' } }, cloudAgents: CLOUD }) });
-    const server = app.listen(0);
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/billing/paddle`;
-    const post = (event: object) => {
-      const body = JSON.stringify(event);
-      return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'paddle-signature': sign(body) }, body });
-    };
-    const teamSub = (id: string, ownerId: string, billingAccountId: string, quantity: number, status = 'active', type = 'subscription.created') => ({
-      event_id: id,
-      event_type: type,
-      data: { id: `sub_${id}`, status, customer_id: `ctm_${id}`, custom_data: { ownerId, billingAccountId }, items: [{ price: { id: 'pri_team' }, quantity }], current_billing_period: { ends_at: '2099-01-01T00:00:00Z' } },
-    });
-    try {
-      const owner = await testPerson(hub.registry, 'Owner');
-      const mallory = await testPerson(hub.registry, 'Mallory');
-      const ws = await hub.registry.createWorkspace(owner, 'co');
-
-      // Steering: Mallory names someone else's workspace, or a person, as the pool: nothing becomes team.
-      await post(teamSub('e1', mallory.id, ws.id, 5));
-      await post(teamSub('e2', mallory.id, owner.id, 5));
-      for (const id of [ws.id, owner.id, mallory.id]) expect((await hub.billing.get(id))?.plan ?? 'free').not.toBe('team');
-
-      // Under 3 seats grants nothing (checkout enforces 3+; a tampered quantity is ignored).
-      await post(teamSub('e2b', owner.id, ws.id, 2));
-      expect((await hub.billing.get(ws.id))?.plan ?? 'free').not.toBe('team');
-      // A Pro subscription naming the workspace as its owner never writes onto the workspace doc.
-      await post({ event_id: 'p1', event_type: 'subscription.created', data: { id: 'sub_p1', status: 'active', customer_id: 'ctm_p1', custom_data: { ownerId: ws.id }, items: [{ price: { id: 'pri_pro' }, quantity: 1 }] } });
-      expect(await hub.billing.get(ws.id)).toBeUndefined();
-
-      // The owner buys 3 seats for their own workspace: team ($45), Pro-sized caps; their own doc stays as it was.
-      await post(teamSub('e3', owner.id, ws.id, 3));
-      expect(await hub.billing.get(ws.id)).toMatchObject({ plan: 'team', seats: 3 });
-      expect(await hub.llm.limits(ws.id)).toMatchObject({ plan: 'team', monthlyMicros: 45_000_000, maxWorkspaces: 10, maxParticipants: 50 });
-      expect((await hub.billing.get(owner.id))?.plan ?? 'free').toBe('free');
-      await post({ ...teamSub('e4', owner.id, ws.id, 7, 'active', 'subscription.updated'), data: { ...teamSub('e3', owner.id, ws.id, 7).data } });
-      expect((await hub.llm.limits(ws.id)).monthlyMicros).toBe(105_000_000);
-      // The Free owner's Team workspace takes Pro's participant cap, not Free's 8.
-      expect(await hub.registry.workspaceUsage(ws)).toMatchObject({ max: 50, plan: 'pro' });
-      // A second Team subscription for the same pool (anyone who knows the owner's id) can't replace the first.
-      await post(teamSub('e6', owner.id, ws.id, 3));
-      expect(await hub.billing.get(ws.id)).toMatchObject({ paddleSubscriptionId: 'sub_e3', seats: 7 });
-      await post({ ...teamSub('e7', owner.id, ws.id, 3, 'canceled', 'subscription.canceled'), data: teamSub('e6', owner.id, ws.id, 3, 'canceled').data });
-      expect(await hub.billing.get(ws.id)).toMatchObject({ plan: 'team', paddleSubscriptionId: 'sub_e3', seats: 7 });
-      // The pool's own subscription stays routed to it after a Team price rotation.
-      await post({ event_id: 'e8', event_type: 'subscription.updated', data: { ...teamSub('e3', owner.id, ws.id, 4).data, custom_data: { ownerId: owner.id }, items: [{ price: { id: 'pri_team_v2' }, quantity: 4 }] } });
-      expect(await hub.billing.get(ws.id)).toMatchObject({ plan: 'team', paddleSubscriptionId: 'sub_e3', seats: 4 });
-      expect((await hub.billing.get(owner.id))?.plan ?? 'free').toBe('free');
-
-      // A lapsed Team subscription (cancelled, period over) no longer blocks a new one.
-      const ws2 = await hub.registry.createWorkspace(owner, 'co2');
-      await post({ ...teamSub('l1', owner.id, ws2.id, 3), data: { ...teamSub('l1', owner.id, ws2.id, 3).data, scheduled_change: { action: 'cancel' }, current_billing_period: { ends_at: '2000-01-01T00:00:00Z' } } });
-      expect((await hub.llm.limits(ws2.id)).plan).toBe('free');
-      await post(teamSub('l2', owner.id, ws2.id, 5));
-      expect(await hub.billing.get(ws2.id)).toMatchObject({ plan: 'team', paddleSubscriptionId: 'sub_l2', seats: 5 });
-
-      // A member billed to the pool owns workspaces on Pro caps, not Free's 2.
-      const member = await testPerson(hub.registry, 'Member');
-      await hub.registry.agentStore.update(member.id, { billingAccountId: ws.id });
-      for (const name of ['m1', 'm2', 'm3']) await hub.registry.createWorkspace(member, name);
-      // An active Team pool pays for its member.
-      expect(await hub.llm.payerOf(member)).toBe(ws.id);
-
-      // Cancelling drops the pool back to free, and the member back to Free caps.
-      await post({ ...teamSub('e5', owner.id, ws.id, 7, 'canceled', 'subscription.canceled'), data: { ...teamSub('e3', owner.id, ws.id, 7, 'canceled').data } });
-      expect((await hub.llm.limits(ws.id)).plan).toBe('free');
-      // Caps follow the person: the owner still owns ws2's active Team company, so ws keeps Pro's cap.
-      expect((await hub.registry.workspaceUsage(ws)).plan).toBe('pro');
-      await expect(hub.registry.createWorkspace(member, 'm4')).rejects.toThrow('Free plan');
-      // A lapsed Team pool pays for no one: the member is their own payer again, still linked.
-      expect(await hub.llm.payerOf(member)).toBe(member.id);
-    } finally {
-      server.close();
-    }
-  });
-  it('records company name/owners on the pool, without overwriting ones already set', async () => {
-    const db = testDb();
-    const { app, hub } = createApp({ db, config: testConfig({ paddle: { ...PADDLE, prices: { ...PADDLE.prices, team: 'pri_team' } }, cloudAgents: CLOUD }) });
-    const server = app.listen(0);
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/billing/paddle`;
-    const post = (event: object) => {
-      const body = JSON.stringify(event);
-      return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'paddle-signature': sign(body) }, body });
-    };
-    try {
-      const owner = await testPerson(hub.registry, 'Owner');
-      const ws = await hub.registry.createWorkspace(owner, 'Acme');
-      await post({ event_id: 'c1', event_type: 'subscription.created', data: { id: 'sub_c1', status: 'active', customer_id: 'ctm_c1', custom_data: { ownerId: owner.id, billingAccountId: ws.id }, items: [{ price: { id: 'pri_team' }, quantity: 3 }] } });
-      expect(await hub.billing.get(ws.id)).toMatchObject({ plan: 'team', name: 'Acme', owners: [owner.id] });
-
-      // A pool top-up on a workspace with no billing doc yet names it after the workspace, owned by its creator only:
-      // a co-owner who tops up (an unverified buyer) never becomes an owner.
-      const co = await testPerson(hub.registry, 'Co');
-      const ws2 = await hub.registry.createWorkspace(owner, 'Beta');
-      await hub.registry.agentStore.update(co.id, { workspaces: [ws2.id] });
-      await hub.registry.addWorkspaceOwner(owner, ws2.id, co.id);
-      await post({ event_id: 'c2', event_type: 'transaction.completed', data: { id: 'txn_c2', customer_id: 'ctm_c2', custom_data: { ownerId: co.id, billingAccountId: ws2.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] } });
-      expect(await hub.billing.get(ws2.id)).toMatchObject({ extraMicros: 10_000_000, name: 'Beta', owners: [owner.id] });
-      // The verified buyer of Team on a topped-up pool is an owner.
-      await post({ event_id: 'c2b', event_type: 'subscription.created', data: { id: 'sub_c2b', status: 'active', customer_id: 'ctm_c2b', custom_data: { ownerId: owner.id, billingAccountId: ws2.id }, items: [{ price: { id: 'pri_team' }, quantity: 3 }] } });
-      expect(await hub.billing.get(ws2.id)).toMatchObject({ plan: 'team', owners: [owner.id] });
-
-      // Already-set fields stay put.
-      await db.collection('billing').doc(ws.id).set({ name: 'Renamed', owners: ['someone'] }, { merge: true });
-      await post({ event_id: 'c3', event_type: 'subscription.updated', data: { id: 'sub_c1', status: 'active', customer_id: 'ctm_c1', custom_data: { ownerId: owner.id, billingAccountId: ws.id }, items: [{ price: { id: 'pri_team' }, quantity: 4 }] } });
-      expect(await hub.billing.get(ws.id)).toMatchObject({ seats: 4, name: 'Renamed', owners: ['someone'] });
-    } finally {
-      server.close();
-    }
-  });
-  it("cancels the owner's Pro at period end when their Team activates; a failed cancel is retried by Paddle", async () => {
-    const calls: { url: string; method: string; body: unknown }[] = [];
-    let paddleStatus = 500;
-    const fetchImpl = (async (url: string, init: RequestInit) => {
-      calls.push({ url, method: init.method ?? 'GET', body: JSON.parse(String(init.body ?? '{}')) });
-      return new Response('{}', { status: paddleStatus });
-    }) as typeof fetch;
-    const db = testDb();
-    const { app, hub } = createApp({ db, config: testConfig({ paddle: { ...PADDLE, prices: { ...PADDLE.prices, team: 'pri_team' }, fetchImpl }, cloudAgents: CLOUD }) });
-    const server = app.listen(0);
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/billing/paddle`;
-    const post = (event: object) => {
-      const body = JSON.stringify(event);
-      return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'paddle-signature': sign(body) }, body });
-    };
-    try {
-      const owner = await testPerson(hub.registry, 'Owner');
-      const ws = await hub.registry.createWorkspace(owner, 'Acme');
-      await db.collection('billing').doc(owner.id).set({ plan: 'pro', paddleSubscriptionId: 'sub_pro' });
-      const event = { event_id: 't1', event_type: 'subscription.created', data: { id: 'sub_t1', status: 'active', customer_id: 'ctm_t1', custom_data: { ownerId: owner.id, billingAccountId: ws.id }, items: [{ price: { id: 'pri_team' }, quantity: 3 }] } };
-      expect((await post(event)).ok).toBe(false);
-      // The event's seen marker is already committed; the retry still does the outstanding cancel.
-      expect((await db.collection('paddleEvents').doc('t1').get()).exists).toBe(true);
-      paddleStatus = 200;
-      expect((await post(event)).ok).toBe(true);
-      expect(calls.map((c) => c.url)).toEqual(Array(2).fill('https://sandbox-api.paddle.com/subscriptions/sub_pro/cancel'));
-      expect(calls[1]).toMatchObject({ method: 'POST', body: { effective_from: 'next_billing_period' } });
-      expect(await hub.billing.get(ws.id)).toMatchObject({ plan: 'team' });
-    } finally {
-      server.close();
-    }
-  });
-});
-
 describe('Pro waitlist leads', () => {
   it('are kept for Admin and emailed to the super admins', async () => {
     const { Admin } = await import('../src/admin/admin.js');
@@ -581,57 +436,15 @@ describe('Pro waitlist leads', () => {
   });
 });
 
-describe('company budget (legacy workspace-keyed company)', () => {
-  it('company owners set it, co-owners, members and outsiders cannot, bad values are refused, and it shows in billing', async () => {
-    const { app, hub } = createApp({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }) });
-    const server = app.listen(0);
-    const call = httpCaller(() => `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
-    const signIn = async (name: string) => (await call(undefined, 'POST', '/auth/google', { idToken: `dev:${name}-${Date.now()}@people.test` })).json as { token: string; agent: { id: string; email: string } };
-    try {
-      const [owner, co, member, outsider] = [await signIn('own'), await signIn('co'), await signIn('mem'), await signIn('out')];
-      const ownerRec = (await hub.registry.get(owner.agent.id))!;
-      const ws = await hub.registry.createWorkspace(ownerRec, 'Acme', { unchecked: true });
-      for (const p of [co, member]) expect((await call(owner.token, 'POST', `/workspaces/${ws.id}/invites`, { email: p.agent.email })).status).toBe(200);
-      await hub.registry.addWorkspaceOwner(ownerRec, ws.id, co.agent.id);
-      const put = (token: string, body: unknown) => call(token, 'PUT', `/companies/${ws.id}/budget`, body);
-
-      expect((await put(owner.token, { credits: 5 })).json).toEqual({ companyId: ws.id, budgetCredits: 5 });
-      expect((await call(owner.token, 'GET', `/companies/${ws.id}`)).json).toMatchObject({ budgetCredits: 5, spentCredits: 0 });
-      expect((await put(co.token, { credits: 7.5 })).status).toBe(403);
-      expect((await put(member.token, { credits: 100 })).status).toBe(403);
-      expect((await call(member.token, 'GET', `/companies/${ws.id}`)).status).toBe(403);
-      expect((await put(outsider.token, { credits: 100 })).status).toBe(403);
-      for (const credits of [-1, '5', Number.MAX_VALUE, undefined]) expect((await put(owner.token, { credits })).status).toBe(400);
-      expect((await call(co.token, 'GET', `/companies/${ws.id}`)).status).toBe(403);
-
-      await put(owner.token, { credits: 0 });
-      expect((await call(owner.token, 'GET', `/companies/${ws.id}`)).json.blockedBy).toBe('budget');
-      // People the pool pays (it is on Team) see why on /me/billing; company owners are flagged, co-owners are not.
-      await hub.billing.store.setPlan(ws.id, { plan: 'team' });
-      for (const p of [ownerRec.id, co.agent.id, member.agent.id]) await hub.registry.agentStore.update(p, { billingAccountId: ws.id });
-      const mine = async (token: string) => (await call(token, 'GET', '/me/billing')).json;
-      expect(await mine(member.token)).toMatchObject({ blockedBy: 'budget', plan: 'team', ownPlan: 'free', billedTo: { workspaceId: ws.id, name: 'Acme' }, company: { id: ws.id, name: 'Acme', owner: false } });
-      expect((await mine(member.token)).billedTo.owner).toBeUndefined();
-      expect((await mine(co.token)).billedTo.owner).toBeUndefined();
-      expect(await mine(owner.token)).toMatchObject({ blockedBy: 'budget', billedTo: { owner: true }, company: { owner: true } });
-      expect((await put(owner.token, { credits: null })).json.budgetCredits).toBeNull();
-      expect((await mine(member.token)).blockedBy).toBeUndefined(); // nothing spent: removing the budget unblocks
-      expect((await call(owner.token, 'GET', `/companies/${ws.id}`)).json).toMatchObject({ budgetCredits: null });
-    } finally {
-      server.close();
-    }
-  });
-});
-
 describe('agent usage per payer', () => {
-  it('splits a month between a personal and a company payer, and still sums a legacy row', async () => {
+  it('splits a month between a personal and a workspace payer, and still sums a legacy row', async () => {
     const db = testDb();
     const { hub } = createApp({ db, config: testConfig() });
     const store = hub.billing.store;
     const at = new Date().toISOString();
     await store.recordAgentUsage('bot', 'person', '2026-11', 3, 3, {}, at);
     await store.recordAgentUsage('bot', 'ws', '2026-11', 5, 5, {}, at);
-    // The company's report shows only what it paid; the person keeps theirs.
+    // The workspace's report shows only what it paid; the person keeps theirs.
     expect(await store.agentUsageBilledTo('ws', '2026-11')).toMatchObject([{ agentId: 'bot', micros: 5 }]);
     expect(await store.agentUsageBilledTo('person', '2026-11')).toMatchObject([{ agentId: 'bot', micros: 3 }]);
     // A pre-split row (`${agentId}_${period}`) still counts toward the agent's month.

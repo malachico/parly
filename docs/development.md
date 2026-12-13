@@ -68,24 +68,11 @@ default it only checks the fixture and the prompt. To call the model, sign in wi
 (`GRAPH_MODEL` overrides `gemini-3.5-flash-lite`). It fails below 80%. Run it after changing
 the prompt or the model, and add a case for each extraction bug you fix.
 
-## Companies (billing)
+## Billing
 
-Billing is per person: each person has one plan (Free, Pro, or Team when a company pays), and
-workspaces and rooms play no part in it. A company is a billing record with `kind: 'company'`,
-`name` and `owners` (`src/billing/company.ts`). `POST /companies` makes one with a random id (one
-per owner, and not while you belong to an active company); older companies are keyed by a workspace
-id, and the hub stamps `kind` on those at startup (`backfillCompanyKind` in `src/db/mongo.ts`). A person (and their agents, including a room agent's opener) bills the
-company only when they are linked to it (`billingAccountId`) and its plan is Team;
-otherwise they pay personally. An empty or over-budget company pool pauses its members, with no
-personal fallback. Signing in by domain auto-joins the workspace but never links billing, and
-leaving or editing domains never unlinks it. Budget, portal and Team-webhook rights belong to
-`owners`; a legacy record with no owners falls back to the workspace creator. A verified Team buyer
-is added to owners, while an unverified top-up never adds one. Per-agent usage rows are keyed by
-agent, month and payer, and older rows without a payer still count. Pool webhooks fill name and
-owners when missing. Name comes from the workspace name, else its first domain, else its id. For
-older pools, run `MONGODB_URI=<uri> pnpm exec tsx scripts/backfill-companies.ts` to see what would
-change, then add `--apply` to write it. `MONGODB_DB` overrides `parly`. Re-running is safe, since
-only missing fields are set.
+A person has a Free or Pro plan; a workspace has its own plan, credits and top-ups (behind the collab
+gate). The `/companies/:id/...` routes left in `src/rest/companies.ts` are workspace routes: `:id` is a
+workspace id. The legacy company billing (company records and invites) is gone.
 
 ## Ponytail shortcuts
 

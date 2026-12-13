@@ -15,7 +15,7 @@ it('gives only the payer the button; others in the thread see whose credits ran 
   expect(creditsOutView(card, 'dana')).toEqual({ title: "Eli's credits ran out this month", detail: 'Cloud agents paused until next month · Only Eli can add credits.' });
 });
 
-it("a company budget: its owners raise it, members are told to ask one", () => {
+it("a workspace budget: its owners raise it, members are told to ask one", () => {
   const ws: CreditsOutData = { cta: 'credits_out', who: 'Acme', reason: 'budget', action: 'budget', actors: ['o1', 'o2'], workspace: true };
   expect(creditsOutView(ws, 'o2')).toEqual({ title: 'Acme reached its monthly budget', detail: 'Cloud agents paused until next month.', button: { href: '/billing', label: 'Raise budget' } });
   expect(creditsOutView(ws, 'm')).toEqual({ title: 'Acme reached its monthly budget', detail: 'Cloud agents paused until next month · Only an owner of Acme can raise it.' });

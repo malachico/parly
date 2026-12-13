@@ -6,7 +6,7 @@ import { hasGitHubToolkit, writeApps } from '../hub/cloudTools.js';
 import { HubError } from '../lib/errors.js';
 import { channelView } from '../lib/present.js';
 import { timingSafeEqual } from 'node:crypto';
-import { chargeSeats, retryBilling } from './companies.js';
+import { chargeSeats } from '../billing/seats.js';
 import { hookText, json, publicMessageView, publicPeople, str, webhookView } from './helpers.js';
 
 /** The scheduler tick, Slack, webhooks (incoming and managed), public threads. */
@@ -381,7 +381,6 @@ export function integrationsRoutes(router: Router, hub: HubService): void {
         hub.slack?.sweep() ?? 0,
         hub.telegram?.sweep() ?? 0,
         hub.appEvents.sweep(),
-        retryBilling(hub),
         chargeSeats(hub),
       ]);
       return { ran, woken, slept, appEvents, ...(hub.slack ? { slack } : {}), ...(hub.telegram ? { telegram } : {}) };

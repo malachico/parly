@@ -212,7 +212,6 @@ describe('plan limits', () => {
     expect(dev.workspaces).not.toContain(ws!.id);
     const stored = (await hub.registry.get(dev.id))!;
     expect(stored.workspaces).not.toContain(ws!.id);
-    expect(stored.billingAccountId).toBeUndefined();
     expect(await hub.registry.workspaceUsage(ws!)).toMatchObject({ count: 2, max: 2 });
   });
 

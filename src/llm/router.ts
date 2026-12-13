@@ -234,7 +234,7 @@ export function llmRouter(
   const token = vertexAccessToken(vertex?.accessToken);
   // A long conversation with its files is far past the hub's usual 1 MB.
   router.use(express.raw({ type: () => true, limit: '32mb' }));
-  /** Who is calling: key ok, agent exists and isn't archived. Charges go to meter.payerOf(agent) (a company pool when its person is linked to one), not the ownerId baked into the key. */
+  /** Who is calling: key ok, agent exists and isn't archived. Charges go to meter.payerOf(agent) (its person), not the ownerId baked into the key. */
   const caller = async (req: Request) => {
     const who = await meter.resolve(keyOf(req));
     if (!who) return undefined;

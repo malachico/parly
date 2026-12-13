@@ -84,14 +84,14 @@ export class LlmMeter {
     await this.store.revokeKeysForAgent(agentId);
   }
 
-  /** Model spend billed to `ownerId` this month (a person's record, or a company pool's), per agent. */
+  /** Model spend billed to `ownerId` this month (a person's or a workspace's record), per agent. */
   agentSpend(ownerId: string, period = periodOf()): Promise<{ agentId: string; micros: number }[]> {
     return this.store.agentUsageBilledTo(ownerId, period);
   }
 
-  /** Who pays for this agent (billing/payer.ts): its company pool when its person is linked to one. */
-  payerOf(agent: Pick<AgentRecord, 'id' | 'payerId' | 'ownerId'>): Promise<string> {
-    return payerOf(agent, (id) => this.store.billingAccountOf(id));
+  /** Who pays for this agent (billing/payer.ts). */
+  async payerOf(agent: Pick<AgentRecord, 'id' | 'payerId' | 'ownerId'>): Promise<string> {
+    return payerOf(agent);
   }
 
   /** A person's plan limits (billing/billing.ts): monthly allowance, top-up balance, workspace and participant caps. */
@@ -102,7 +102,7 @@ export class LlmMeter {
   /**
    * How much of what a person can spend this month they have used: 0 to 1 (and past 1 by the calls already under
    * way). What they can spend is the plan's monthly allowance plus their top-ups: those spent this month and those left.
-   * A company pool's monthly budget (`budgetMicros`) caps that too: the larger ratio counts.
+   * A legacy `budgetMicros` on the record caps that too: the larger ratio counts.
    * When `opts.freeOnly` is true (public showcase turns), only the hub's free allowance is counted and paid plans/top-ups are ignored.
    */
   async used(ownerId: string, period = periodOf(), opts?: { freeOnly?: boolean }): Promise<number> {
@@ -128,7 +128,7 @@ export class LlmMeter {
   }
 
   /**
-   * What to tell `personId` when work billed to `payerId` stopped: a company pool's monthly budget (owners raise it in
+   * What to tell `personId` when work billed to `payerId` stopped: a workspace's monthly budget (owners raise it in
    * Billing; members ask one, with no amounts), else `credits`, the caller's own out-of-credits wording.
    */
   async stopText(payerId: string, personId: string | undefined, credits: string): Promise<string> {
@@ -265,7 +265,7 @@ export class LlmMeter {
     cost: number,
     agent?: { id: string; usage: LlmUsage },
     period = periodOf(),
-    /** personId: the human behind the call, when the payer is someone else (a company pool) — referrals reward them. */
+    /** personId: the human behind the call, when the payer is someone else (a workspace) — referrals reward them. */
     opts?: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string },
   ): Promise<void> {
     const micros = markedUpMicros(cost);

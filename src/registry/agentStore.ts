@@ -143,19 +143,15 @@ export class AgentStore {
   }
 
   /**
-   * A person's billing record for their workspace and participant caps: a Free person gets Pro's while their company (the pool
-   * their billingAccountId names, or one they own) is on Team. Caps follow the person; `workspaceId`'s own pool
-   * also counts, so a legacy pool with no `owners` still covers its creator's workspace. Pass the person's record when you
-   * have it, to skip reading it again. The pool checks after the person's own record run in parallel.
+   * A person's billing record for their workspace and participant caps: a Free person gets Pro's while `workspaceId`'s own
+   * pool is on Team.
    */
-  async billingOf(ownerId: string, workspaceId?: string, person?: AgentRecord): Promise<BillingRecord | undefined> {
+  async billingOf(ownerId: string, workspaceId?: string, _person?: AgentRecord): Promise<BillingRecord | undefined> {
     const own = (await this.db.collection(BILLING).doc(ownerId).get()).data() as BillingRecord | undefined;
     if (limitsOf(own, 0).plan !== 'free') return own;
     const paid = (rec?: BillingRecord) => limitsOf(rec, 0).plan === 'team';
     const pool = async (id?: string) => !!id && paid((await this.db.collection(BILLING).doc(id).get()).data() as BillingRecord | undefined);
-    const linked = async () => pool(person?.id === ownerId ? person.billingAccountId : ((await this.col.doc(ownerId).get()).data() as AgentRecord | undefined)?.billingAccountId);
-    const owned = async () => (await this.db.collection(BILLING).where('owners', 'array-contains', ownerId).get()).docs.some((d) => paid(d.data() as BillingRecord));
-    const pro = (await Promise.all([pool(workspaceId), linked(), owned()])).some(Boolean);
+    const pro = await pool(workspaceId);
     return pro ? { ...own, ownerId, plan: 'pro' } : own;
   }
 

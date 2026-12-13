@@ -435,7 +435,7 @@ export class MongoTransaction extends MongoWrites {
 export class MongoDatabase {
   private initialized?: Promise<void>;
   ready() {
-    return this.initialized ??= ensureIndexes(this.mongoDb).then(() => backfillCompanyKind(this.mongoDb)).catch((error) => { this.initialized = undefined; throw error; });
+    return this.initialized ??= ensureIndexes(this.mongoDb).catch((error) => { this.initialized = undefined; throw error; });
   }
   async execute<T>(fn: () => Promise<T>): Promise<T> {
     const client = this.client;
@@ -648,13 +648,13 @@ async function ensureIndexes(db: Db): Promise<void> {
     db.collection('_txlocks').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     // Subcollection docs are queried by parent.
     ...['events', 'deliveries', 'versions', 'redemptions'].map((c) => db.collection(c).createIndex({ _parent: 1 })),
-    // Agent lookups: members of a channel/workspace (multikey), a bot's owner, token/session auth, and a company's members.
-    ...['channels', 'workspaces', 'ownerId', 'tokenHash', 'sessionHashes', 'billingAccountId'].map((f) => db.collection('agents').createIndex({ [f]: 1 })),
+    // Agent lookups: members of a channel/workspace (multikey), a bot's owner, and token/session auth.
+    ...['channels', 'workspaces', 'ownerId', 'tokenHash', 'sessionHashes'].map((f) => db.collection('agents').createIndex({ [f]: 1 })),
     // ponytail: non-unique sign-in lookups; a unique index on email/googleSub wants a dedup + backfill first (see docs/ponytail-debt.md)
     ...['email', 'googleSub'].map((f) => db.collection('agents').createIndex({ [f]: 1 })),
-    // OAuth code exchange (authorization code + device code) and billing by Paddle ids and companies by owner (multikey).
+    // OAuth code exchange (authorization code + device code) and billing by Paddle ids.
     ...['codeHash', 'deviceCodeHash'].map((f) => db.collection('oauth_requests').createIndex({ [f]: 1 })),
-    ...['paddleSubscriptionId', 'paddleCustomerId', 'owners'].map((f) => db.collection('billing').createIndex({ [f]: 1 })),
+    ...['paddleSubscriptionId', 'paddleCustomerId'].map((f) => db.collection('billing').createIndex({ [f]: 1 })),
     // Messages' attachments (multikey) for array-contains lookups.
     db.collection('messages').createIndex({ files: 1 }),
     // Context graph idempotency: one row per (workspace, conversation, kind, normalized key).
@@ -663,25 +663,9 @@ async function ensureIndexes(db: Db): Promise<void> {
     db.collection('graph_nodes').createIndex({ 'source.skillId': 1 }),
     // Duplicate matching: a workspace's latest people or topics (GraphStore.upsertNode).
     db.collection('graph_nodes').createIndex({ workspaceId: 1, kind: 1, updatedAt: -1 }),
-    // One POST /companies company per person (the duplicate maps to 409). Legacy workspace pools have no createdBy, so an owner of several is untouched.
-    // Not swallowed: without it concurrent creates make several, so a failure fails ready() and the next operation retries.
-    db.collection('billing').createIndex({ createdBy: 1 }, { unique: true, name: 'createdBy_unique', partialFilterExpression: { createdBy: { $exists: true } } }),
   ]);
 }
 
-/**
- * Stamps `kind: 'company'` on every workspace-keyed billing record (the legacy company ids), once per process.
- * Idempotent; a failure is logged, never fatal: the webhook falls back to the workspace check (billing/store.ts isCompany).
- */
-export async function backfillCompanyKind(db: Db): Promise<void> {
-  try {
-    const ids = await db.collection<{ _id: string }>('workspaces').distinct('_id');
-    const { modifiedCount } = await db.collection<{ _id: string }>('billing').updateMany({ _id: { $in: ids }, kind: { $exists: false } }, { $set: { kind: 'company' } });
-    if (modifiedCount) console.log(`billing: marked ${modifiedCount} companies kind=company`);
-  } catch (error) {
-    console.error('billing: company kind backfill failed', error instanceof Error ? error.message : error);
-  }
-}
 
 type Pool = { uri: string; users: number; client: MongoClient; make: () => MongoClient; closed?: boolean };
 const clients = new Map<string, Pool>();

@@ -45,8 +45,8 @@ describe('workspace billing view', () => {
 
     expect((await call(a.token, 'GET', `/workspaces/${wsId}/billing`)).status).toBe(403);
 
-    // A Team company record keyed by the workspace id keeps its owner check: a workspace co-owner who isn't a company owner is refused.
-    await db.collection('billing').doc(wsId).set({ kind: 'company', name: 'Co', owners: [a.owner.id], plan: 'team', seats: 3 });
+    // The portal opens only for a `kind: 'workspace'` record; a legacy pool record keyed by the workspace id is refused.
+    await db.collection('billing').doc(wsId).set({ kind: 'company', plan: 'team', seats: 3 });
     expect((await call(co.owner.token, 'POST', `/companies/${wsId}/billing/portal`)).status).toBe(403);
   });
 });

@@ -23,12 +23,12 @@ export function isViewAs(req: Request): boolean {
 const S = '[^/]+';
 /** The read routes a view-as request may reach. Everything else (MCP, writes, credentials, billing, pairing, connect, streams) is a 403. */
 const READS = [
-  '/me', '/me/company', '/flags',
+  '/me', '/flags',
   '/workspaces', `/workspaces/${S}`, `/workspaces/${S}/channels`, `/workspaces/${S}/canvas`, `/workspaces/${S}/notes`, `/workspaces/${S}/notes/${S}/files/${S}`,
   '/conversations', '/conversations/unread', `/conversations/${S}/messages`,
   `/channels/${S}/open`, `/channels/${S}/tasks`, `/channels/${S}/schedules`,
   '/agents', `/agents/(?!bots$)${S}`, `/agents/${S}/open`, `/agents/${S}/day`, `/agents/${S}/conversations`, `/agents/${S}/conversations/${S}`, `/agents/${S}/card`,
-  '/search', '/graph/entries', `/graph/node/${S}`, `/messages/${S}`, `/files/${S}`, `/companies/${S}`, `/rooms/${S}/document`, `/rooms/${S}/brief`,
+  '/search', '/graph/entries', `/graph/node/${S}`, `/messages/${S}`, `/files/${S}`, `/rooms/${S}/document`, `/rooms/${S}/brief`,
 ].map((p) => new RegExp(`^${p}$`));
 
 const allowed = (req: Request) => req.method === 'GET' && READS.some((r) => r.test(req.path));

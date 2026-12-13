@@ -436,31 +436,22 @@ describe('HubService', () => {
       expect(gmailer.workspaces).not.toContain(acme!.id);
     });
 
-    it('auto-joins people by domain without billing them to the company, and never unlinks on leave', async () => {
+    it('auto-joins people by domain without changing who pays', async () => {
       const boss = await signIn('boss@pool-co.test');
       const [ws] = await hub.registry.workspacesOf(boss);
       await hub.registry.setWorkspaceDomains(boss, ws!.id, ['pool-co.test']);
 
       const dev = await signIn('dev@pool-co.test');
       expect(dev.workspaces).toContain(ws!.id);
-      expect((await fresh(dev)).billingAccountId).toBeUndefined();
       const { agent: bot } = await hub.registry.createBot(dev, { name: 'dev bot' });
       expect(await hub.llm.payerOf(bot)).toBe(dev.id);
       // An outsider invited by email keeps paying for themselves.
       await hub.registry.inviteToWorkspace(boss, ws!.id, 'guest@elsewhere.test');
       const guest = await signIn('guest@elsewhere.test');
       expect(guest.workspaces).toContain(ws!.id);
-      expect((await fresh(guest)).billingAccountId).toBeUndefined();
       expect(await hub.llm.payerOf(guest)).toBe(guest.id);
       // An unbought pool has the Free allowance.
       expect((await hub.llm.limits(ws!.id)).plan).toBe('free');
-
-      // A link made some other way (phase 3 seats) survives leaving.
-      await hub.registry.agentStore.update(dev.id, { billingAccountId: ws!.id });
-      await hub.billing.store.setPlan(ws!.id, { plan: 'team' });
-      expect(await hub.llm.payerOf(bot)).toBe(ws!.id);
-      await hub.registry.leaveWorkspace(await fresh(dev), ws!.id);
-      expect((await fresh(dev)).billingAccountId).toBe(ws!.id);
     });
 
     it('auto-joins a domain only while a verified owner holds an email on it', async () => {

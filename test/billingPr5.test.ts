@@ -323,16 +323,16 @@ describe('workspace top-ups (§6)', () => {
     expect(await doc(db, 'ws')).toMatchObject({ topupMicros: 0, frozenTopupMicros: 0 });
   });
 
-  it('gate on: a workspace with no billing record yet gets its top-up as its own, not a company pool', async () => {
+  it('gate on: a workspace with no billing record yet gets its top-up as its own', async () => {
     const db = testDb();
     const s = store(db);
-    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws-new', 'txn_1', undefined, 5_000_000, ANCHOR, { kind: 'company', name: 'Acme', owners: ['o'] }, 1, true);
+    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws-new', 'txn_1', undefined, 5_000_000, ANCHOR, 1, true);
     expect(await doc(db, 'ws-new')).toMatchObject({ kind: 'workspace', topupMicros: 5_000_000 });
     expect((await doc(db, 'ws-new')).extraMicros).toBeUndefined();
     // A legacy pool record without `kind` stays a pool.
     await db.collection('billing').doc('ws-old').set({ plan: 'free', extraMicros: 1 });
-    await s.handleTopupTransaction('e2', 'transaction.completed', 'ws-old', 'txn_2', undefined, 5_000_000, ANCHOR, { kind: 'company', name: 'Acme', owners: ['o'] }, 1, true);
-    expect(await doc(db, 'ws-old')).toMatchObject({ kind: 'company', extraMicros: 5_000_001 });
+    await s.handleTopupTransaction('e2', 'transaction.completed', 'ws-old', 'txn_2', undefined, 5_000_000, ANCHOR, 1, true);
+    expect(await doc(db, 'ws-old')).toMatchObject({ extraMicros: 5_000_001 });
   });
 
   it('gate off: a person top-up still lands on extraMicros', async () => {
