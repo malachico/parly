@@ -466,10 +466,15 @@ export class TriggerService {
           await log('skipped', (owner.channels ?? []).includes(l.channelId) ? 'its agent left the channel' : 'you left the channel');
           continue;
         }
-        // Seat plans: the channel's workspace pays (pricing §3). ponytail: fail closed — a DM listener has no workspace yet, so it's skipped.
-        const wsId = gate && inChannel ? (await this.registry.channelsById([l.channelId!])).get(l.channelId!)?.workspaceId : undefined;
+        // Seat plans: the channel's workspace pays (pricing §3); in the owner's DM, the workspace that DM bills (§9).
+        // ponytail: fail closed — a DM §9 bills nothing (self-hosted agent, or no shared workspace) is skipped.
+        const wsId = !gate
+          ? undefined
+          : inChannel
+            ? (await this.registry.channelsById([l.channelId!])).get(l.channelId!)?.workspaceId
+            : (await this.chat.dmWorkspace(owner, agent!, (await this.chat.store.conversation(dmKey(owner.id, agent!.id)))?.billingWsId))?.id;
         if (gate && (!wsId || (await this.llm.store.wsBlocked(wsId)))) {
-          await log('skipped', wsId ? 'credits used up' : 'no workspace to bill');
+          await log('skipped', wsId ? 'credits used up' : inChannel ? 'no workspace to bill' : 'no workspace you and the agent share');
           continue;
         }
         // Every agent reads the text: the hub's own line, then the owner's instruction, then the outside content fenced

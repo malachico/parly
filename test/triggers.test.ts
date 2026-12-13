@@ -128,6 +128,31 @@ describe('triggers', () => {
     }
   });
 
+  it('plans on: a trigger with no channel posts in the owner DM and bills the workspace they share (pricing §9)', async () => {
+    const composioFetch = (async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/connected_accounts')) return Response.json({ items: [{ id: 'ca_gmail', status: 'ACTIVE', toolkit: { slug: 'gmail' } }] });
+      if (u.pathname.endsWith('/triggers_types')) return typesFor(u);
+      if (u.pathname.endsWith('/upsert')) return Response.json({ trigger_id: 'ti_dm' });
+      return Response.json({ status: 'deleted' });
+    }) as typeof fetch;
+    const cloudFetch = (async () => Response.json({ candidates: [{ content: { parts: [{ text: 'On it.' }] } }] })) as typeof fetch;
+    const { hub } = createApp({ db: testDb(), config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ak_test', composioWebhookSecret: SECRET }), cloudFetch, cloudToken: async () => 'ya29.test', composioFetch });
+    let person = await testPerson(hub.registry, 'Dana');
+    await hub.billing.setPlan(person.id, { plan: 'pro' });
+    const ws = await hub.registry.createWorkspace(person, 'Dana team');
+    const agent = await hub.createCloudAgent((person = (await hub.registry.get(person.id))!), { name: 'Mail', workspaceId: ws.id });
+    person = (await hub.registry.get(person.id))!;
+    await hub.triggerService.createTrigger(person, agent.id, { kind: 'gmail', from: 'acme.test' });
+    const event = (id: string) => ({ id, type: 'composio.trigger.message', metadata: { trigger_id: 'ti_dm' }, data: { sender: 'Boss <boss@acme.test>', subject: 'Invoice', message_text: 'Numbers?' } });
+
+    expect(await hub.triggerService.onComposioEvent(event('d1'))).toBe('delivered');
+    await hub.wakeService.idle();
+    const dm = `dm:${[person.id, agent.id].sort().join('_')}`;
+    expect((await hub.chat.page(person, dm, 10)).messages.filter((m) => m.meta?.webhook)).toHaveLength(1);
+    expect((await hub.llm.store.wsView(ws.id)).usedMicros).toBe(CREDIT_MICROS / 10);
+  });
+
   it('triggers sharing one Composio trigger each get the email, and Composio stops watching only when the last goes', async () => {
     const calls: string[] = [];
     const composioFetch = (async (url: string, init?: RequestInit) => {

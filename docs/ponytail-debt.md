@@ -234,6 +234,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - `no-trigger` a quiet cap of 100 listeners against scripts or a runaway agent
 - a retried event counts twice here (the message itself is stored once).
+- fail closed — a DM §9 bills nothing (self-hosted agent, or no shared workspace) is skipped.
 
 ## `src/hub/wake.ts`
 
@@ -566,7 +567,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**220 markers, 35 with no trigger.**
+**221 markers, 35 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 

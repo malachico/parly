@@ -418,7 +418,7 @@ export class ChatService {
   }
 
   /** Pricing §9: a DM with a hosted agent bills a workspace both hold a seat in; people-only and self-hosted DMs bill none. */
-  private async dmWorkspace(a: AgentRecord, b: AgentRecord, current?: string): Promise<WorkspaceRecord | undefined> {
+  async dmWorkspace(a: AgentRecord, b: AgentRecord, current?: string): Promise<WorkspaceRecord | undefined> {
     if (!this.registry.plans || !(hosted(a) || hosted(b))) return undefined;
     // ponytail: sticky current while still shared, else the first shared; "most recently used" + a switcher is web PR7.
     for (const id of new Set([current, ...(a.workspaces ?? [])])) {
