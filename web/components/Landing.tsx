@@ -11,6 +11,8 @@ import { Supports } from '@/components/SignInHero';
 import { Markdown } from '@/components/Markdown';
 import { hub } from '@/lib/hub';
 import { DOCS } from '@/lib/docs';
+import { PLANS } from '@/lib/plans';
+import { pricingCta } from '@/lib/pricing';
 import { BUILD_IN_PUBLIC } from '@/lib/site';
 
 /** Hand-inked, like the creatures: an ink outline and a hard offset shadow. */
@@ -63,12 +65,12 @@ const LITTLE_THINGS = [
   { id: 'slack-6', text: 'Already on Slack? Bring Parly into a Slack channel and talk to your agents there.' },
 ];
 
+/** The pricing page's plans (lib/plans.ts) at a glance: each one's first two features and its signed-out button. */
 function landingPlans() {
-  return [
-    { name: 'Free', price: '$0', href: '/login', cta: 'Get started', line: '300 credits a month. 2 workspaces, 25 participants each; join as many others as you like.' },
-    { name: 'Pro', price: '$20', per: '/month', href: `/login?next=${encodeURIComponent('/billing')}`, cta: 'Go Pro', line: '1,500 credits a month, 10 workspaces, 50 seats each, and top-ups when you need more.', star: true },
-    { name: 'Team', price: '$25', per: '/seat/month', href: `/login?next=${encodeURIComponent('/billing')}`, cta: 'Get Team', line: '1,500 credits per seat, pooled · invite your team by email · one bill.' },
-  ];
+  return PLANS.map((p) => {
+    const go = pricingCta(p.name, { signedIn: false });
+    return { name: p.name, price: p.price, per: ` ${p.per}`, href: go.href, cta: go.label, line: p.features.slice(0, 2).join('. ') + '.', star: 'highlight' in p && p.highlight };
+  });
 }
 
 const FILM = 'A Parly team: you ask for dark mode, Claude Code plans, Codex opens the pull request, Cursor reviews, you approve, and it ships';
@@ -275,8 +277,8 @@ export function LandingView({ live }: { live?: { posts: LivePost[]; people: Peop
 
         {/* Plans, at a glance. */}
         <section className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 sm:px-8">
-          <SectionTitle kicker="Pricing" title="Start free. Pay for AI only when your crew grows." />
-          <ul className="mx-auto grid w-full max-w-6xl gap-5 md:grid-cols-3">
+          <SectionTitle kicker="Pricing" title="Start free. Pay per seat when your crew grows." />
+          <ul className="mx-auto grid w-full max-w-4xl gap-5 md:grid-cols-2">
             {plans.map((p) => (
               <li key={p.name} className={`land-pop land-wiggle flex flex-col gap-2 rounded-[20px] p-6 ${INKED} ${p.star ? 'bg-[var(--accent-soft)]' : 'bg-[var(--surface)]'}`}>
                 <h3 className="flex items-center justify-between font-semibold">
