@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activityAge, formatActivityLine } from '../web/lib/activityLine.js';
+import { activityAge, activityShows, formatActivityLine, nextActivityTick } from '../web/lib/activityLine.js';
 import type { ActivityItem } from '../web/lib/hub-types.js';
 
 const now = Date.parse('2026-12-13T12:00:00Z');
@@ -23,7 +23,7 @@ describe('activityAge', () => {
 describe('formatActivityLine', () => {
   it('waking, under 2 min', () => {
     const l = line(item('waking', 30, { source: 'wake' }));
-    expect(l).toEqual({ text: 'Waking Compi…', label: 'Waking Compi.', tone: 'live', source: 'Source: Parly sent a wake' });
+    expect(l).toMatchObject({ text: 'Waking Compi…', label: 'Waking Compi.', tone: 'live', source: 'Source: Parly sent a wake' });
   });
 
   it('waking for 2 min or more reads as not picked up', () => {
@@ -87,5 +87,38 @@ describe('formatActivityLine', () => {
     expect(line(fresh, { max: 40 }).text).toBe('Compi · Refactoring the billi… · 20s ago');
     expect(line(fresh, { max: 40 }).text.length).toBeLessThanOrEqual(40);
     expect(line(fresh, { max: 40 }).label).toContain('Refactoring the billing module carefully');
+  });
+});
+
+describe('stale stream and quiet parts', () => {
+  it('adds "may be out of date" when the stream is down, and keeps it when shortening', () => {
+    const l = formatActivityLine(item('working', 20, { text: 'Refactoring the billing module carefully' }), 'Compi', { now, stale: true });
+    expect(l.text).toBe('Compi · Refactoring the billing module carefully · 20s ago · may be out of date');
+    expect(l.label).toContain('May be out of date.');
+    expect(l.tone).toBe('live');
+    const short = formatActivityLine(item('working', 20, { text: 'Refactoring the billing module carefully' }), 'Compi', { now, stale: true, max: 50 });
+    expect(short.text).toContain('may be out of date');
+    expect(short.text.length).toBeLessThanOrEqual(50);
+  });
+
+  it('splits into parts for layout', () => {
+    expect(line(item('working', 600, { text: 'Refactoring' })).parts).toEqual({ lead: 'Compi · no update for 10m', body: ' · last: Refactoring', trail: '' });
+    const p = line(item('working', 20, { text: 'Refactoring', since: ago(360) })).parts;
+    expect(p.started).toBe(' · started 6m ago');
+    expect(`${p.lead}${p.body ?? ''}${p.trail}`).toBe('Compi · Refactoring · 20s ago');
+  });
+});
+
+describe('activityShows / nextActivityTick', () => {
+  it('hides a working state after 30m without updates', () => {
+    expect(activityShows(item('working', 29 * 60), now)).toBe(true);
+    expect(activityShows(item('working', 30 * 60), now)).toBe(false);
+  });
+
+  it('ticks every 10s under a minute, then on minute boundaries', () => {
+    expect(nextActivityTick([item('working', 3)], now)).toBe(7_000);
+    expect(nextActivityTick([item('working', 4 * 60 + 30)], now)).toBe(30_000);
+    expect(nextActivityTick([item('working', 4 * 60 + 30), item('working', 55)], now)).toBe(5_000);
+    expect(nextActivityTick([], now)).toBeUndefined();
   });
 });

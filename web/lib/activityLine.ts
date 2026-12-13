@@ -2,6 +2,8 @@ import type { ActivityItem } from './hub-types';
 
 /** Mirrors the hub's FRESH_MS (src/chat/activity.ts): working with no write for this long reads as quiet. */
 export const FRESH_MS = 5 * 60_000;
+/** Mirrors the hub's QUIET_MS: working with no write for this long is over, and the line goes. */
+export const QUIET_MS = 30 * 60_000;
 /** A wake not picked up after this long stops looking hopeful. */
 export const WAKE_STUCK_MS = 2 * 60_000;
 /** A run this long shows when it started. */
@@ -21,6 +23,11 @@ export interface ActivityLine {
   tone: ActivityTone;
   /** Where Parly got it, for the tooltip. Missing for records written before #861. */
   source?: string;
+  /**
+   * `text` untruncated, in the pieces a narrow line gives up (#861 B3): `started` first, then `body` (the agent's
+   * text, or the "last:" tail) shortens; `lead` (with the name) and `trail` (the age) stay whole.
+   */
+  parts: { lead: string; body?: string; trail: string; started?: string };
 }
 
 const SOURCE: Record<string, string> = {
@@ -70,7 +77,7 @@ const clip = (s: string, n: number) => (s.length <= n ? s : n <= 1 ? '…' : `${
  * `private`: the viewer can't see the conversation (lists only), so the agent's own words stay out.
  * Too long for `max`, it drops "started" first, then the "last:" tail, then shortens the agent's text.
  */
-export function formatActivityLine(a: ActivityItem, name: string, opts: { now?: number; max?: number; private?: boolean } = {}): ActivityLine {
+export function formatActivityLine(a: ActivityItem, name: string, opts: { now?: number; max?: number; private?: boolean; stale?: boolean } = {}): ActivityLine {
   const now = opts.now ?? Date.now();
   const max = opts.max ?? 90;
   const age = since(a.at, now);
@@ -115,12 +122,39 @@ export function formatActivityLine(a: ActivityItem, name: string, opts: { now?: 
     label = `${name} is working. Last update ${spokenAgo(age)}.`;
   }
   if (started) label += started.spoken;
+  // The live stream is down (#861 B5): say so, after the age and before "started" (the caller stops the dots).
+  const note = opts.stale ? ' · may be out of date' : '';
+  if (opts.stale) label += ' May be out of date.';
 
-  const join = (withStarted: boolean, withTail: boolean) => `${head}${mid ?? ''}${withTail ? tail : ''}${withStarted && started ? started.short : ''}`;
+  const quiet = tone === 'quiet';
+  const join = (withStarted: boolean, withTail: boolean) => `${head}${mid ?? ''}${withTail ? tail : ''}${note}${withStarted && started ? started.short : ''}`;
   let line = join(true, true);
   if (line.length > max) line = join(false, true);
-  if (line.length > max && tone === 'quiet') line = join(false, false);
-  if (line.length > max && mid) line = `${head}${clip(mid, max - head.length - tail.length)}${tail}`;
+  if (line.length > max && quiet) line = join(false, false);
+  if (line.length > max && mid) line = `${head}${clip(mid, max - head.length - tail.length - note.length)}${tail}${note}`;
   if (line.length > max) line = clip(line, max);
-  return { text: line, label, tone, ...(source ? { source } : {}) };
+  // For the component: quiet's "last:" tail is what shortens; otherwise the agent's text, and the age stays.
+  const parts = quiet ? { lead: head, body: tail || undefined, trail: note } : { lead: head, body: mid, trail: `${tail}${note}` };
+  return { text: line, label, tone, ...(source ? { source } : {}), parts: { ...parts, ...(started ? { started: started.short } : {}) } };
+}
+
+/** Whether a record still shows: a working run with no write for QUIET_MS is over (the hub drops it then too). */
+export const activityShows = (a: ActivityItem, now = Date.now()): boolean => a.state !== 'working' || since(a.at, now) < QUIET_MS;
+
+/**
+ * Ms until any of these lines would read differently: the age ticks every 10s under a minute, then every minute,
+ * and quiet, stuck and gone all fall on minute marks. Undefined when there is nothing to tick.
+ */
+export function nextActivityTick(items: Pick<ActivityItem, 'at' | 'since'>[], now = Date.now()): number | undefined {
+  let next: number | undefined;
+  for (const a of items) {
+    for (const iso of [a.at, a.since]) {
+      if (!iso) continue;
+      const age = since(iso, now);
+      const step = age < 60_000 ? 10_000 : 60_000;
+      const wait = step - (age % step);
+      if (next === undefined || wait < next) next = wait;
+    }
+  }
+  return next;
 }

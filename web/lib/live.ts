@@ -24,6 +24,28 @@ export function liveState(): { open: boolean; drops: number } {
   return { open: source?.readyState === 1, drops };
 }
 
+// When the stream last went down (dropped, refused, or no ticket), until it opens again; undefined while up or never tried.
+let downSince: number | undefined;
+const downListeners = new Set<() => void>();
+function setDown(down: boolean) {
+  const next = down ? (downSince ?? Date.now()) : undefined;
+  if (next === downSince) return;
+  downSince = next;
+  downListeners.forEach((l) => l());
+}
+
+/** Since when the tab's stream has been down (ms), or undefined while it's up (#861 B5). Re-renders on change. */
+export function useLiveDownSince(): number | undefined {
+  return useSyncExternalStore(
+    (cb) => {
+      downListeners.add(cb);
+      return () => downListeners.delete(cb);
+    },
+    () => downSince,
+    () => undefined,
+  );
+}
+
 /**
  * One EventSource per tab, opened on the first subscriber, straight to the hub with the tab's ticket (lib/hubDirect).
  * A ticket only opens a stream for a few minutes, so once the hub refuses a reconnect the tab gets a new one and
@@ -38,12 +60,18 @@ async function connect(fresh = false) {
   // Signed out: no stream, and no retrying.
   if (t === 401) return;
   // Offline (asleep, changing networks) or the hub busy: ask for a ticket again.
-  if (typeof t === 'number') return void setTimeout(connect, t ? 30_000 : 5000);
+  if (typeof t === 'number') {
+    setDown(true);
+    return void setTimeout(connect, t ? 30_000 : 5000);
+  }
   const { url } = t;
   const s = new EventSource(`${url}${lastId ? `&cursor=${encodeURIComponent(lastId)}` : ''}`);
   source = s;
   let opened = false;
-  s.addEventListener('open', () => (opened = true));
+  s.addEventListener('open', () => {
+    opened = true;
+    setDown(false);
+  });
   const emit = (e: LiveEvent) => listeners.forEach((l) => l(e));
   const track = (e: MessageEvent) => {
     if (e.lastEventId) lastId = e.lastEventId;
@@ -80,6 +108,7 @@ async function connect(fresh = false) {
   // A dropped connection retries by itself; a refused one (an old ticket) closes, so open again with a new ticket.
   s.addEventListener('error', () => {
     drops++;
+    setDown(true);
     if (s.readyState !== EventSource.CLOSED) return;
     source = undefined;
     // Never opened: the hub is unreachable from here, so back off rather than retry every 2 s.
@@ -95,6 +124,7 @@ export function forgetLive() {
   source = undefined;
   lastId = '';
   lastPresence = '';
+  setDown(false);
   arrived.clear();
 }
 

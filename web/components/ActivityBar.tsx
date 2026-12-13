@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { Avatar, type AvatarOf, type People } from '@/components/Avatar';
-import { formatActivityLine, type ActivityTone } from '@/lib/activityLine';
+import { activityShows, formatActivityLine, nextActivityTick, type ActivityTone } from '@/lib/activityLine';
 import type { ActivityItem } from '@/lib/hub';
+import { useLiveDownSince } from '@/lib/live';
 import { agentHref, dmHref } from '@/lib/routes';
 
 const AgentActivityFlag = createContext(false);
@@ -96,7 +97,38 @@ function ActivityPill({ items, people = {}, hrefBase, ws }: Props) {
   );
 }
 
-const DOT: Record<ActivityTone, string> = { live: 'activity-dot bg-[var(--ok-fg)]', stuck: 'bg-[var(--warn-fg)]', quiet: 'bg-[var(--muted)]' };
+// Quiet dots are hollow, so fresh and quiet differ without the bounce (reduced motion) and without colour.
+const DOT: Record<ActivityTone, string> = { live: 'activity-dot bg-[var(--ok-fg)]', stuck: 'bg-[var(--warn-fg)]', quiet: 'border border-[var(--muted)]' };
+
+/** `truncate` without its nowrap, which would drop the pieces' leading spaces (" · 20s ago"). */
+const CUT = 'overflow-hidden text-ellipsis';
+
+/** The live stream down this long and the lines stop claiming live (#861 B5). */
+export const STALE_AFTER_MS = 30_000;
+
+/**
+ * The clock the lines read, moved on only when one of them would change (nextActivityTick) or the stream has been
+ * down STALE_AFTER_MS: going quiet, stuck or gone costs no fetch.
+ */
+function useActivityClock(items: ActivityItem[], downSince: number | undefined): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    let id: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      const t = Date.now();
+      const stale = downSince !== undefined && t - downSince < STALE_AFTER_MS ? downSince + STALE_AFTER_MS - t : undefined;
+      const waits = [nextActivityTick(items, t), stale].filter((w): w is number => w !== undefined);
+      if (!waits.length) return;
+      id = setTimeout(() => {
+        setNow(Date.now());
+        arm();
+      }, Math.min(...waits));
+    };
+    arm();
+    return () => clearTimeout(id);
+  }, [items, downSince]);
+  return now;
+}
 
 /** Three dots: bouncing while live, still when stuck or quiet. */
 function Dots({ tone }: { tone: ActivityTone }) {
@@ -115,21 +147,26 @@ function Dots({ tone }: { tone: ActivityTone }) {
  * accessible name; where the line came from is in its tooltip. Quiet adds "What can I do?" (the agent's profile).
  */
 function ActivityLines({ items, people = {}, hrefBase, ws }: Props) {
-  const active = perAgent(items, ALL);
+  const all = useMemo(() => perAgent(items, ALL), [items]);
+  const downSince = useLiveDownSince();
+  const now = useActivityClock(all, downSince);
+  const stale = downSince !== undefined && now - downSince >= STALE_AFTER_MS;
+  const active = all.filter((a) => activityShows(a, now));
   if (!active.length) return null;
   return (
     <div role="status" aria-live="polite" className="flex min-w-0 max-w-full flex-col gap-0.5 text-[13px] text-[var(--muted)]">
       {active.map((a) => {
         const who = whoOf(people, a.agentId);
         const name = who.name ?? 'Agent';
-        const line = formatActivityLine(a, name);
+        const line = formatActivityLine(a, name, { now, stale });
         const title = line.source ? `${line.label}\n${line.source}` : line.label;
         const href = hrefOf(a, who, hrefBase, ws);
-        const at = line.text.indexOf(name);
+        const { lead, body, trail, started } = line.parts;
+        const at = lead.indexOf(name);
         const avatar = <Avatar who={who} className="size-4" />;
         return (
-          <div key={`${a.agentId}:${a.thread ?? ''}`} data-activity-line suppressHydrationWarning className="flex min-w-0 items-center gap-1.5" title={title}>
-            <Dots tone={line.tone} />
+          <div key={`${a.agentId}:${a.thread ?? ''}`} data-activity-line data-tone={line.tone} suppressHydrationWarning className="flex min-w-0 items-center gap-1.5" title={title}>
+            <Dots tone={stale && line.tone === 'live' ? 'quiet' : line.tone} />
             {href ? (
               <Link href={href} scroll={false} prefetch={false} aria-label={name} className="flex shrink-0 rounded-full">
                 {avatar}
@@ -137,17 +174,37 @@ function ActivityLines({ items, people = {}, hrefBase, ws }: Props) {
             ) : (
               <span className="flex shrink-0 rounded-full">{avatar}</span>
             )}
-            <span className="sr-only" suppressHydrationWarning>{line.label}</span>
-            {/* The age in it moves on its own; the server's and the browser's clocks needn't agree. */}
-            <span aria-hidden suppressHydrationWarning className="min-w-0 truncate">
-              {at < 0 ? (
-                line.text
-              ) : (
-                <>
-                  {line.text.slice(0, at)}
-                  <span className="font-medium text-[var(--fg)]">{name}</span>
-                  {line.text.slice(at + name.length)}
-                </>
+            <span className="sr-only" suppressHydrationWarning>
+              {line.label}
+            </span>
+            {/* The age in it moves on its own; the server's and the browser's clocks needn't agree. On a narrow
+                line "started" goes first, then the agent's text shortens; the name and the age stay whole. */}
+            <span aria-hidden className="flex min-w-0 overflow-hidden whitespace-pre">
+              <span suppressHydrationWarning className={`max-w-full shrink-0 ${CUT}`}>
+                {at < 0 ? (
+                  lead
+                ) : (
+                  <>
+                    {lead.slice(0, at)}
+                    <span className="font-medium text-[var(--fg)]">{name}</span>
+                    {lead.slice(at + name.length)}
+                  </>
+                )}
+              </span>
+              {body && (
+                <span suppressHydrationWarning className={`min-w-0 ${CUT}`}>
+                  {body}
+                </span>
+              )}
+              {trail && (
+                <span suppressHydrationWarning className="shrink-0">
+                  {trail}
+                </span>
+              )}
+              {started && (
+                <span suppressHydrationWarning className="hidden shrink-0 sm:inline">
+                  {started}
+                </span>
               )}
             </span>
             {line.tone === 'quiet' && ws && !who.webhookChannel && (
