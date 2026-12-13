@@ -33,6 +33,8 @@ export type WorkspaceBilling = {
   topupMicros?: number;
   // ponytail: unfrozen into topupMicros by the upgrade checkout, which isn't built yet (web PR7)
   frozenTopupMicros?: number;
+  /** When the last lapse froze `topupMicros`: a top-up bought before it is refunded from `frozenTopupMicros`. */
+  frozenAt?: string;
   goodStanding?: boolean;
   paddleSubscriptionId?: string;
   /** 'year': seats bill at the annual rate (still monthly in arrears). */
@@ -72,6 +74,8 @@ export type SeatKind = 'person' | 'agent';
 /** A seat's monthly price and the credit it grants (pricing §2). */
 export const SEAT_PRICE_CENTS: Record<SeatKind, number> = { person: 1000, agent: 500 };
 export const ANNUAL_SEAT_PRICE_CENTS: Record<SeatKind, number> = { person: 800, agent: 400 };
+/** A Free workspace's AI credit each month (300 credits), unless its period's grants say otherwise. Top-ups spend on top. */
+export const FREE_WS_CREDIT_MICROS = 300 * CREDIT_MICROS;
 export const SEAT_CREDIT_MICROS: Record<SeatKind, number> = { person: 500 * CREDIT_MICROS, agent: 250 * CREDIT_MICROS };
 /** `seats/{wsId}|{period}|{memberId}`: one per active member per paid period, charged in arrears. `provisional`: the micros granted up front. */
 type Seat = {
@@ -346,23 +350,26 @@ export class BillingStore {
     now: string,
     company?: CompanyFields,
     scale = 1,
+    /** COLLAB_GATE: `ownerId` is a workspace paying for itself; with no billing record yet, this top-up makes one (`kind: 'workspace'`). */
+    wsPayer = false,
   ): Promise<'done' | 'seen' | 'ignored'> {
     return this.onEvent(eventId, eventType, now, async (tx, done) => {
       if (!ownerId || !micros) return done('ignored');
       const ref = this.col().doc(ownerId);
       const current = (await tx.get(ref)).data() as BillingRecord | undefined;
-      if (transactionId) tx.set(this.db.collection(EVENTS).doc(`topup_${transactionId}`), { ownerId, micros, scale });
-      // COLLAB_GATE §6: a workspace's top-up spends past its cap; one bought while it isn't paid waits frozen for a re-subscribe.
-      const ws = (current as unknown as WorkspaceBilling | undefined)?.kind === 'workspace';
-      const field = !ws ? 'extraMicros' : (current as unknown as WorkspaceBilling).plan === 'paid' ? 'topupMicros' : 'frozenTopupMicros';
+      if (transactionId) tx.set(this.db.collection(EVENTS).doc(`topup_${transactionId}`), { ownerId, micros, scale, at: now });
+      // COLLAB_GATE §6: a workspace's top-up spends past its monthly credits, Free or paid.
+      const ws = (current as unknown as WorkspaceBilling | undefined)?.kind === 'workspace' || (wsPayer && !current); // no record yet: a legacy pool without `kind` stays a pool
+      const field = ws ? 'topupMicros' : 'extraMicros';
       tx.set(
         ref,
         {
           ownerId,
+          ...(ws && !current ? { kind: 'workspace' } : {}),
           [field]: FieldValue.increment(micros),
           ...(current?.plan ? {} : { plan: 'free' }),
           ...(customerId ? { paddleCustomerId: customerId } : {}),
-          ...missingCompanyFields(current, company),
+          ...missingCompanyFields(current, ws && !current ? undefined : company),
           updatedAt: now,
         },
         { merge: true },
@@ -410,7 +417,7 @@ export class BillingStore {
         }
         const topupDoc = transactionId ? this.db.collection(EVENTS).doc(`topup_${transactionId}`) : undefined;
         const topupSnap = topupDoc ? await tx.get(topupDoc) : undefined;
-        const topup = topupSnap?.data() as { micros?: number; ownerId?: string; scale?: number } | undefined;
+        const topup = topupSnap?.data() as { micros?: number; ownerId?: string; scale?: number; at?: string } | undefined;
         const recordedMicros = topup?.micros;
         // The record the top-up credited (a person's, or a company pool's): one Paddle customer can buy for both.
         const payer = topup?.ownerId ?? ownerId;
@@ -419,8 +426,9 @@ export class BillingStore {
           const ref = this.col().doc(payer);
           const current = (await tx.get(ref)).data() as BillingRecord | undefined;
           const ws = current as unknown as WorkspaceBilling | undefined;
-          const field = ws?.kind !== 'workspace' ? 'extraMicros' : (ws.topupMicros ?? 0) > 0 ? 'topupMicros' : 'frozenTopupMicros';
-          // ponytail: a workspace refund claws from topupMicros, else frozen; split across both if a refund ever spans a lapse.
+          // A workspace top-up bought before its last lapse was frozen with it (ponytail: records older than `at` guess: live, else frozen).
+          const frozen = topup?.at ? !!ws?.frozenAt && topup.at < ws.frozenAt : (ws?.topupMicros ?? 0) <= 0;
+          const field = ws?.kind !== 'workspace' ? 'extraMicros' : frozen ? 'frozenTopupMicros' : 'topupMicros';
           const currentExtra = (current as unknown as Record<string, number | undefined>)?.[field] ?? 0;
           const reversed = Math.min(Math.round(refundMicros * (topup?.scale ?? 1)), recordedMicros);
           const clawback = Math.min(reversed, currentExtra);
@@ -736,7 +744,7 @@ export class BillingStore {
 
   // ---- workspace payer (COLLAB_GATE) -------------------------------------------------------------
 
-  /** A workspace's period, its cap (the period's `wsGrants`; none → 0, so only top-up spends), what it used and its top-up. */
+  /** A workspace's period, its cap (the period's `wsGrants`; a Free workspace without a `freeMicros` gets FREE_WS_CREDIT_MICROS), what it used and its top-up. */
   private async wsState(tx: Transaction | undefined, wsId: string, at: Date) {
     const get = (ref: DocumentReference) => (tx ? tx.get(ref) : ref.get());
     const billingRef = this.col().doc(wsId);
@@ -745,7 +753,8 @@ export class BillingStore {
     const usageRef = this.db.collection(USAGE).doc(`${wsId}_${period}`);
     const [grants, usage] = await Promise.all([get(this.db.collection(WS_GRANTS).doc(`${wsId}|${period}`)), get(usageRef)]);
     const g = (grants.data() ?? {}) as { freeMicros?: number; seatMicros?: number; provisionalMicros?: number };
-    const cap = (g.freeMicros ?? 0) + (g.seatMicros ?? 0) + (g.provisionalMicros ?? 0);
+    const free = g.freeMicros ?? (billing?.plan === 'paid' ? 0 : FREE_WS_CREDIT_MICROS);
+    const cap = free + (g.seatMicros ?? 0) + (g.provisionalMicros ?? 0);
     const u = usage.data() ?? {};
     return {
       billing, billingRef, usageRef, period, cap,
@@ -877,6 +886,7 @@ export class BillingStore {
             canceledBy: FieldValue.delete(),
             goodStanding: FieldValue.delete(),
             lapsedAt: now.toISOString(),
+            frozenAt: now.toISOString(),
             // A Paddle-side cancel already ended the subscription; pending decision (a) gates a failed one's.
             ...(cancelSubId ? { cancelSubId } : {}),
           },

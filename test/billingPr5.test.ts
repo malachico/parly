@@ -297,16 +297,42 @@ describe('workspace top-ups (§6)', () => {
     expect((await doc(db, 'ws')).topupMicros).toBe(0);
   });
 
-  it('a top-up bought while not paid waits frozen and cannot be spent', async () => {
+  it('a top-up bought on Free spends past its monthly credits', async () => {
     const db = testDb();
     const s = store(db);
     await lapsed(db, 'ws');
     await s.handleTopupTransaction('e1', 'transaction.completed', 'ws', 'txn_1', undefined, 5_000_000, ANCHOR);
-    expect(await doc(db, 'ws')).toMatchObject({ plan: 'free', frozenTopupMicros: 5_000_000 });
-    expect((await doc(db, 'ws')).topupMicros).toBeUndefined();
-    expect(await s.wsBlocked('ws', IN_P2)).toBe(true);
+    expect(await doc(db, 'ws')).toMatchObject({ plan: 'free', topupMicros: 5_000_000 });
+    expect((await doc(db, 'ws')).frozenTopupMicros).toBeUndefined();
+    expect(await s.wsBlocked('ws', IN_P2)).toBe(false);
     await s.handleAdjustmentEvent('a1', 'adjustment.updated', 'ws', 'adj_1', 'txn_1', 'approved', 'refund', 5_000_000, ANCHOR);
-    expect((await doc(db, 'ws')).frozenTopupMicros).toBe(0);
+    expect((await doc(db, 'ws')).topupMicros).toBe(0);
+  });
+
+  it('a refund takes from the balance its top-up is in: frozen if bought before the lapse, else live', async () => {
+    const db = testDb();
+    const s = store(db);
+    await db.collection('billing').doc('ws').set({ kind: 'workspace', plan: 'paid', anchorAt: ANCHOR, status: 'active', goodStanding: true });
+    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws', 'txn_1', undefined, 10_000_000, '2027-01-20T00:00:00.000Z');
+    // It lapses (as lapseWorkspaces does): the paid top-up freezes.
+    await db.collection('billing').doc('ws').set({ plan: 'free', topupMicros: 0, frozenTopupMicros: 10_000_000, frozenAt: '2027-02-15T00:00:00.000Z', lapsedAt: '2027-02-15T00:00:00.000Z' }, { merge: true });
+    await s.handleTopupTransaction('e2', 'transaction.completed', 'ws', 'txn_2', undefined, 5_000_000, '2027-02-20T00:00:00.000Z');
+    await s.handleAdjustmentEvent('a1', 'adjustment.updated', 'ws', 'adj_1', 'txn_1', 'approved', 'refund', 10_000_000, '2027-02-21T00:00:00.000Z');
+    expect(await doc(db, 'ws')).toMatchObject({ topupMicros: 5_000_000, frozenTopupMicros: 0 });
+    await s.handleAdjustmentEvent('a2', 'adjustment.updated', 'ws', 'adj_2', 'txn_2', 'approved', 'refund', 5_000_000, '2027-02-21T00:00:00.000Z');
+    expect(await doc(db, 'ws')).toMatchObject({ topupMicros: 0, frozenTopupMicros: 0 });
+  });
+
+  it('gate on: a workspace with no billing record yet gets its top-up as its own, not a company pool', async () => {
+    const db = testDb();
+    const s = store(db);
+    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws-new', 'txn_1', undefined, 5_000_000, ANCHOR, { kind: 'company', name: 'Acme', owners: ['o'] }, 1, true);
+    expect(await doc(db, 'ws-new')).toMatchObject({ kind: 'workspace', topupMicros: 5_000_000 });
+    expect((await doc(db, 'ws-new')).extraMicros).toBeUndefined();
+    // A legacy pool record without `kind` stays a pool.
+    await db.collection('billing').doc('ws-old').set({ plan: 'free', extraMicros: 1 });
+    await s.handleTopupTransaction('e2', 'transaction.completed', 'ws-old', 'txn_2', undefined, 5_000_000, ANCHOR, { kind: 'company', name: 'Acme', owners: ['o'] }, 1, true);
+    expect(await doc(db, 'ws-old')).toMatchObject({ kind: 'company', extraMicros: 5_000_001 });
   });
 
   it('gate off: a person top-up still lands on extraMicros', async () => {

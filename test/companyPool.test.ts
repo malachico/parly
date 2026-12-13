@@ -10,8 +10,8 @@ import type { BillingRecord } from '../src/lib/plans.js';
 
 const PADDLE = { apiKey: 'k', webhookSecret: 's', clientToken: 't', environment: 'sandbox' as const, prices: { pro: 'pri_pro', topups: { '10': 'pri_t10' } } };
 
-function billing(workspaces: string[]) {
-  const b = new Billing({} as Database, PADDLE);
+function billing(workspaces: string[], collabGate = false) {
+  const b = new Billing({} as Database, PADDLE, collabGate);
   vi.spyOn(b.store, 'isWorkspace').mockImplementation(async (id) => workspaces.includes(id));
   vi.spyOn(b.store, 'getBilling').mockResolvedValue(undefined);
   const topup = vi.spyOn(b.store, 'handleTopupTransaction').mockResolvedValue('done');
@@ -32,13 +32,19 @@ describe('pool top-up webhook', () => {
   it("ignores a billingAccountId that is a person's id: credits the buyer, never touches that person", async () => {
     const { b, topup } = billing(['ws']);
     await b.handle(topupEvent('victim') as never);
-    expect(topup).toHaveBeenCalledWith('evt', 'transaction.completed', 'buyer', 'txn', 'ctm', 10_000_000, expect.any(String), undefined, 1);
+    expect(topup).toHaveBeenCalledWith('evt', 'transaction.completed', 'buyer', 'txn', 'ctm', 10_000_000, expect.any(String), undefined, 1, false);
   });
 
   it('credits a real workspace pool without setting its paddleCustomerId, naming it and owning it by the workspace creator only (not the unverified buyer, not co-owners)', async () => {
     const { b, topup } = billing(['ws']);
     await b.handle(topupEvent('ws') as never);
-    expect(topup).toHaveBeenCalledWith('evt', 'transaction.completed', 'ws', 'txn', undefined, 10_000_000, expect.any(String), { kind: 'company', name: 'Acme', owners: ['o'] }, 1);
+    expect(topup).toHaveBeenCalledWith('evt', 'transaction.completed', 'ws', 'txn', undefined, 10_000_000, expect.any(String), { kind: 'company', name: 'Acme', owners: ['o'] }, 1, false);
+  });
+
+  it('COLLAB_GATE on: a workspace top-up is marked as the workspace paying for itself', async () => {
+    const { b, topup } = billing(['ws'], true);
+    await b.handle(topupEvent('ws') as never);
+    expect(topup).toHaveBeenCalledWith('evt', 'transaction.completed', 'ws', 'txn', undefined, 10_000_000, expect.any(String), { kind: 'company', name: 'Acme', owners: ['o'] }, 1, true);
   });
 
   it('ignores billingAccountId on anything but a top-up', async () => {

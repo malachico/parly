@@ -97,7 +97,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - PAYG run up before a cancel is scheduled is never billed (≤ the owner's cap); bill it in the final period if that loss matters.
 - a refund pays back the Usage line first, then seats; Paddle's per-line split isn't read. Refund seats with Usage → refund the whole charge.
 - a partial refund leaves the seats charged (and their members' next provisional credit); per-seat refunds would need per-seat amounts.
-- a workspace refund claws from topupMicros, else frozen; split across both if a refund ever spans a lapse.
 - unfrozen into topupMicros by the upgrade checkout, which isn't built yet (web PR7)
 - scans all workspaces (a re-subscribed one may still owe its old sub's cancel); index cancelSubId if there are many
 
@@ -578,7 +577,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**226 markers, 36 with no trigger.**
+**225 markers, 36 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 

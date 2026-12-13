@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
 import { LlmMeter } from '../src/llm/llm.js';
 import { llmRouter } from '../src/llm/router.js';
-import { paygBilledMicros, periodOf, periodOfWs, TURN_BUDGET_MICROS, TURN_MAX_MS } from '../src/billing/store.js';
+import { FREE_WS_CREDIT_MICROS, paygBilledMicros, periodOf, periodOfWs, TURN_BUDGET_MICROS, TURN_MAX_MS } from '../src/billing/store.js';
 import type { Database } from '../src/db/types.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
@@ -54,7 +54,9 @@ describe('workspace periods', () => {
   it('spends the cap first, then the top-up; blocked only when both are gone', async () => {
     const db = testDb();
     const store = new LlmMeter(db, 1_000_000).store;
-    expect(await store.wsBlocked('ws-x')).toBe(true); // no grant, no top-up
+    expect(await store.wsBlocked('ws-new')).toBe(false); // no grant: a Free workspace's 300 monthly credits
+    await store.spendWs('ws-new', FREE_WS_CREDIT_MICROS);
+    expect(await store.wsBlocked('ws-new')).toBe(true); // spent them, no top-up
     await grant(db, 'ws-x', 100);
     await db.collection('billing').doc('ws-x').set({ kind: 'workspace', topupMicros: 50 });
     expect(await store.wsBlocked('ws-x')).toBe(false);
@@ -189,6 +191,7 @@ describe('turns (COLLAB_GATE router)', () => {
     await p.meter.store.addTurnSpend('bot', spent, TURN_BUDGET_MICROS);
     expect((await p.call(key, spent)).status).toBe(402);
     // The workspace out of credits and top-up → 402.
+    await grant(p.db, 'ws-broke', 0);
     const broke = await p.meter.store.mintTurn({ agentId: 'bot', conversationId: 'channel:D', wsId: 'ws-broke' });
     expect((await p.call(key, broke)).status).toBe(402);
     // A turn with no workspace (a DM) → 402.

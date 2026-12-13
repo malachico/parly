@@ -75,6 +75,8 @@ export class Billing {
   constructor(
     db: Database,
     readonly paddle?: PaddleOptions,
+    /** COLLAB_GATE on: a top-up for a workspace is that workspace's own (spent past its monthly credits), not a company pool's. */
+    private readonly collabGate = false,
   ) {
     this.store = new BillingStore(db);
     this.fetchImpl = paddle?.fetchImpl ?? fetch;
@@ -409,8 +411,9 @@ export class Billing {
       const charged = Number(d.details?.totals?.subtotal) * CREDIT_MICROS;
       const scale = charged > 0 ? micros / charged : 1;
       // A top-up's ownerId is unverified (anyone may top up a pool), so it never adds an owner: a new company's owner is the workspace's creator.
+      const wsPayer = !!pool && this.collabGate && (await this.store.isWorkspace(pool));
       const company = pool ? companyFields(pool, await this.store.workspace(pool)) : undefined;
-      return this.store.handleTopupTransaction(event.event_id, event.event_type, ownerId, d.id, pool ? undefined : d.customer_id, micros, now, company, scale);
+      return this.store.handleTopupTransaction(event.event_id, event.event_type, ownerId, d.id, pool ? undefined : d.customer_id, micros, now, company, scale, wsPayer);
     }
     if (event.event_type === 'adjustment.updated' || event.event_type === 'adjustment.created') {
       // ponytail: derive refund cents from Paddle's adjustment totals.subtotal or items[].amount (before tax)
