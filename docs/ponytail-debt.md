@@ -118,6 +118,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - `no-trigger` the newest 50 channel messages after it; a reply buried under more than that is missed
 - scans the latest messages of the 30 most recent conversations; a search index if people need more
 - covers page, readThread and search only; public pages, inbox/take and cloud-agent context still see older messages. Filter those too if the 30 days must be airtight.
+- at most 10 raw pages of 200, newest back; an un-backfilled channel is rare and this is a debugging view.
 
 ## `src/chat/push.ts`
 
@@ -577,7 +578,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**225 markers, 36 with no trigger.**
+**226 markers, 36 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 

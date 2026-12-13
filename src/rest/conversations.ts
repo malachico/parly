@@ -3,6 +3,7 @@ import { type Request, Router } from 'express';
 import type { HubService } from '../hub/hubService.js';
 import { agentOf, requireAgent } from '../lib/auth.js';
 import { HubError } from '../lib/errors.js';
+import { isViewAs } from '../lib/viewAs.js';
 import { agentView, channelView, messageView, workspaceView } from '../lib/present.js';
 import { seal, unseal } from '../lib/sealing.js';
 import { fileView } from '../files/files.js';
@@ -34,6 +35,7 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
     '/events/stream/ticket',
     requireAgent,
     json(async (req) => {
+      if (isViewAs(req)) throw new HubError('forbidden', 'Read-only admin view');
       if (!ticketKey) throw new HubError('not_found', 'Stream tickets need CREDENTIALS_KEY on this hub');
       const claim = JSON.stringify({ agent: agentOf(req)!.id, exp: Date.now() + TICKET_MS });
       const ticket = seal(claim, ticketKey);
@@ -142,7 +144,7 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
     json(async (req) => {
       const threadsRaw = str(req.query.threads);
       const threads = threadsRaw === 'open' || threadsRaw === 'done' || threadsRaw === 'all' ? threadsRaw : undefined;
-      return pageView(await hub.chat.page(agentOf(req)!, String(req.params.key), limitOf(req.query.limit), seqOf(req.query.before), threads ? { threads } : undefined));
+      return pageView(await hub.chat.page(agentOf(req)!, String(req.params.key), limitOf(req.query.limit), seqOf(req.query.before), { ...(threads ? { threads } : {}), readOnly: isViewAs(req) }));
     }),
   );
 
@@ -166,7 +168,7 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
       const membersP = hub.registry.search(viewer, { channel: id });
       const [[channel, workspace], page, members, open] = await Promise.all([
         channelP.then(async (c) => [c, await hub.registry.requireWorkspaceMembership(viewer, c.workspaceId)] as const),
-        hub.chat.page(viewer, `channel:${id}`, limitOf(req.query.limit), seqOf(req.query.before), { threads, members: membersP }),
+        hub.chat.page(viewer, `channel:${id}`, limitOf(req.query.limit), seqOf(req.query.before), { threads, members: membersP, readOnly: isViewAs(req) }),
         membersP,
         thread ? Promise.all([hub.chat.waitForReply(viewer, thread, 0), hub.chat.page(viewer, `thread:${id}:${thread}`, limitOf(req.query.replies))]) : undefined,
       ]);

@@ -65,7 +65,7 @@ export interface AdminLogEntry {
   at: string;
   adminId: string;
   adminEmail: string;
-  action: 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan';
+  action: 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan' | 'view-as';
   targetId: string;
   targetName: string;
   detail?: string;

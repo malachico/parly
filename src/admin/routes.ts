@@ -1,6 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { json, str } from '../rest/helpers.js';
-import { agentOf } from '../lib/auth.js';
+import { agentOf, bearer } from '../lib/auth.js';
 import { isSuperAdmin } from '../lib/admin.js';
 import { HubError } from '../lib/errors.js';
 import type { Billing } from '../billing/billing.js';
@@ -18,7 +18,7 @@ function superAdminOnly(req: Request, res: Response, next: NextFunction) {
 const num = (v: unknown) => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : undefined);
 
 /** The admin dashboard's API, under /admin. See Admin for what it shows and what it never does. */
-export function adminRouter(admin: Admin, billing: Billing): Router {
+export function adminRouter(admin: Admin, billing: Billing, viewAsSecret?: Buffer): Router {
   const router = Router();
   router.use('/admin', superAdminOnly);
   router.get('/admin/vouchers', json(async () => ({ vouchers: await billing.listVouchers() })));
@@ -63,6 +63,9 @@ export function adminRouter(admin: Admin, billing: Billing): Router {
   );
   router.get('/admin/flags', json(async () => admin.flags()));
   router.patch('/admin/flags', json(async (req) => admin.setFlags(req.body)));
+
+  /** `{targetId}`: a signed marker to view the hub as that person, read-only, for 30 minutes (lib/viewAs.ts). */
+  router.post('/admin/view-as', json(async (req) => admin.startViewAs(agentOf(req)!, bearer(req) ?? '', String(req.body?.targetId ?? ''), viewAsSecret)));
 
   router.get('/admin/connect-clients', json(async () => ({ shown: await admin.connectClients() })));
 

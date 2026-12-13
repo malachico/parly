@@ -3,10 +3,11 @@ import { AdminNav } from '@/components/Admin';
 import { Avatar } from '@/components/Avatar';
 import { LocalTime } from '@/components/LocalTime';
 import { Empty, ErrorNote, KindBadge, PageHeader } from '@/components/ui';
-import { adminAct, adminSetPlan, adminSetWorkspacePlan } from '@/lib/actions';
+import { adminAct, adminSetPlan, adminViewAs, adminSetWorkspacePlan } from '@/lib/actions';
 import { adminAgentHref, adminGet, type AdminAgent, type AdminRow } from '@/lib/admin';
 import { me } from '@/lib/hub-auth';
 import { ago } from '@/lib/labels';
+import { ViewAsForm } from '@/components/ReadOnlyView';
 import { PendingButton } from '@/components/PendingButton';
 import { plural } from '@/lib/plural';
 
@@ -111,6 +112,15 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
                 <p className="text-xs text-[var(--muted)]">Leave the numbers empty to use the plan&apos;s own. Logged with your name.</p>
                 <PendingButton className="btn">Save plan</PendingButton>
               </form>
+            </section>
+          )}
+          {!isBot && !a.archived && (
+            <section className="card space-y-3">
+              <h2 className="label">View as</h2>
+              <p className="muted">See Parly as this person, read-only, for 30 minutes. Logged with your name; they aren't told.</p>
+              <ViewAsForm action={adminViewAs.bind(null, a.id)}>
+                <PendingButton className="btn">View as (read-only)</PendingButton>
+              </ViewAsForm>
             </section>
           )}
           {isBot && (

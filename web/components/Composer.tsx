@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
 import { IconButton } from '@/components/IconButton';
+import { useReadOnlyView } from '@/components/ReadOnlyView';
 import { QUOTE_REPLY_EVENT, QuotePreview, type Quote } from '@/components/MessageQuote';
 import { uploadFile } from '@/lib/upload';
 import { sendInConversation } from '@/lib/actions';
@@ -145,7 +146,12 @@ type Attachment = {
  * in localStorage, so polling, navigation and reloads don't lose it. A failed send keeps the
  * text and offers Retry; text typed while a send is in flight stays.
  */
-export function Composer({ draftKey, workspaceId, to, channelId, thread, placeholder, autoFocus, starters = NO_STARTERS, members = NO_MEMBERS, me, outbox, renderedMessages: fromPage = NO_MESSAGES, liveConversation, onSent }: Props) {
+export function Composer(props: Props) {
+  if (useReadOnlyView()) return <p className="muted px-4 py-3 text-sm">Read-only admin view</p>;
+  return <WritableComposer {...props} />;
+}
+
+function WritableComposer({ draftKey, workspaceId, to, channelId, thread, placeholder, autoFocus, starters = NO_STARTERS, members = NO_MEMBERS, me, outbox, renderedMessages: fromPage = NO_MESSAGES, liveConversation, onSent }: Props) {
   const renderedMessages = useLiveMessages(liveConversation, fromPage);
   const storage = `draft:${draftKey}`;
   const [text, setText] = useState('');

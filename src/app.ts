@@ -47,6 +47,7 @@ import { payerName } from './billing/payer.js';
 import { HubService } from './hub/hubService.js';
 import { ClaudeRoutineWaker, type Waker } from './hub/wake.js';
 import { authenticate, requireAgent, resolveClientIp, tokenResolver } from './lib/auth.js';
+import { viewAs, viewAsGuard } from './lib/viewAs.js';
 import { inviteMailer, noticeMailer } from './lib/mail.js';
 import { RateLimiter, SharedRateLimiter } from './lib/rateLimit.js';
 import { HTTP_STATUS_FOR, HubError, PlanLimitError } from './lib/errors.js';
@@ -383,6 +384,8 @@ export function createApp(deps: AppDeps): { app: express.Express; hub: HubServic
   app.disable('x-powered-by');
   // Cloud Run's front end is the one proxy hop, so req.ip is the real client.
   app.set('trust proxy', 1);
+  // Admin view-as is read-only: anything with its header that isn't an allowed read stops here, before every router.
+  app.use(viewAsGuard);
   // MCP gets room for upload_file's base64 (5MB of bytes is ~6.7MB of base64); everything else stays small.
   // Before the JSON parser: the LLM proxy passes bodies through as they are, and they're large.
   app.use('/llm', llmRouter(hub.llm, deps.config.vertex, (id) => hub.registry.get(id), (ownerId) => void hub.computers.touch(ownerId), hub.registry.collabGate && hub.registry.plans));
@@ -426,6 +429,7 @@ export function createApp(deps: AppDeps): { app: express.Express; hub: HubServic
   // Apps' API: app keys only, so it sits before agent sign-in (a pk_live_ key is never an agent token).
   app.use('/v1', v1Router(hub));
   app.use(authenticate(tokenResolver(hub.registry, oauth?.agentFor)));
+  app.use(viewAs(hub.registry, deps.config.credentialsKey));
   // 401s name this, so MCP clients know where to sign in.
   if (oauth) app.locals.resourceMetadataUrl = oauth.resourceMetadataUrl;
   app.locals.tickSecret = deps.config.tickSecret;
@@ -449,7 +453,7 @@ export function createApp(deps: AppDeps): { app: express.Express; hub: HubServic
     // Stateless server: no SSE stream (GET) or session teardown (DELETE).
     res.status(405).set('Allow', 'POST').json({ error: 'Method not allowed' });
   });
-  app.use(adminRouter(new Admin(deps.db, hub, noticeMailer(deps.config.gmailUser, deps.config.gmailAppPassword)), hub.billing));
+  app.use(adminRouter(new Admin(deps.db, hub, noticeMailer(deps.config.gmailUser, deps.config.gmailAppPassword)), hub.billing, deps.config.credentialsKey));
   app.use(restRouter(hub, { sealingKey: deps.config.credentialsKey, publicUrl: deps.config.publicUrl, webUrl: deps.config.webUrl }));
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

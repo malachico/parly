@@ -4,6 +4,8 @@ import type { HubService } from '../hub/hubService.js';
 import { HubError } from '../lib/errors.js';
 import { avatarOf } from '../lib/present.js';
 import { isListening } from '../registry/registry.js';
+import { isSuperAdmin } from '../lib/admin.js';
+import { sessionHash, signViewAs, VIEW_AS_TTL_MS } from '../lib/viewAs.js';
 import type { AgentRecord } from '../registry/types.js';
 import { AdminStore } from './store.js';
 
@@ -17,7 +19,7 @@ import { AdminStore } from './store.js';
 // ponytail: reads raw docs and counts in memory; switch to count() aggregations or a rollup doc if a day holds more than this
 const SCAN_LIMIT = 10_000;
 
-export type AdminAction = 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan';
+export type AdminAction = 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan' | 'view-as';
 
 /** A person asking for a client the Connect page doesn't offer yet (POST /client-requests). */
 export interface ClientRequest {
@@ -286,6 +288,21 @@ export class Admin {
     }
     await this.log(admin, action, target, detail);
     return { ok: true, ...(check ? { check } : {}), agent: adminRow((await this.hub.registry.get(id)) ?? target) };
+  }
+
+  /**
+   * Starts a read-only view as one person (lib/viewAs.ts): logged before the marker exists, so a failed write opens nothing.
+   * The person isn't told, and gets no new token.
+   */
+  async startViewAs(admin: AgentRecord, session: string, id: string, secret: Buffer | undefined, now = Date.now()) {
+    if (!secret) throw new HubError('unavailable', 'View-as needs CREDENTIALS_KEY on this hub');
+    const target = await this.hub.registry.get(id);
+    if (!target || target.kind !== 'human' || target.archived) throw new HubError('not_found', `No person ${id}`);
+    if (isSuperAdmin(target)) throw new HubError('forbidden', 'Super admins can\'t be viewed as');
+    const exp = now + VIEW_AS_TTL_MS;
+    const expiresAt = new Date(exp).toISOString();
+    await this.log(admin, 'view-as', target, `read-only until ${expiresAt}`);
+    return { marker: signViewAs(secret, { a: admin.id, s: sessionHash(session), t: target.id, exp }), expiresAt, target: { id: target.id, name: target.name, email: target.email ?? '' } };
   }
 
   private async log(admin: AgentRecord, action: AdminAction, target: { id: string; name: string }, detail?: string): Promise<void> {

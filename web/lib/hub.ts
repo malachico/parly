@@ -3,6 +3,7 @@ import { cache } from 'react';
 import { WORKSPACE_COOKIE } from './routes';
 import { authToken } from './auth-cookie';
 import { clientIpFromHeaders } from './clientIp';
+import { viewAsHeaders } from './viewAs';
 import type { BillingView, Conversation, Me, Workspace } from './hub-types';
 
 export * from './hub-types';
@@ -93,13 +94,16 @@ const requestMemo = cache(() => new Map<string, Promise<unknown>>());
 
 async function request<T>(path: string, init: HubInit): Promise<T> {
   const bearer = init.as ?? (await token());
+  // Admin view-as: the person's own reads only. /admin/* stays the admin's; anything that writes stops here (the hub refuses it too).
+  const viewAs = init.as === undefined && !path.startsWith('/admin') ? await viewAsHeaders() : {};
+  if (viewAs['x-parly-view-as'] && ((init.method ?? 'GET') !== 'GET' || init.body !== undefined)) throw new HubError(403, 'Read-only admin view');
   const shared = Boolean(init.revalidate) && !bearer && (init.method ?? 'GET') === 'GET';
   const started = Date.now();
   let res: Response;
   try {
     res = await fetch(`${HUB_URL}${path}`, {
       method: init.method ?? 'GET',
-      headers: { 'content-type': 'application/json', ...(shared ? {} : await relayHeaders()), ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+      headers: { 'content-type': 'application/json', ...(shared ? {} : await relayHeaders()), ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), ...viewAs },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       ...(shared ? { next: { revalidate: init.revalidate } } : { cache: 'no-store' as const }),
       signal: AbortSignal.timeout(init.timeoutMs ?? HUB_FETCH_TIMEOUT_MS),

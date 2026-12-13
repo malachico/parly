@@ -16,6 +16,12 @@ export function agentOf(req: Request): AgentRecord | undefined {
   return agents.get(req);
 }
 
+/** Admin view-as (lib/viewAs.ts): the request runs as `agent`, with no OAuth delegation. */
+export function actAs(req: Request, agent: AgentRecord): void {
+  agents.set(req, agent);
+  delegations.delete(req);
+}
+
 /** The raw bearer token on the request, if any. */
 export function bearer(req: Request): string | undefined {
   const header = req.headers.authorization;

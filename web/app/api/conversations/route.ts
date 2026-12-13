@@ -1,4 +1,5 @@
 import { HUB_FETCH_TIMEOUT_MS, HUB_URL, token } from '@/lib/hub';
+import { viewAsHeaders } from '@/lib/viewAs';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +12,7 @@ export async function GET(req: Request) {
   // `?unread=1`: only conversations with something unread (what the canvas opens with); else the full recent list (⌘K).
   const path = params.get('unread') ? '/conversations/unread' : '/conversations';
   const res = await fetch(`${HUB_URL}${path}?${new URLSearchParams({ limit: '100', workspace })}`, {
-    headers: { authorization: `Bearer ${t}` },
+    headers: { authorization: `Bearer ${t}`, ...(await viewAsHeaders()) },
     cache: 'no-store',
     signal: AbortSignal.timeout(HUB_FETCH_TIMEOUT_MS),
   }).catch(() => undefined);

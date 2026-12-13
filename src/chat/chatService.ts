@@ -890,7 +890,7 @@ export class ChatService {
    * completed threads; omit/`all` returns every post (compat). `members`: the channel's members as
    * `registry.search(viewer, { channel })` finds them, when the caller is already fetching that (saves a read).
    */
-  async page(viewer: AgentRecord, key: string, limit: number, before?: number, opts?: { threads?: 'open' | 'done' | 'all'; members?: Promise<AgentRecord[]> }) {
+  async page(viewer: AgentRecord, key: string, limit: number, before?: number, opts?: { threads?: 'open' | 'done' | 'all'; members?: Promise<AgentRecord[]>; /** Admin view-as: skip the done-thread backfill write. */ readOnly?: boolean }) {
     const id = this.keyFor(viewer, key);
     // Reads only, started alongside the access check; nothing is returned (or written) until it passes.
     const convP = this.store.conversation(id);
@@ -925,6 +925,22 @@ export class ChatService {
         const ch = conv.kind === 'channel' ? await chP : undefined;
         // For open/done filters, `older` means more *matching* posts may exist — not raw seq>1 (a Done-only tail would leave LoadOlder armed forever).
         if (conv.kind === 'channel' && ch && (threadsFilter === 'open' || threadsFilter === 'done')) {
+          if (!conv.doneBackfilled && opts?.readOnly) {
+            // A read-only view (an admin's view-as) writes nothing, the backfill included: filter raw pages by the channel's done list instead.
+            const done = new Set(ch.doneThreads ?? []);
+            const want = threadsFilter === 'done';
+            let matching: MessageDoc[] = [];
+            let cursor = before;
+            let more = true;
+            // ponytail: at most 10 raw pages of 200, newest back; an un-backfilled channel is rare and this is a debugging view.
+            for (let round = 0; more && matching.length <= limit && round < 10; round++) {
+              const raw = await this.store.page(conv.id, 200, cursor);
+              matching = [...raw.filter((m) => (typeof m.done === 'boolean' ? m.done : done.has(m.id)) === want), ...matching];
+              more = raw.length === 200 && (raw[0]?.seq ?? 1) > 1;
+              cursor = raw[0]?.seq;
+            }
+            return { ch, older: matching.length > limit || more, messages: matching.slice(-limit) };
+          }
           if (!conv.doneBackfilled) await this.store.ensureDoneBackfilled(conv.id, ch.doneThreads, conv.doneBackfillSeq);
           const batch = await this.store.page(conv.id, limit + 1, before, threadsFilter === 'done');
           return { ch, older: batch.length > limit, messages: batch.length > limit ? batch.slice(1) : batch };

@@ -1,12 +1,14 @@
 'use server';
 
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { adminAgentHref } from '../admin';
 import { BUDGET_INVALID, budgetCredits } from '../labels';
 import { hub, HubError, safeNext, type EndpointCheck } from '../hub';
 import { WORKSPACE_COOKIE } from '../routes';
+import { cookieSecure } from '../auth-cookie';
+import { VIEW_AS_COOKIE, viewAsSession } from '../viewAs';
 import { attempt, clearToken, field, setToken } from './helpers';
 
 /** Signs in with a Google ID token (from the Google button); the hub creates the person on first sign-in. `next` is where to go afterwards. */
@@ -97,9 +99,36 @@ export async function lookupLinkCode(form: FormData) {
 
 export async function logout() {
   // Revokes a Google sign-in session on the hub too; a main token is left alone. Logging out still works if the hub is down.
+  // Drop the view-as marker first: with it hub() refuses every write, so the admin's own session would never be revoked.
+  (await cookies()).delete(VIEW_AS_COOKIE);
   await hub('/auth/logout', { method: 'POST' }).catch(() => undefined);
   await clearToken();
   redirect('/');
+}
+
+/** Super admin: look at the app as this person, read-only, for about 30 minutes. The hub logs it before handing back the marker. */
+export async function adminViewAs(id: string) {
+  const back = adminAgentHref(id);
+  const v = await attempt(back, () =>
+    hub<{ marker: string; expiresAt: string; target: { id: string; name: string; email?: string } }>('/admin/view-as', { method: 'POST', body: { targetId: id } }),
+  );
+  const exp = Date.parse(v.expiresAt);
+  const host = (await headers()).get('host') ?? '';
+  (await cookies()).set(VIEW_AS_COOKIE, JSON.stringify({ marker: v.marker, exp, targetId: v.target.id, name: v.target.name, email: v.target.email }), {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    secure: cookieSecure(host),
+    maxAge: Math.max(60, Math.ceil((exp - Date.now()) / 1000) + 600), // outlives the marker a little, so the expired screen shows
+  });
+  redirect('/');
+}
+
+/** Leaves the admin view and goes back to that person's admin page. */
+export async function exitViewAs() {
+  const s = await viewAsSession();
+  (await cookies()).delete(VIEW_AS_COOKIE);
+  redirect(s ? adminAgentHref(s.targetId) : '/admin');
 }
 
 /** Remembers the workspace the person has open, so "/" and old links come back to it. */

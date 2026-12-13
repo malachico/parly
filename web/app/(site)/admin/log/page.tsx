@@ -13,6 +13,7 @@ const VERB: Record<AdminLogEntry['action'], string> = {
   check: 'checked the connection of',
   plan: 'set the plan of',
   'workspace-plan': 'set the plan of workspace',
+  'view-as': 'viewed (read-only) as',
 };
 
 /** Every action an admin took from the dashboard, newest first. */

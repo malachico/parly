@@ -1,4 +1,5 @@
 import { HUB_URL, token } from '@/lib/hub';
+import { viewAsSession } from '@/lib/viewAs';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,6 +10,8 @@ export const dynamic = 'force-dynamic';
 export async function POST() {
   const t = await token();
   if (!t) return Response.json({ error: 'Not signed in' }, { status: 401 });
+  // Admin view-as never streams: a ticket would carry the admin's own live events.
+  if (await viewAsSession()) return Response.json({ error: 'No stream ticket' }, { status: 404 });
   const res = await fetch(`${HUB_URL}/events/stream/ticket`, {
     method: 'POST',
     headers: { authorization: `Bearer ${t}` },
