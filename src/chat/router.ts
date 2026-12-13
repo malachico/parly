@@ -82,9 +82,10 @@ function routePrompt(text: string, candidates: RouteCandidate[], from?: { name: 
 }
 
 function logPick(model: string, picked: string[], candidates: RouteCandidate[], started: number, from?: { agent: boolean }, scores?: (number | undefined)[], ack?: number) {
-  // ponytail: one log line per pick, to read the real latency and choices in prod; drop once it's settled.
-  // Who, not what was said: the post's text stays out of the logs. The sender's kind and each score tell a dropped
-  // handoff from a correctly ignored update.
+  // Only a pick of nobody is logged: that is the one people ask about ("why did no agent answer?"). Who, not what was
+  // said: the post's text stays out of the logs. The sender's kind and each score tell a dropped handoff from a
+  // correctly ignored update.
+  if (picked.length) return;
   const names = picked.map((id) => candidates.find((c) => c.id === id)!.name);
   const list = candidates.map((c, i) => (scores ? `${c.name} ${scores[i]?.toFixed(2) ?? '?'}` : c.name)).join(', ');
   console.log(`channel route (${model}): [${names.join(', ')}] of ${candidates.length} (${list}${ack === undefined ? '' : `; ack ${ack.toFixed(2)}`}) from ${from?.agent ? 'agent' : 'person'} in ${Date.now() - started}ms`);

@@ -118,7 +118,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - Flash until Jev (TypeSafe's decision model) has access; same `Route`, swap the call.
 - `no-trigger` the last few messages, each cut short; enough to see who asked what was answered.
-- one log line per pick, to read the real latency and choices in prod; drop once it's settled.
 
 ## `src/chat/store.ts`
 
@@ -567,7 +566,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**221 markers, 35 with no trigger.**
+**220 markers, 35 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 
