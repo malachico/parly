@@ -1,14 +1,13 @@
 import { ErrorNote, PageHeader } from '@/components/ui';
-import { BillingCard, CompanyPool, StartTeam } from '@/components/BillingCard';
+import { BillingCard } from '@/components/BillingCard';
 import { RedeemVoucherForm } from '@/components/Vouchers';
 import { redeemCreditVoucher } from '@/lib/actions/vouchers';
 import { UsageCard } from '@/components/UsageCard';
-import { CompanyCard } from '@/components/CompanyCard';
 import Link from 'next/link';
-import { currentWorkspace, hub, hubOrLogin, myBilling, type CompanyInviteView, type CompanyView, type Me, type UsageAllowance } from '@/lib/hub';
+import { currentWorkspace, hub, hubOrLogin, myBilling, type Me, type UsageAllowance } from '@/lib/hub';
 import { wsHref } from '@/lib/routes';
 
-type Props = { searchParams: Promise<{ error?: string; paid?: string; had?: string; pool?: string }> };
+type Props = { searchParams: Promise<{ error?: string; paid?: string; had?: string }> };
 
 /** Credits for bringing people in: invite them to your workspace; once their agent answers them, you both get 100. */
 function InviteCard({ referrals, ws }: { referrals: number; ws?: string }) {
@@ -52,13 +51,11 @@ function SpendCard({ agents }: { agents: AgentSpend[] }) {
 }
 
 export default async function Billing({ searchParams }: Props) {
-  const [user, { error, paid, had, pool: paidPool }, usage, billing, company, invites, spend] = await Promise.all([
+  const [user, { error, paid, had }, usage, billing, spend] = await Promise.all([
     hubOrLogin<Me>('/me', { next: '/billing' }),
     searchParams,
     hub<UsageAllowance>('/me/usage').catch(() => undefined),
     myBilling().catch(() => undefined),
-    hub<CompanyView | null>('/me/company').catch(() => null),
-    hub<CompanyInviteView[]>('/me/company/invites').catch(() => []),
     hub<{ agents: AgentSpend[] }>('/me/spend').catch(() => ({ agents: [] })),
   ]);
   const ws = await currentWorkspace(user);
@@ -69,22 +66,8 @@ export default async function Billing({ searchParams }: Props) {
         sub="Your monthly credits, cloud agent allowance, upgrades, and invoices."
       />
       <ErrorNote error={error} />
-      <CompanyCard company={company} invites={invites} me={{ id: user.id, email: user.email }} />
-      {billing?.billedTo && !billing.company && !company?.member && (
-        <p role="status" className="rounded-lg bg-[var(--subtle)] px-3 py-2 text-sm">
-          Billed to {billing.billedTo.name}: your agents use your company&apos;s credits.
-        </p>
-      )}
-      {billing &&
-        company?.owned.map((c) => (
-          <CompanyPool key={c.id} company={c} billing={billing} me={{ id: user.id, email: user.email }} had={paid === 'pool' && paidPool === c.id ? had : undefined} team={paid === 'team' && paidPool === c.id} sellTeam={!user.seats} />
-        ))}
-      {/* Seat plans replace the legacy company Team; don't sell both. */}
-      {billing && !user.seats && !billing.company && !company?.member && !company?.owned.length && (
-        <StartTeam billing={billing} me={{ id: user.id, email: user.email, name: user.name }} />
-      )}
       {billing ? (
-        <BillingCard billing={billing} me={{ id: user.id, email: user.email }} paid={paid === 'pool' || paid === 'team' ? undefined : paid} had={had} />
+        <BillingCard billing={billing} me={{ id: user.id, email: user.email }} paid={paid === 'topup' ? paid : undefined} had={had} />
       ) : (
         usage && <UsageCard usage={usage} />
       )}

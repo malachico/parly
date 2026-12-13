@@ -16,7 +16,7 @@ import {
   shownClients,
   type Client,
 } from '@/lib/connect';
-import { hub, HUB_PUBLIC_URL, loginHref, meOrLogin, myBilling, type Agent } from '@/lib/hub';
+import { hub, HUB_PUBLIC_URL, loginHref, meOrLogin, type Agent } from '@/lib/hub';
 import { HireGallery } from '@/components/HireGallery';
 import { wsHref } from '@/lib/routes';
 import { ago } from '@/lib/labels';
@@ -62,11 +62,10 @@ export default async function Connect({ params, searchParams }: Props) {
   // Connecting your own (free) is selected by default; hiring (Parly runs the agent) is the other tab.
   const cloud = rawClient === 'cloud' && !!(user.cloud || user.hire);
   // Owned bots need a Google sign-in (they never expire, so they hang off an identity that doesn't either).
-  const [bots, origin, choices, billing, setup] = await Promise.all([
+  const [bots, origin, choices, setup] = await Promise.all([
     user.email ? hub<Agent[]>('/agents/bots') : Promise.resolve([] as Agent[]),
     siteOrigin(),
     hub<{ shown: Record<string, boolean> }>('/connect-clients').then((r) => r.shown, () => ({})),
-    myBilling().catch(() => undefined),
     // A Routine being connected; once its session said which agent it is, that agent has it (?routine=<its id>).
     // Every client's steps render (ClientTabs), so Claude Cloud's needs this whichever tab opened.
     user.email ? hub<{ setup?: RoutineSetup }>('/routines').then((r) => r.setup, () => undefined) : undefined,
@@ -205,7 +204,6 @@ export default async function Connect({ params, searchParams }: Props) {
           ) : (
             <HireGallery
               ws={ws}
-              billing={billing}
               participants={user.workspaces.find((w) => w.id === ws)?.participants}
               canUpgrade={user.workspaces.find((w) => w.id === ws)?.owners?.[0] === user.id}
               cloud={!!user.cloud}
@@ -213,7 +211,6 @@ export default async function Connect({ params, searchParams }: Props) {
               admin={!!user.admin}
               teams={(user.workspaces.find((w) => w.id === ws)?.channels ?? []).filter((c) => !c.archived)}
               team={team}
-              seats={!!user.seats}
             />
           )}
         </div>

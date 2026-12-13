@@ -643,7 +643,6 @@ export interface ScopedSkillView {
 }
 
 
-/** GET /me/company: the company you're a member of (null if none, or you own it) and every company you own. */
 /** GET /workspaces/:id/billing (COLLAB_GATE, any workspace owner): the workspace payer's state this period. Micros = $1e-6. */
 export type WorkspaceBillingView = {
   workspaceId: string;
@@ -661,24 +660,3 @@ export type WorkspaceBillingView = {
   paygCapMicros: number;
   paygMicros: number;
 };
-export type CompanyView = { member: CompanyMemberView | null; owned: CompanyOwnerView[] };
-export type CompanyOwnerView = {
-  id: string;
-  name: string;
-  plan: 'free' | 'pro' | 'team';
-  /** Owners and members (each once) plus pending invites, against the plan's seats (max null: unlimited). */
-  seats: { used: number; max: number | null };
-  managed: boolean;
-  monthlyUsd: number;
-  extraUsd: number;
-  leftUsd: number;
-  budgetCredits: number | null;
-  spentCredits: number;
-  blockedBy?: 'budget' | 'credits';
-  members: { id: string; name: string; email?: string; owner: boolean; spentUsd: number }[];
-  invites: { email: string; createdAt: number }[];
-};
-export type CompanyMemberView = { id: string; name: string; plan: 'free' | 'pro' | 'team'; active: boolean; owners: string[] };
-
-/** GET /me/company/invites: companies that invited your verified email. */
-export type CompanyInviteView = { companyId: string; companyName: string; invitedByName: string | null; createdAt: number };

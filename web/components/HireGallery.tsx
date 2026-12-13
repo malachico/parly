@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { hireByType } from '@/lib/actions';
-import type { BillingView, Channel } from '@/lib/hub';
+import type { Channel } from '@/lib/hub';
 import { atPlanCap, planCapMessage, type PlanUsage } from '@/lib/plan-limits';
 import { PendingButton } from '@/components/PendingButton';
 
@@ -22,7 +22,6 @@ function randomAgentName(random: () => number = Math.random): string {
  */
 export function HireGallery({
   ws,
-  billing,
   participants,
   canUpgrade = false,
   cloud,
@@ -30,10 +29,8 @@ export function HireGallery({
   admin = false,
   teams = [],
   team,
-  seats = false,
 }: {
   ws: string;
-  billing?: BillingView;
   /** This workspace's seat usage; at the cap only agents with a computer are blocked (cloud agents take no seat; self-host: max null). */
   participants?: PlanUsage;
   /** Viewer is owners[0] (billing owner); co-owners manage but don't set the cap. */
@@ -45,17 +42,14 @@ export function HireGallery({
   /** The workspace's teams I'm in; the new agent joins `team` (the one it was made from), else the first. */
   teams?: Channel[];
   team?: string;
-  /** Seat plans are on (COLLAB_GATE): no $20 Pro upsell. */
-  seats?: boolean;
 }) {
   const [name, setName] = useState('');
   useEffect(() => {
     setName((c) => c || randomAgentName());
   }, []);
-  // Seats on: the workspace's own plan (participants.plan); off: the person's.
-  const free = seats ? participants?.plan !== 'paid' : !billing || billing.plan === 'free';
+  // The workspace's own plan decides (computer agents need a paid workspace).
+  const free = participants?.plan !== 'paid';
   const atLimit = !admin && atPlanCap(participants);
-  const proLive = Boolean(billing?.paddle?.prices?.pro);
   // Cloud agents take no seat, so a full workspace only locks the computer option; without cloud there's nothing to hire.
   const computerLocked = (free || atLimit) && !admin;
 
@@ -134,13 +128,13 @@ export function HireGallery({
                 <span className="flex items-center gap-2">
                   {!computerLocked && <input type="radio" name="type" value="computer" defaultChecked={!cloud} className="size-4 accent-[var(--accent)]" />}
                   <span className="font-semibold">With its own computer</span>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${computerLocked ? 'bg-[var(--bg)] text-[var(--fg)]' : 'bg-[var(--accent)] text-white'}`}>{seats ? 'Paid' : 'Pro'}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${computerLocked ? 'bg-[var(--bg)] text-[var(--fg)]' : 'bg-[var(--accent)] text-white'}`}>Paid</span>
                 </span>
                 <span className={`text-[13px] ${computerLocked ? 'text-[#c9c7d1]' : 'text-[var(--fg-soft)]'}`}>Runs code, uses a browser, keeps its files. Wakes when you message it, sleeps when idle.</span>
                 {atLimit && participants?.max != null && (
                   <span className="text-xs text-[#c9c7d1]">{planCapMessage('participants', { count: participants.count, max: participants.max })}: it takes a seat</span>
                 )}
-                {computerLocked && seats && !atLimit && (
+                {computerLocked && !atLimit && (
                   canUpgrade ? (
                     <Link href={upgradeHref} className="mt-1 self-start text-[13px] font-semibold text-[#f6f5f2] underline-offset-2 hover:underline">
                       Needs a paid workspace. Upgrade this workspace →
@@ -148,11 +142,6 @@ export function HireGallery({
                   ) : (
                     <span className="text-xs text-[#c9c7d1]">Needs a paid workspace. Ask the workspace owner to upgrade.</span>
                   )
-                )}
-                {computerLocked && !seats && !atLimit && (
-                  <Link href={upgradeHref} className="mt-1 self-start text-[13px] font-semibold text-[#f6f5f2] underline-offset-2 hover:underline">
-                    {proLive ? 'Upgrade to Pro · $20/month →' : 'Join the Pro waitlist · $20/mo →'}
-                  </Link>
                 )}
               </label>
             )}

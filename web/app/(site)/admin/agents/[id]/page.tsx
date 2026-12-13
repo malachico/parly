@@ -3,9 +3,8 @@ import { AdminNav } from '@/components/Admin';
 import { Avatar } from '@/components/Avatar';
 import { LocalTime } from '@/components/LocalTime';
 import { Empty, ErrorNote, KindBadge, PageHeader } from '@/components/ui';
-import { adminAct, adminSetPlan, adminViewAs, adminSetWorkspacePlan } from '@/lib/actions';
+import { adminAct, adminViewAs, adminSetWorkspacePlan } from '@/lib/actions';
 import { adminAgentHref, adminGet, type AdminAgent, type AdminRow } from '@/lib/admin';
-import { me } from '@/lib/hub-auth';
 import { ago } from '@/lib/labels';
 import { ViewAsForm } from '@/components/ReadOnlyView';
 import { PendingButton } from '@/components/PendingButton';
@@ -17,7 +16,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: 
 export default async function AdminAgentPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { error, done } = await searchParams;
-  const [a, viewer] = await Promise.all([adminGet<AdminAgent>(adminAgentHref(id), adminAgentHref(id)), me()]);
+  const a = await adminGet<AdminAgent>(adminAgentHref(id), adminAgentHref(id));
   const isBot = a.kind !== 'human';
   const facts: [string, React.ReactNode][] = [
     ['Id', <code key="id" className="font-mono text-xs break-all">{a.id}</code>],
@@ -71,50 +70,6 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
         </dl>
 
         <div className="space-y-6">
-          {/* With COLLAB_GATE on, plans live on workspaces (below), not people. */}
-          {a.billing && !viewer?.seats && (
-            <section className="card space-y-3">
-              <h2 className="label">Plan</h2>
-              <p className="muted text-[13px]">
-                {a.billing.plan}: ${a.billing.monthlyUsd}/month of AI use, {a.billing.maxWorkspaces} workspaces and{' '}
-                {a.billing.maxParticipants} participants each
-                {a.billing.extraUsd ? `, $${a.billing.extraUsd.toFixed(2)} of top-ups left` : ''}
-                {a.billing.paddle ? ' · pays through Paddle' : ''}.
-              </p>
-              <form action={adminSetPlan.bind(null, a.id)} className="space-y-2.5">
-                <select name="plan" defaultValue={a.billing.plan} className="input" aria-label="Plan">
-                  <option value="free">Free</option>
-                  {(!viewer?.seats || a.billing.plan === 'pro') && <option value="pro">Pro</option>}
-                  <option value="team">Team</option>
-                </select>
-                <div className="grid grid-cols-2 gap-2">
-                  <input name="allowanceUsd" type="number" min="0" step="1" defaultValue={a.billing.allowanceUsd} placeholder="$ / month" aria-label="Own monthly allowance in dollars" className="input" />
-                  <input
-                    name="maxWorkspaces"
-                    type="number"
-                    min="0"
-                    step="1"
-                    defaultValue={a.billing.customMaxWorkspaces}
-                    placeholder="Workspaces"
-                    aria-label="Own limit of owned workspaces"
-                    className="input"
-                  />
-                  <input
-                    name="maxParticipants"
-                    type="number"
-                    min="0"
-                    step="1"
-                    defaultValue={a.billing.customMaxParticipants}
-                    placeholder="Participants"
-                    aria-label="Own limit of participants per workspace"
-                    className="input"
-                  />
-                </div>
-                <p className="text-xs text-[var(--muted)]">Leave the numbers empty to use the plan&apos;s own. Logged with your name.</p>
-                <PendingButton className="btn">Save plan</PendingButton>
-              </form>
-            </section>
-          )}
           {!isBot && !a.archived && (
             <section className="card space-y-3">
               <h2 className="label">View as</h2>

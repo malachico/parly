@@ -4,7 +4,6 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { adminAgentHref } from '../admin';
-import { BUDGET_INVALID, budgetCredits } from '../labels';
 import { hub, HubError, safeNext, type EndpointCheck } from '../hub';
 import { WORKSPACE_COOKIE } from '../routes';
 import { cookieSecure } from '../auth-cookie';
@@ -165,25 +164,6 @@ export async function adminSetFlag(key: string, on: boolean) {
   redirect('/admin/flags');
 }
 
-/** Super admin: a person's plan, with their own monthly allowance and agent limit if set (empty clears them). */
-export async function adminSetPlan(id: string, form: FormData) {
-  const back = adminAgentHref(id);
-  const amount = (k: string) => (field(form, k) ? Number(field(form, k)) : null);
-  await attempt(back, () =>
-    hub(`${back}/billing`, {
-      method: 'POST',
-      body: {
-        plan: field(form, 'plan'),
-        allowanceUsd: amount('allowanceUsd'),
-        maxWorkspaces: amount('maxWorkspaces'),
-        maxParticipants: amount('maxParticipants'),
-      },
-    }),
-  );
-  revalidatePath('/admin', 'layout');
-  redirect(`${back}?done=${encodeURIComponent('Plan saved.')}`);
-}
-
 /** Comps a workspace (paid limits and seats, nothing billed) or sets it back to free, optionally with a grace date (COLLAB_GATE, super admins). */
 export async function adminSetWorkspacePlan(agentId: string, wsId: string, form: FormData) {
   const back = adminAgentHref(agentId);
@@ -209,25 +189,6 @@ export async function openPoolPortal(form: FormData) {
   const id = field(form, 'companyId');
   const { url } = await attempt('/billing', () => hub<{ url: string }>(`/companies/${encodeURIComponent(id)}/billing/portal`, { method: 'POST' }));
   redirect(url);
-}
-
-/** Company owner: sets its monthly budget in credits; an empty `credits` removes it. */
-export async function setPoolBudget(form: FormData) {
-  const id = field(form, 'companyId');
-  const credits = budgetCredits(field(form, 'credits'));
-  // NaN/Infinity would serialize to null and remove the budget, so reject them here.
-  if (credits === undefined) redirect(`/billing?error=${encodeURIComponent(BUDGET_INVALID)}#company`);
-  await attempt('/billing#company', () => hub(`/companies/${encodeURIComponent(id)}/budget`, { method: 'PUT', body: { credits } }));
-  revalidatePath('/billing');
-}
-
-/** Before a Team checkout: creates your company (or returns the one you own) so Paddle bills it, not you. */
-export async function createCompany(name: string): Promise<{ id: string } | { error: string }> {
-  try {
-    return await hub<{ id: string }>('/companies', { method: 'POST', body: { name } });
-  } catch (e) {
-    return { error: e instanceof HubError ? e.message : 'Could not create the company. Try again.' };
-  }
 }
 
 /** Joins the Pro waitlist from Plan & billing: the Parly team gets an email, and it's stored by the hub (no admin page). */
