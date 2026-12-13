@@ -6,7 +6,7 @@ import { avatarOf } from '../lib/present.js';
 import { isListening } from '../registry/registry.js';
 import { isSuperAdmin } from '../lib/admin.js';
 import { sessionHash, signViewAs, VIEW_AS_TTL_MS } from '../lib/viewAs.js';
-import type { AgentRecord } from '../registry/types.js';
+import type { AgentRecord, WorkspaceRecord } from '../registry/types.js';
 import { AdminStore } from './store.js';
 
 /**
@@ -157,10 +157,24 @@ export class Admin {
    * optionally with a grace date for read-only ('now' ends any grace). Collaboration billing only: refused while the gate is off.
    * A real Paddle subscription is refused (change it in Paddle); a later checkout on a comped workspace replaces the comp.
    */
-  private async wsPlan(wsId: string) {
-    const v = await this.hub.billing.store.wsView(wsId);
-    const graceUntil = (await this.db.collection('billing').doc(wsId).get()).data()?.graceUntil as string | undefined;
-    return { plan: v.plan, comp: v.comp, managed: v.managed, ...(graceUntil ? { graceUntil } : {}) };
+  private async wsPlan(ws: WorkspaceRecord) {
+    const [v, doc, seats] = await Promise.all([
+      this.hub.billing.store.wsView(ws.id),
+      this.db.collection('billing').doc(ws.id).get(),
+      this.hub.registry.workspaceUsage(ws),
+    ]);
+    const graceUntil = doc.data()?.graceUntil as string | undefined;
+    return {
+      plan: v.plan,
+      comp: v.comp,
+      managed: v.managed,
+      ...(graceUntil ? { graceUntil } : {}),
+      seatsUsed: seats.count,
+      seatsMax: seats.max,
+      creditUsedUsd: v.usedMicros / 1e6,
+      creditCapUsd: v.capMicros / 1e6,
+      topupUsd: v.topupMicros / 1e6,
+    };
   }
 
   async setWorkspacePlan(actor: AgentRecord, wsId: string, change: { plan: 'comp' | 'free'; graceUntil?: string }) {
@@ -235,13 +249,17 @@ export class Admin {
       workspaceList: await Promise.all(
         workspaces
           .filter((w): w is NonNullable<typeof w> => !!w)
-          .map(async (w) => ({
-            id: w.id,
-            name: w.name,
-            ...(w.archived ? { archived: true } : {}),
-            // COLLAB_GATE only: the workspace's own plan, so the admin can comp it or set grace (owned, non-room workspaces).
-            ...(this.hub.registry.collabGate && this.hub.registry.plans && !w.room && w.ownerId === a.id ? { billing: await this.wsPlan(w.id) } : {}),
-          })),
+          .map(async (w) => {
+            const owns = w.ownerId === a.id || (w.ownerIds ?? []).includes(a.id);
+            return {
+              id: w.id,
+              name: w.name,
+              owner: owns,
+              ...(w.archived ? { archived: true } : {}),
+              // COLLAB_GATE only: the workspace's own plan, so the admin can comp it or set grace (workspaces this agent owns or co-owns, not rooms).
+              ...(this.hub.registry.collabGate && this.hub.registry.plans && !w.room && owns ? { billing: await this.wsPlan(w) } : {}),
+            };
+          }),
       ),
       bots: bots.map((b) => adminRow(b)),
       conversations: conversations.map((c) => ({ id: c.id, kind: c.kind, messages: c.seq, lastAt: c.lastAt })),

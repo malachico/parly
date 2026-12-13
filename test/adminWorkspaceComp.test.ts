@@ -133,3 +133,35 @@ describe('POST /admin/workspaces/:id/billing', () => {
     expect(res.json).toMatchObject({ workspaceId: ws.id, plan: 'paid', comp: true });
   });
 });
+
+describe('Admin.agent workspaces', () => {
+  it('marks owned vs member workspaces; owned ones carry plan, members and AI credit', async () => {
+    const { hub, admin } = setup();
+    const me = await testPerson(hub.registry);
+    const other = await testPerson(hub.registry);
+    const mine = await hub.registry.createWorkspace(me, 'mine');
+    const theirs = await hub.registry.createWorkspace(other, 'theirs');
+    const { agent: bot } = await hub.registry.createBot(other, { name: 'b' });
+    await hub.registry.addToWorkspace(other, theirs.id, bot.id);
+    const a = await admin.agent(bot.id);
+    expect(a.workspaceList).toEqual([expect.objectContaining({ id: theirs.id, owner: false })]);
+    expect(a.workspaceList[0]).not.toHaveProperty('billing');
+    const m = (await admin.agent(me.id)).workspaceList.find((w) => w.id === mine.id)!;
+    expect(m).toMatchObject({ owner: true, billing: { plan: 'free', comp: false, seatsUsed: 1, creditUsedUsd: 0 } });
+    expect(typeof m.billing?.creditCapUsd).toBe('number');
+    expect(typeof m.billing?.topupUsd).toBe('number');
+  });
+
+  it('co-owners are owners with billing; pending invites count as seats used', async () => {
+    const { hub, admin } = setup();
+    const me = await testPerson(hub.registry);
+    const co = await testPerson(hub.registry);
+    const invitee = await testPerson(hub.registry);
+    const ws = await hub.registry.createWorkspace(me, 'shared');
+    await hub.registry.agentStore.update(co.id, { workspaces: [ws.id] });
+    await hub.registry.addWorkspaceOwner(me, ws.id, co.id);
+    await hub.registry.inviteToWorkspace(me, ws.id, invitee.email!);
+    const c = (await admin.agent(co.id)).workspaceList.find((w) => w.id === ws.id)!;
+    expect(c).toMatchObject({ owner: true, billing: { seatsUsed: 3 } });
+  });
+});

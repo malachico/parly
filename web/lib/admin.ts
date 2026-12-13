@@ -41,7 +41,25 @@ export interface AdminAgent extends AdminRow {
   description: string;
   skills: string[];
   /** `billing` only while the hub runs COLLAB_GATE, on workspaces this person owns: the admin can comp them or set grace. */
-  workspaceList: { id: string; name: string; archived?: boolean; billing?: { plan: 'free' | 'paid'; comp: boolean; managed: boolean; graceUntil?: string } }[];
+  workspaceList: {
+    id: string;
+    name: string;
+    /** This person owns it (otherwise they are a member). */
+    owner: boolean;
+    archived?: boolean;
+    billing?: {
+      plan: 'free' | 'paid';
+      comp: boolean;
+      managed: boolean;
+      graceUntil?: string;
+      /** Seats taken plus pending invites; cloud agents and public-workspace guests don't count. */
+      seatsUsed: number;
+      seatsMax: number | null;
+      creditUsedUsd: number;
+      creditCapUsd: number;
+      topupUsd: number;
+    };
+  }[];
   bots: AdminRow[];
   /** Its latest conversations: kind, how many messages, when the last one came (no text). */
   conversations: { id: string; kind: 'channel' | 'thread' | 'dm'; messages: number; lastAt: string }[];

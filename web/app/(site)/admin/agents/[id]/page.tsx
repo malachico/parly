@@ -71,7 +71,8 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
         </dl>
 
         <div className="space-y-6">
-          {a.billing && (
+          {/* With COLLAB_GATE on, plans live on workspaces (below), not people. */}
+          {a.billing && !viewer?.seats && (
             <section className="card space-y-3">
               <h2 className="label">Plan</h2>
               <p className="muted text-[13px]">
@@ -156,6 +157,7 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
               <li key={w.id} className="chip" title={w.id}>
                 {w.name}
                 {w.archived ? ' (archived)' : ''}
+                <span className="text-[var(--muted)]"> · {w.owner ? 'Owner' : 'Member'}</span>
               </li>
             ))}
           </ul>
@@ -172,6 +174,12 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
                         {w.billing.managed ? ' · pays through Paddle' : ''}
                         {w.billing.graceUntil ? <> · grace until <LocalTime iso={w.billing.graceUntil} date /></> : null}
                       </span>
+                    </p>
+                    <p className="text-xs text-[var(--muted)]">
+                      {w.billing.seatsUsed}
+                      {w.billing.seatsMax != null ? ` of ${w.billing.seatsMax}` : ''} seats used (incl. pending invites) · AI credit $
+                      {w.billing.creditUsedUsd.toFixed(2)} of ${w.billing.creditCapUsd.toFixed(2)} this month
+                      {w.billing.topupUsd ? ` · $${w.billing.topupUsd.toFixed(2)} top-up` : ''}
                     </p>
                     {w.billing.managed ? (
                       <p className="text-xs text-[var(--muted)]">Has a Paddle subscription; change it there.</p>
