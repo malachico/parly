@@ -35,6 +35,8 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - the thread then gets its own session once the channel run ends; one key for both needs a hub-side thread-scoped check_inbox that can hand over the root without moving the channel's read position.
 - busy (an older Codex run still holds the thread) retries every retryWaitMs with no ceiling; back off if that ever spins
 - resets on that failure only; add a size/age cap if sessions start thrashing unnoticed.
+- the mid-run spool counts a message as handled when it was shown by the tool hook and the worker later called `check_inbox` on that conversation (`.read` mtime), not that it answered it; track replies per id if workers start reading and ignoring
+- a run with no tool call after a message arrives never sees it mid-run; it just gets the next run, as before
 
 ## `plugins/parly/cline-plugin/shell.js`
 
@@ -545,7 +547,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**199 markers, 26 with no trigger.**
+**201 markers, 26 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 
