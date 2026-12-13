@@ -49,10 +49,10 @@ export function WorkspaceBillingCard({
           <div>
             <p className="label">Plan · {PLAN_NAMES[company?.plan ?? 'free']}</p>
             <p className="text-sm">
-              {people} {people === 1 ? 'person' : 'people'} · {agents} {agents === 1 ? 'agent' : 'agents'} (members)
+              {people} {people === 1 ? 'person' : 'people'} · {agents} {agents === 1 ? 'local agent' : 'local agents'} (members)
             </p>
             <p className="muted text-[13px]">
-              ${SEAT_PLAN.monthly.person} a person and ${SEAT_PLAN.monthly.agent} an agent a month, billed at the end of the month for active seats. Free up to {SEAT_PLAN.freeMembers} members.
+              ${SEAT_PLAN.monthly.person} a person and ${SEAT_PLAN.monthly.agent} a local agent a month, billed at the end of the month for active seats. Cloud agents take no seat; they use credits. Free up to {SEAT_PLAN.freeMembers} members.
             </p>
           </div>
           {company && (

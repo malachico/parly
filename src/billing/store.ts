@@ -775,6 +775,8 @@ export class BillingStore {
 
   /** Set by the app: the workspace is read-only (§10). */
   readOnly?: (wsId: string) => Promise<boolean>;
+  /** A member that never takes a seat (cloud agents: they pay in credit). Set by the app, like `readOnly`. */
+  seatExempt?: (memberId: string) => Promise<boolean>;
 
   /** The workspace can't spend: a paid one out of good standing (payment failed or card gone), a read-only one, or its cap is reached and its top-up is empty. */
   async wsBlocked(wsId: string, at = new Date()): Promise<boolean> {
@@ -807,6 +809,7 @@ export class BillingStore {
   async activateSeat(wsId: string, memberId: string, kind: SeatKind, at = new Date()): Promise<void> {
     const billing = (await this.col().doc(wsId).get()).data() as WorkspaceBilling | undefined;
     if (billing?.kind !== 'workspace' || billing.plan !== 'paid') return;
+    if (kind === 'agent' && (await this.seatExempt?.(memberId))) return;
     const period = periodOfWs(billing, at);
     const seatRef = this.db.collection(SEATS).doc(`${wsId}|${period}|${memberId}`);
     if ((await seatRef.get()).exists) return;
@@ -943,8 +946,20 @@ export class BillingStore {
       // The period's PAYG, frozen on first claim so a retry bills the same amount.
       const paygMicros = b?.paygMicros ?? (((await tx.get(this.db.collection(USAGE).doc(`${wsId}_${period}`))).data()?.paygMicros as number | undefined) ?? 0);
       const counts: Record<SeatKind, number> = { person: 0, agent: 0 };
-      for (const s of (await tx.get(this.db.collection(SEATS).where('wsId', '==', wsId).where('period', '==', period))).docs) {
+      const docs = (await tx.get(this.db.collection(SEATS).where('wsId', '==', wsId).where('period', '==', period))).docs;
+      // Pending seats of members that are now exempt (cloud agents activated before they stopped taking seats) are dropped, not billed.
+      // ponytail: their provisional credit, if any, stays granted (one period at most); claw it back here if that ever adds up.
+      const exempt = new Set<string>();
+      for (const s of docs) {
         const seat = s.data() as Seat;
+        if (seat.status === 'pending' && seat.kind === 'agent' && (await this.seatExempt?.(seat.memberId))) exempt.add(s.id);
+      }
+      for (const s of docs) {
+        const seat = s.data() as Seat;
+        if (exempt.has(s.id)) {
+          tx.delete(s.ref);
+          continue;
+        }
         if (seat.status === 'pending') tx.update(s.ref, { status: 'charging', batchId });
         else if (seat.status !== 'charging' || seat.batchId !== batchId) continue;
         counts[seat.kind]++;

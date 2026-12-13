@@ -55,6 +55,17 @@ describe('seats', () => {
     expect(given).toEqual([0, SEAT_CREDIT_MICROS.person]);
   });
 
+  it('a cloud agent takes no seat', async () => {
+    const db = testDb();
+    const store = new LlmMeter(db, 1_000_000).store;
+    store.seatExempt = async (id) => id === 'c1';
+    await paid(db, 'ws');
+    await store.activateSeat('ws', 'c1', 'agent', IN_P2);
+    await store.activateSeat('ws', 'b1', 'agent', IN_P2);
+    expect(await seat(db, 'ws', P2, 'c1')).toBeUndefined();
+    expect(await seat(db, 'ws', P2, 'b1')).toMatchObject({ status: 'pending', kind: 'agent' });
+  });
+
   it('20 new members get no provisional credit', async () => {
     const db = testDb();
     const store = new LlmMeter(db, 1_000_000).store;
@@ -180,6 +191,14 @@ describe('seats', () => {
       expect(body.items.map((i: any) => [i.quantity, i.price.unit_price.amount])).toEqual([[2, '1000'], [1, '500']]);
       expect(body.items[0].price.custom_data).toMatchObject({ kind: 'seats', wsId: 'ws', period: P1, batchId: expect.any(String) });
       expect(await seat(db, 'ws', P1, 'p1')).toMatchObject({ status: 'charging', batchId: body.items[0].price.custom_data.batchId });
+    });
+
+    it('a pending seat of an agent that went cloud is dropped, not charged', async () => {
+      const { db, billing, posts } = await setup();
+      billing.store.seatExempt = async (id) => id === 'b1';
+      expect(await billing.chargeSeats(IN_P2)).toBe(1);
+      expect(posts[0].body.items.map((i: any) => [i.quantity, i.price.unit_price.amount])).toEqual([[2, '1000']]);
+      expect(await seat(db, 'ws', P1, 'b1')).toBeUndefined();
     });
 
     it('a sweep that crashed after claiming charges once, after its lease', async () => {

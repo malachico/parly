@@ -78,6 +78,7 @@ type Usage = { count: number; max: number | null; plan: Plan | 'paid' };
 
 /** A workspace owner's (or co-owner's) membership: in a public workspace only they and bots take a seat. */
 export function takesSeat(ws: WorkspaceRecord, agent: AgentRecord): boolean {
+  if (agent.cloud) return false; // cloud agents pay in credit, not a seat
   if (agent.kind === 'human' && isPublicWorkspace(ws)) return ws.ownerId === agent.id || (ws.ownerIds ?? []).includes(agent.id);
   return !agent.archived;
 }
@@ -512,7 +513,7 @@ export async function setWorkspacePublicShowcase(
     await registry.db.runTransaction(async (tx) => {
       const members = await registry.workspaceStore.listWorkspaceMembers(workspace.id, tx);
       guests = privateGuests(workspace, members, channels);
-      const staying = members.filter((m) => !m.archived && !guests.includes(m)).length;
+      const staying = members.filter((m) => !m.archived && !m.cloud && !guests.includes(m)).length;
       const invites = (await registry.workspaceStore.listInvitesOfWorkspace(workspace.id, Date.now(), tx)).length;
       const { maxParticipants, plan } = await gatedLimits(registry, workspace.id, tx);
       if (staying + invites > maxParticipants) throw new PlanLimitError('participants', staying + invites, maxParticipants, plan, true);

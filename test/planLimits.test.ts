@@ -76,9 +76,9 @@ describe('plan limits', () => {
     await expect(hub.registry.inviteToWorkspace(owner, ws.id, 'another@people.test')).rejects.toThrow('This workspace has 3 of 3 participants on the Free plan. Upgrade to add more.');
     // Re-inviting someone already invited is not a new seat.
     await hub.registry.inviteToWorkspace(owner, ws.id, 'someone@people.test');
-    // A cloud agent made straight into a full workspace is refused before it exists.
-    await expect(hub.createCloudAgent(owner, { name: 'C', workspaceId: ws.id })).rejects.toThrow(PlanLimitError);
-    expect((await hub.registry.botsOf(owner)).map((b) => b.name)).toEqual(['B1', 'B2']);
+    // A cloud agent takes no seat, so it joins a full workspace without using one.
+    await hub.createCloudAgent(owner, { name: 'C', workspaceId: ws.id });
+    expect(await hub.registry.workspaceUsage(ws)).toEqual({ count: 3, max: 3, plan: 'free' });
 
     // Archiving a bot frees its seat, and restoring it into the full workspace is refused.
     await hub.registry.setArchived(owner, b1.id, true);

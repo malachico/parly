@@ -92,6 +92,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 - one doc per workspace per day that never expires; add a TTL index or a cleanup sweep if they pile up.
 - one row per agent and payer, so an agent whose payer changed mid-month shows twice (once per payer); merge per agent if admin wants one line.
 - only the last period is billed; a sweep down for a whole period skips one. Walk back to the last sent batch if that happens.
+- their provisional credit, if any, stays granted (one period at most); claw it back here if that ever adds up.
 - expiresAt is for a TTL index like llm_turns'; without one, old turns just sit there (never accepted past exp).
 - PAYG run up before a cancel is scheduled is never billed (≤ the owner's cap); bill it in the final period if that loss matters.
 - a refund pays back the Usage line first, then seats; Paddle's per-line split isn't read. Refund seats with Usage → refund the whole charge.
@@ -567,7 +568,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**221 markers, 36 with no trigger.**
+**222 markers, 36 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 

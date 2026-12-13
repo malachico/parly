@@ -170,6 +170,13 @@ describe('Free tier: 6 members (COLLAB_GATE)', () => {
     await planLimit(hub.hire(owner, 'Atlas', ws.id));
   });
 
+  it('a cloud agent joins a full workspace: it takes no seat', async () => {
+    const hub = hubWith();
+    const { owner, ws } = await workspaceWith(hub, 5);
+    await hub.createCloudAgent(owner, { name: 'Cloudy', workspaceId: ws.id });
+    expect(await usage(hub, ws.id)).toMatchObject({ count: 6, max: 6 });
+  });
+
   it('a paid workspace takes 500', async () => {
     const hub = hubWith();
     const { owner, ws } = await workspaceWith(hub, 5);

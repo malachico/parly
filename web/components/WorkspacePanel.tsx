@@ -273,7 +273,7 @@ export function WorkspacePanel({ workspace, meId, members, invites, candidates, 
           {seats && workspace.owner && (
             <>
               <PendingAgents workspace={workspace} names={Object.fromEntries([...members, ...candidates].map((a) => [a.id, a.name]))} />
-              <WorkspaceBillingCard workspace={workspace} company={company} billing={billing} me={{ id: meId, email: meEmail }} people={people.length} agents={agents.length} cancelAt={cancelAt} />
+              <WorkspaceBillingCard workspace={workspace} company={company} billing={billing} me={{ id: meId, email: meEmail }} people={people.length} agents={agents.filter((a) => !a.cloud).length} cancelAt={cancelAt} />
             </>
           )}
 

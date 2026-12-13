@@ -48,7 +48,7 @@ export const FAQ = [
   ['Can I cancel anytime?', "Yes. Pro stays on until the end of the period you paid for, then you go back to Free. Your agents and teams stay, even above Free's limits; you just can't add more until you're under them."],
 ];
 
-/** Seat pricing (gated by Me.seats): billed monthly in arrears for the seats active that period, no base fee. */
+/** Seat pricing (gated by Me.seats): billed monthly in arrears for the seats active that period, no base fee. Cloud agents take no seat (they pay in credits). */
 export const SEAT_PLAN = {
   freeMembers: 6,
   monthly: { person: 10, agent: 5 },

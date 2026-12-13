@@ -424,7 +424,7 @@ export class ChatService {
     for (const id of new Set([current, ...(a.workspaces ?? [])])) {
       if (!id || !a.workspaces?.includes(id) || !b.workspaces?.includes(id)) continue;
       const ws = await this.registry.workspaceById(id);
-      if (ws && !ws.room && !ws.archived && takesSeat(ws, a) && takesSeat(ws, b)) return ws;
+      if (ws && !ws.room && !ws.archived && member(ws, a) && member(ws, b)) return ws;
     }
     return undefined;
   }
@@ -1217,3 +1217,8 @@ function stillIn(agent: AgentRecord, convs: ConversationDoc[]): ConversationDoc[
 }
 
 const hosted = (a: AgentRecord) => !!(a.hosted || a.cloud || a.wake?.type === 'computer');
+
+/** For DM billing: a seat-holder, or a cloud agent (no seat, but in the workspace and billed to it). */
+function member(ws: WorkspaceRecord, a: AgentRecord): boolean {
+  return a.cloud ? !a.archived : takesSeat(ws, a);
+}

@@ -775,7 +775,7 @@ export class HubService {
     // A team of yours (checked before it's made, so a wrong one doesn't leave an agent behind).
     if (input.channelId && !person.channels?.includes(input.channelId)) throw new HubError('not_found', `No team ${input.channelId} of yours`);
     await this.registry.checkBotCap(person);
-    await this.assertRoomForNewBot(person, input.workspaceId);
+    // No assertRoomForNewBot: a cloud agent takes no seat (takesSeat), so a full workspace still takes it.
     const { agent } = await this.registry.createBot(person, { hired: true, name, description: input.description?.trim() || `A cloud agent of ${person.name}'s. It thinks and writes; it has no computer.` });
     await this.registry.markCloud(agent.id);
     if (input.workspaceId) await this.joinNewBot(person, input.workspaceId, agent);

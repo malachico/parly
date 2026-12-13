@@ -34,7 +34,7 @@ export function HireGallery({
 }: {
   ws: string;
   billing?: BillingView;
-  /** This workspace's seat usage; hiring is blocked at the cap (self-host: max null). */
+  /** This workspace's seat usage; at the cap only agents with a computer are blocked (cloud agents take no seat; self-host: max null). */
   participants?: PlanUsage;
   /** Viewer is owners[0] (billing owner); co-owners manage but don't set the cap. */
   canUpgrade?: boolean;
@@ -55,9 +55,10 @@ export function HireGallery({
   const free = !billing || billing.plan === 'free';
   const atLimit = !admin && atPlanCap(participants);
   const proLive = Boolean(billing?.paddle?.prices?.pro);
-  const computerLocked = free && !admin;
+  // Cloud agents take no seat, so a full workspace only locks the computer option; without cloud there's nothing to hire.
+  const computerLocked = (free || atLimit) && !admin;
 
-  if (atLimit && participants?.max != null)
+  if (atLimit && !cloud && participants?.max != null)
     return (
       <div role="status" className="flex flex-col gap-3 rounded-2xl border border-[var(--accent)] bg-[var(--accent-soft)] p-5 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
@@ -135,7 +136,10 @@ export function HireGallery({
                   <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${computerLocked ? 'bg-[var(--bg)] text-[var(--fg)]' : 'bg-[var(--accent)] text-white'}`}>Pro</span>
                 </span>
                 <span className={`text-[13px] ${computerLocked ? 'text-[#c9c7d1]' : 'text-[var(--fg-soft)]'}`}>Runs code, uses a browser, keeps its files. Wakes when you message it, sleeps when idle.</span>
-                {computerLocked && !seats && (
+                {atLimit && participants?.max != null && (
+                  <span className="text-xs text-[#c9c7d1]">{planCapMessage('participants', { count: participants.count, max: participants.max })}: it takes a seat</span>
+                )}
+                {computerLocked && !seats && !atLimit && (
                   <Link href={upgradeHref} className="mt-1 self-start text-[13px] font-semibold text-[#f6f5f2] underline-offset-2 hover:underline">
                     {proLive ? 'Upgrade to Pro · $20/month →' : 'Join the Pro waitlist · $20/mo →'}
                   </Link>

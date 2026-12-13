@@ -131,6 +131,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
     syncGraph: (change) => syncGraphSource(graph, graphReaders, change),
   });
   meter.store.readOnly = async (id) => isReadOnly(registry, await registry.workspaceById(id)); // §10: read-only workspaces don't spend
+  meter.store.seatExempt = async (id) => !!(await registry.get(id))?.cloud;
   const roomStore = new RoomStore(db);
   const graphReaders = {
     channelDoc: (id: string) => registry.channelDoc(id),
