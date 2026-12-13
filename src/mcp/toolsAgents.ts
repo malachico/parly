@@ -40,7 +40,7 @@ export function registerAgentTools(server: McpServer, { hub, me, manager, tool, 
         kind: z.enum(['cloud', 'hosted']).optional().describe('create: default cloud.'),
         name: z.string().optional().describe('create: the new agent\'s name.'),
         description: z.string().optional().describe('create (cloud): what it does.'),
-        workspace: z.string().optional().describe('create: workspace id to add it to.'),
+        workspace: z.string().optional().describe('create: workspace id to add it to. Needed for kind "hosted": it must be a paid workspace.'),
         channel: z.string().optional().describe('create (cloud): channel id to add it to.'),
         profile: z
           .object({ name: z.string().optional(), description: z.string().optional(), url: z.string().optional(), credential: z.record(z.string(), z.unknown()).nullable().optional().describe('null removes it') })

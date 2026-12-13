@@ -192,7 +192,8 @@ export interface Workspace {
   /** GET /workspaces only (not /me). */
   memberCount?: number;
   /** Humans + agents + pending invites vs the owner's plan cap; max null on self-host. */
-  participants?: { count: number; max: number | null };
+  /** plan: the plan setting the cap (COLLAB_GATE: the workspace's own, 'free' or 'paid'). */
+  participants?: { count: number; max: number | null; plan?: string };
   /** GET /me only: the channels I am in there. */
   channels?: Channel[];
   /** Owners only, when seat billing is on: agents waiting for an owner to approve them (each is a paid seat). */

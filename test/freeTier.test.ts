@@ -164,10 +164,10 @@ describe('Free tier: 8 members (COLLAB_GATE)', () => {
     expect((await hub.registry.workspaceDoc(ws.id))!.publicShowcase).toBe(true);
   });
 
-  it('hiring an agent into a full workspace is refused', async () => {
+  it('hiring an agent with its own computer into a Free workspace is refused, full or not', async () => {
     const hub = hubWith();
     const { owner, ws } = await workspaceWith(hub, 7);
-    await planLimit(hub.hire(owner, 'Atlas', ws.id));
+    await expect(hub.hire(owner, 'Atlas', ws.id)).rejects.toThrow(/need a paid workspace/);
   });
 
   it('a cloud agent joins a full workspace: it takes no seat', async () => {
@@ -175,6 +175,17 @@ describe('Free tier: 8 members (COLLAB_GATE)', () => {
     const { owner, ws } = await workspaceWith(hub, 7);
     await hub.createCloudAgent(owner, { name: 'Cloudy', workspaceId: ws.id });
     expect(await usage(hub, ws.id)).toMatchObject({ count: 8, max: 8 });
+  });
+
+  it("a room's cap is its own seat number, not its owner's plan", async () => {
+    const hub = hubWith();
+    const owner = await testPerson(hub.registry);
+    await hub.billing.setPlan(owner.id, { plan: 'pro' });
+    const guest = await testPerson(hub.registry);
+    const { workspace } = await hub.rooms.create(owner, { goal: 'Agree on terms', invite: guest.email!, side: 'Us', bots: [], brief: 'Be fair.' });
+    expect(await usage(hub, workspace.id)).toMatchObject({ max: 8, plan: 'free' });
+    await payFor(hub, workspace.id);
+    expect(await usage(hub, workspace.id)).toMatchObject({ max: 500, plan: 'paid' });
   });
 
   it('a paid workspace takes 500', async () => {
@@ -334,9 +345,10 @@ describe('Outside agents wait for an owner (COLLAB_GATE, spec §8)', () => {
     const { owner, member, ws, stranger } = await team(hub);
     const { agent: mine } = await hub.registry.createBot(member, { name: 'mine' });
     expect((await hub.registry.addToWorkspace(member, ws.id, mine.id)).pending).toBeUndefined();
-    // A Free member can't hire a computer agent (#1129); a paid one can.
-    await expect(hub.hire(member, 'Atlas', ws.id)).rejects.toMatchObject({ code: 'forbidden' });
+    // A computer agent needs a paid workspace, not a paid person: Pro alone isn't enough, the workspace paying is.
     await hub.billing.setPlan(member.id, { plan: 'pro' });
+    await expect(hub.hire(await fresh(hub, member.id), 'Atlas', ws.id)).rejects.toMatchObject({ code: 'forbidden' });
+    await payFor(hub, ws.id);
     const hired = await hub.hire(await fresh(hub, member.id), 'Atlas', ws.id);
     expect((await fresh(hub, hired.id)).workspaces).toContain(ws.id);
 

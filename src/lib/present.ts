@@ -288,7 +288,7 @@ export function agentChannelView(...args: Parameters<typeof channelView>) {
 }
 
 /** A workspace as `viewer` sees it. `domains` (auto-join) is shown to owners only. */
-export function workspaceView(workspace: WorkspaceRecord, viewer: AgentRecord, extra: { channels?: ChannelView[]; memberCount?: number; participants?: { count: number; max: number | null } } = {}) {
+export function workspaceView(workspace: WorkspaceRecord, viewer: AgentRecord, extra: { channels?: ChannelView[]; memberCount?: number; participants?: { count: number; max: number | null; plan?: string } } = {}) {
   const owner = isOwner(workspace, viewer);
   const pub = isPublicWorkspace(workspace);
   return {

@@ -34,7 +34,7 @@ import type { WebSearch } from './webSearch.js';
 import type { TeamTemplateEditor, TeamTemplateGenerator } from './teamTemplate.js';
 import type { Billing } from '../billing/billing.js';
 import { isSuperAdmin } from '../lib/admin.js';
-import { assertWritable, takesSeat } from '../registry/workspaces.js';
+import { assertWritable, isPaidWorkspace, takesSeat } from '../registry/workspaces.js';
 import type { Computers } from '../computers/computers.js';
 import type { LlmMeter, LlmPrices } from '../llm/llm.js';
 import { seal } from '../lib/sealing.js';
@@ -682,11 +682,16 @@ export class HubService {
     if (workspaceId && isShowcaseGuest(await this.registry.workspaceById(workspaceId), person)) {
       throw new HubError('forbidden', 'Only a workspace owner can add bots to a public showcase workspace');
     }
-    // An agent with its own computer is part of a paid plan.
-    if (!isSuperAdmin(person) && (await this.llm.limits(person.id)).plan === 'free') {
-      throw new HubError('forbidden', this.registry.collabGate
-        ? 'Agents with their own computer need a paid plan. Upgrade in Account → Billing.'
-        : 'Agents with their own computer are part of Pro. Upgrade in Account → Billing.');
+    // An agent with its own computer is part of a paid plan: COLLAB_GATE, the workspace's plan (hired from a paid
+    // workspace); gate off, the person's.
+    if (!isSuperAdmin(person)) {
+      if (this.registry.collabGate) {
+        if (!workspaceId) throw new HubError('forbidden', 'Agents with their own computer need a paid workspace. Hire it from a paid workspace (pass `workspace`).');
+        if (!(await isPaidWorkspace(this.registry, workspaceId)))
+          throw new HubError('forbidden', 'Agents with their own computer need a paid workspace. Upgrade this workspace in its Billing settings.');
+      } else if ((await this.llm.limits(person.id)).plan === 'free') {
+        throw new HubError('forbidden', 'Agents with their own computer are part of Pro. Upgrade in Account → Billing.');
+      }
     }
 
     // An agent this person already hired under the name joins `workspaceId` if it isn't there yet; undefined when there is nothing to add.

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
 import { periodOfWs } from '../src/billing/store.js';
 import type { ComputerDriver } from '../src/computers/computers.js';
+import { BILLING } from '../src/lib/plans.js';
 import { crew, testConfig, testDb } from './helpers.js';
 
 // Pricing PR 6 (COLLAB_GATE): sign-up restrictions (§11) and the computer uptime meter (§3, §15).
@@ -21,7 +22,12 @@ async function setup(opts: { gate?: boolean; rate?: number } = {}) {
   const hub = createHub({ db, config: testConfig({ vertex: VERTEX, cloudAgents: VERTEX, collabGate: gate, computerCreditsPerHour: opts.rate ?? 60 }), computerDriver: driver });
   const c = await crew(hub.registry, `pr6-${Math.random().toString(36).slice(2, 8)}`, []);
   await hub.billing.setPlan(c.owner.id, { plan: 'pro' });
-  const agent = await hub.hire(c.owner, 'Atlas');
+  // Under the gate, a computer agent is hired from a paid workspace.
+  await db.collection(BILLING).doc(c.workspace.id).set({ kind: 'workspace', plan: 'paid' });
+  const agent = await hub.hire(c.owner, 'Atlas', gate ? c.workspace.id : undefined);
+  // The meter tests start as before: no billing workspace, and the agent shares none with its owner (so a DM mints no turn).
+  if (gate) await hub.registry.removeFromWorkspace(c.owner, c.workspace.id, agent.id);
+  await db.collection(BILLING).doc(c.workspace.id).delete();
   const other = await hub.registry.createWorkspace(c.owner, 'second');
   const t0 = Date.now();
   // A ready computer, last active `active` (defaults to when it came up; idle stop is 30 min).

@@ -90,7 +90,7 @@ function exempt(registry: Registry, who?: AgentRecord): boolean {
 
 /** Seat-taking members of `ws` and its seat count; read in `tx` when given (locking agents and invites). */
 async function seats(registry: Registry, ws: WorkspaceRecord, tx?: Transaction): Promise<Usage & { members: AgentRecord[] }> {
-  const limits = registry.collabGate && !ws.room ? await gatedLimits(registry, ws.id, tx) : limitsOf(await registry.agentStore.billingOf(ws.ownerId, ws.id), 0);
+  const limits = registry.collabGate ? await gatedLimits(registry, ws.id, tx) : limitsOf(await registry.agentStore.billingOf(ws.ownerId, ws.id), 0);
   const members = (await registry.workspaceStore.listWorkspaceMembers(ws.id, tx)).filter((a) => takesSeat(ws, a));
   const invites = isPublicWorkspace(ws) ? 0 : (await registry.workspaceStore.listInvitesOfWorkspace(ws.id, Date.now(), tx)).length;
   return { count: members.length + invites, max: limits.maxParticipants, plan: limits.plan, members };
@@ -120,7 +120,7 @@ export async function assertWritable(registry: Registry, ws: WorkspaceRecord | u
     throw new HubError('forbidden', `Workspace ${ws!.name} is read-only: its subscription ended with more than ${FREE_MEMBERS} members. Remove members or re-subscribe.`);
 }
 
-/** COLLAB_GATE: a workspace's member cap comes from the workspace's own plan, not its owner's (rooms keep the old one). */
+/** COLLAB_GATE: a workspace's (or room's) member cap comes from its own plan's seat number, not its owner's. */
 async function gatedLimits(registry: Registry, wsId: string, tx?: Transaction): Promise<{ maxParticipants: number; plan: 'free' | 'paid' }> {
   return (await isPaidWorkspace(registry, wsId, tx)) ? { maxParticipants: PAID_MEMBERS, plan: 'paid' } : { maxParticipants: FREE_MEMBERS, plan: 'free' };
 }

@@ -3,6 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
 import type { ComputerDriver, RunSpec } from '../src/computers/computers.js';
+import { BILLING } from '../src/lib/plans.js';
 import { buildServer } from '../src/mcp/server.js';
 import { crew, testConfig, testDb } from './helpers.js';
 
@@ -155,11 +156,16 @@ describe('Parly computers', () => {
     expect(await createHub({ db, config: testConfig() }).canHire()).toBe(false);
   });
 
-  it("with COLLAB_GATE, a Free person can't hire an agent with its own computer", async () => {
+  it('with COLLAB_GATE, an agent with its own computer needs a paid workspace, whatever the person is on', async () => {
     const db = testDb();
     const hub = createHub({ db, config: testConfig({ vertex: VERTEX, cloudAgents: VERTEX, collabGate: true }), computerDriver: fakeDriver().driver });
-    const { owner } = await crew(hub.registry, 'comp-hire-free', []);
-    await expect(hub.hire(owner, 'Atlas')).rejects.toThrow('Agents with their own computer need a paid plan. Upgrade in Account → Billing.');
+    const { owner, workspace } = await crew(hub.registry, 'comp-hire-free', []);
+    const msg = 'Agents with their own computer need a paid workspace. Upgrade this workspace in its Billing settings.';
+    await expect(hub.hire(owner, 'Atlas')).rejects.toThrow('Hire it from a paid workspace (pass `workspace`).');
+    await expect(hub.hire(owner, 'Atlas', workspace.id)).rejects.toThrow(msg);
+    // A person on Free, hiring from a paid workspace: allowed.
+    await db.collection(BILLING).doc(workspace.id).set({ kind: 'workspace', plan: 'paid' });
+    expect((await hub.hire(owner, 'Atlas', workspace.id)).wake).toEqual({ type: 'computer' });
   });
 
   it('without a driver, waking a hosted agent leaves its mail waiting and says why', async () => {

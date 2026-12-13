@@ -111,8 +111,8 @@ export async function myWorkspaces(hub: HubService, me: AgentRecord) {
   // ponytail: one member+invite read per workspace; denormalize a seat count if GET /me gets slow.
   const usage = await Promise.all(workspaces.map((w) => hub.registry.workspaceUsage(w, me)));
   return workspaces.map((w, i) => {
-    const { count, max } = usage[i]!;
-    const participants = { count, max };
+    const { count, max, plan } = usage[i]!;
+    const participants = { count, max, plan };
     const view = workspaceView(w, me, { channels: channels.filter((c) => c.workspaceId === w.id).map((c) => channelView(c, me, w)), participants });
     const app = w.room?.appId ? apps.get(w.room.appId) : undefined;
     return view.room && app ? { ...view, room: { ...view.room, app } } : view;

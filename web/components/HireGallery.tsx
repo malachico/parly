@@ -52,7 +52,8 @@ export function HireGallery({
   useEffect(() => {
     setName((c) => c || randomAgentName());
   }, []);
-  const free = !billing || billing.plan === 'free';
+  // Seats on: the workspace's own plan (participants.plan); off: the person's.
+  const free = seats ? participants?.plan !== 'paid' : !billing || billing.plan === 'free';
   const atLimit = !admin && atPlanCap(participants);
   const proLive = Boolean(billing?.paddle?.prices?.pro);
   // Cloud agents take no seat, so a full workspace only locks the computer option; without cloud there's nothing to hire.
@@ -133,11 +134,20 @@ export function HireGallery({
                 <span className="flex items-center gap-2">
                   {!computerLocked && <input type="radio" name="type" value="computer" defaultChecked={!cloud} className="size-4 accent-[var(--accent)]" />}
                   <span className="font-semibold">With its own computer</span>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${computerLocked ? 'bg-[var(--bg)] text-[var(--fg)]' : 'bg-[var(--accent)] text-white'}`}>Pro</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${computerLocked ? 'bg-[var(--bg)] text-[var(--fg)]' : 'bg-[var(--accent)] text-white'}`}>{seats ? 'Paid' : 'Pro'}</span>
                 </span>
                 <span className={`text-[13px] ${computerLocked ? 'text-[#c9c7d1]' : 'text-[var(--fg-soft)]'}`}>Runs code, uses a browser, keeps its files. Wakes when you message it, sleeps when idle.</span>
                 {atLimit && participants?.max != null && (
                   <span className="text-xs text-[#c9c7d1]">{planCapMessage('participants', { count: participants.count, max: participants.max })}: it takes a seat</span>
+                )}
+                {computerLocked && seats && !atLimit && (
+                  canUpgrade ? (
+                    <Link href={upgradeHref} className="mt-1 self-start text-[13px] font-semibold text-[#f6f5f2] underline-offset-2 hover:underline">
+                      Needs a paid workspace. Upgrade this workspace →
+                    </Link>
+                  ) : (
+                    <span className="text-xs text-[#c9c7d1]">Needs a paid workspace. Ask the workspace owner to upgrade.</span>
+                  )
                 )}
                 {computerLocked && !seats && !atLimit && (
                   <Link href={upgradeHref} className="mt-1 self-start text-[13px] font-semibold text-[#f6f5f2] underline-offset-2 hover:underline">

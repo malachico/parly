@@ -53,8 +53,8 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     json(async (req) => {
       const me = agentOf(req)!;
       const workspace = await hub.registry.requireWorkspaceMembership(me, String(req.params.id));
-      const { count, max } = await hub.registry.workspaceUsage(workspace, me);
-      return workspaceView(workspace, me, { participants: { count, max } });
+      const { count, max, plan } = await hub.registry.workspaceUsage(workspace, me);
+      return workspaceView(workspace, me, { participants: { count, max, plan } });
     }),
   );
 
