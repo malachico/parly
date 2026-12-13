@@ -17,6 +17,10 @@ function apply(w: number | null) {
 /** Desktop drag handle on the thread pane's left edge. Double-click resets to the default width. */
 export function ThreadResizer() {
   const ref = useRef<HTMLDivElement>(null);
+  const endDrag = useRef<(() => void) | null>(null);
+
+  // If the pane unmounts mid-drag, lostpointercapture never reaches the handle, so clean up here.
+  useEffect(() => () => endDrag.current?.(), []);
 
   useEffect(() => {
     const saved = Number(localStorage.getItem(KEY));
@@ -43,24 +47,49 @@ export function ThreadResizer() {
       aria-label="Resize thread"
       title="Drag to resize, double-click to reset"
       tabIndex={0}
-      className="relative z-20 -mr-1 hidden w-1 shrink-0 cursor-col-resize touch-none hover:bg-[var(--accent)] focus-visible:bg-[var(--accent)] lg:block"
+      // A 4px line with a 16px invisible grab zone (::before), leaning right off the main column's scrollbar; data-dragging keeps it lit mid-drag.
+      className="relative z-20 -mr-1 hidden w-1 shrink-0 cursor-col-resize touch-none before:absolute before:inset-y-0 before:-right-2.5 before:-left-0.5 hover:bg-[var(--accent)] focus-visible:bg-[var(--accent)] data-[dragging]:bg-[var(--accent)] lg:block"
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();
         const el = e.currentTarget;
         el.setPointerCapture(e.pointerId);
+        el.dataset.dragging = '';
+        // Keep the resize cursor and block text selection even when the pointer leaves the 4px handle.
+        const body = document.body.style;
+        body.cursor = 'col-resize';
+        body.userSelect = 'none';
         const right = el.parentElement!.getBoundingClientRect().right;
+        // Keep the grab point under the cursor instead of snapping the edge to it on the first move.
+        const offset = right - e.clientX - current();
         let last: number | null = null;
-        const move = (ev: PointerEvent) => (last = set(right - ev.clientX));
-        const up = () => {
-          if (last !== null) save(last);
-          el.removeEventListener('pointermove', move);
-          el.removeEventListener('pointerup', up);
-          el.removeEventListener('pointercancel', up);
+        let x = 0;
+        let frame = 0;
+        // One width update per frame: each one restyles <html> and reflows both columns.
+        const move = (ev: PointerEvent) => {
+          x = ev.clientX;
+          frame ||= requestAnimationFrame(() => {
+            frame = 0;
+            last = set(right - x - offset);
+          });
         };
+        const up = () => {
+          if (frame) {
+            cancelAnimationFrame(frame);
+            last = set(right - x - offset);
+          }
+          if (last !== null) save(last);
+          delete el.dataset.dragging;
+          body.cursor = '';
+          body.userSelect = '';
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('lostpointercapture', up);
+          endDrag.current = null;
+        };
+        endDrag.current = up;
         el.addEventListener('pointermove', move);
-        el.addEventListener('pointerup', up);
-        el.addEventListener('pointercancel', up);
+        // Fires after pointerup and pointercancel, and if capture is lost any other way, so cleanup always runs.
+        el.addEventListener('lostpointercapture', up);
       }}
       onDoubleClick={() => {
         apply(null);
