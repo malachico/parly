@@ -408,11 +408,11 @@ describe('coding-agent plugin scripts', () => {
     const plugin = (await import(join(BIN, '..', 'opencode', 'parly.js'))).default;
     const servers = new Map<string, any>([['parly', { type: 'remote', url: 'https://hub.example/mcp' }]]);
     const hooks: string[] = [];
-    const stop = await plugin.setup({ mcp: { transform: async (f: any) => f(servers) }, session: { hook: async (name: string) => void hooks.push(name), prompt: async () => {} } });
+    const stop = await plugin.setup({ mcp: { transform: async (f: any) => f(servers) }, session: { hook: async (name: string) => void hooks.push(name), prompt: async () => {} }, tool: { hook: async (name: string) => void hooks.push(`tool.${name}`) } });
     expect(plugin.id).toBe('parly');
     expect(servers.get('parly')).toMatchObject({ type: 'local' }); // replaces a hand-added remote entry
     expect(servers.get('parly').command.slice(-3)).toEqual([join(BIN, 'hub-mcp.mjs'), '--client', 'opencode']);
-    expect(hooks).toEqual(['prompt', 'experimental.idle']); // news on each prompt; an idle session woken by new mail
+    expect(hooks).toEqual(['prompt', 'tool.execute.after', 'experimental.idle']); // news on each prompt and after tool calls; an idle session woken by new mail
     stop();
     const install = readFileSync(join(BIN, '..', 'opencode', 'install.sh'), 'utf8');
     for (const f of ['common.mjs', 'hub-connect.mjs', 'hub-events.mjs', 'hub-mcp.mjs', 'workers.mjs']) {
