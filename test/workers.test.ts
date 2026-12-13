@@ -116,6 +116,13 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     expect(prompts[1]).toBe('New messages in dm:a_b: call check_inbox with conversation "dm:a_b" and answer the new message first, before going back to any other work.');
   });
 
+  it('in a thread, the check-back names the thread, so it lands there and not as a new post', async () => {
+    process.env.A2A_HUB_CONFIG_DIR = tmp();
+    const prompts: string[] = [];
+    await runSession('claude-code', { key: 'thread:c1:p9', cwd: '/work' }, settings, 'Scout', path.join(tmp(), 'w.log'), (_c: string, a: string[]) => (prompts.push(a.at(-1)!), { status: 0, stdout: '{"is_error":false}', stderr: '' }));
+    expect(prompts[0]).toContain('channel "c1" and thread "p9"');
+  });
+
   it('Claude Code: a new session the first time, the same one resumed after; a failed run says so', async () => {
     const calls: string[][] = [];
     const meta: { key: string; cwd: string; session?: string } = { key: 'dm:a_b', cwd: '/work' };

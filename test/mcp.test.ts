@@ -12,6 +12,7 @@ import { createHub } from '../src/app.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { listMcpTools } from '../src/mcp/inProcess.js';
 import { buildServer, pendingNote } from '../src/mcp/server.js';
+import { THREAD_REPLY_RULE } from '../src/mcp/toolsMessaging.js';
 import { DEFAULT_WORKSPACE_SKILL_IDS } from '../src/registry/defaultSkills.js';
 import type { AgentRecord } from '../src/registry/types.js';
 import { crew, newAgent, testConfig, testDb, testPerson } from './helpers.js';
@@ -236,12 +237,44 @@ describe('MCP tool results', () => {
     expect(item.text).toBe('more');
     expect(item.channelContext).toBeUndefined();
     expect(item.skills).toBeUndefined();
-    expect(again.content).toHaveLength(1);
+    // A thread item keeps the short reply rule on every view, so the agent answers in the thread instead of posting anew.
+    expect(again.content.map((c) => (c as Block).text).slice(1)).toEqual([THREAD_REPLY_RULE]);
     await ownerCall('update_channel', { channel: channel.id, context: 'v2' });
     await ownerCall('send_message', { channel: channel.id, thread: post.message.id, text: 'changed', wait: false });
     const changed = await reader('check_inbox');
     expect(JSON.parse((changed.content[0] as Block).text)[0]).toMatchObject({ channelContext: 'v2' });
     expect(changed.content).toHaveLength(2);
+  });
+
+  it('a session pinned to a thread cannot post anew in that channel by accident: it must reply, or say newPost', async () => {
+    const { owner, channel, members } = await crew(hub.registry, 'mcp-pin-thread', ['pinned']);
+    const post = await hub.send(owner, { channel: channel.id }, [{ text: 'task' }]);
+    const session = await connect(members[0], `thread:${channel.id}:${post.message.id}`);
+    const before = (await hub.chat.store.since(`channel:${channel.id}`, 0, 50)).length;
+    const escaped = await session('send_message', { channel: channel.name, text: 'done!', wait: false });
+    expect(escaped.isError).toBe(true);
+    expect((escaped.content[0] as Block).text).toContain(`you're in thread ${post.message.id}: use reply, or pass newPost: true`);
+    expect((await hub.chat.store.since(`channel:${channel.id}`, 0, 50)).length).toBe(before); // nothing was posted
+    const meant = await session('send_message', { channel: channel.id, text: 'a new topic', newPost: true, wait: false });
+    expect(meant.isError).toBeFalsy();
+    expect(JSON.parse((meant.content[0] as Block).text).message.conversation).toBe(`channel:${channel.id}`);
+    const inThread = await session('send_message', { channel: channel.id, thread: post.message.id, text: 'in thread', wait: false });
+    expect(JSON.parse((inThread.content[0] as Block).text).message.conversation).toBe(`thread:${channel.id}:${post.message.id}`);
+  });
+
+  it('warns an unpinned session that posts anew in a channel where a thread message it took is still unanswered', async () => {
+    const { owner, channel, members } = await crew(hub.registry, 'mcp-escape-warn', ['agent']);
+    const post = await hub.send(owner, { channel: channel.id }, [{ text: 'task' }]);
+    const agent = await connect(members[0]);
+    await agent('check_inbox');
+    await hub.send(members[0]!, { channel: channel.id, thread: post.message.id }, [{ text: 'on it' }]);
+    const ask = await hub.send(owner, { channel: channel.id, thread: post.message.id }, [{ text: 'status?' }]);
+    expect(JSON.parse(((await agent('check_inbox')).content[0] as Block).text)).toMatchObject([{ id: ask.message.id }]);
+    const unanswered = (r: CallToolResult) => (JSON.parse((r.content[0] as Block).text).warnings ?? []).filter((w: { code: string }) => w.code === 'thread_unanswered');
+    const escaped = await agent('send_message', { channel: channel.id, text: 'status: fine', wait: false });
+    expect(unanswered(escaped)).toEqual([{ code: 'thread_unanswered', text: expect.stringContaining(`reply with messageId ${ask.message.id}`) }]);
+    await agent('reply', { messageId: ask.message.id, text: 'fine' });
+    expect(unanswered(await agent('send_message', { channel: channel.id, text: 'a real new topic', wait: false }))).toEqual([]);
   });
 
   it('lets an agent schedule a message for its owner, and list it', async () => {

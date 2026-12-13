@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { THREAD_READ_DEFAULT, THREAD_READ_MAX, threadKey } from '../chat/chat.js';
+import { THREAD_READ_DEFAULT, THREAD_READ_MAX, parseKey, threadKey } from '../chat/chat.js';
 import { pick } from '../hub/cloudTools.js';
 import { BoundedMap } from '../lib/boundedMap.js';
 import { HubError } from '../lib/errors.js';
@@ -41,6 +41,33 @@ function firstViews(agentId: string, views: Array<Record<string, unknown>>, now:
   return fresh;
 }
 
+/** Said with every inbox call that hands out a thread message after the first view, which says it at length: agents that forget it escape the thread with a new post. */
+export const THREAD_REPLY_RULE = 'A thread message: answer it with reply (same messageId), not a new post with send_message.';
+
+// ponytail: per-instance, per channel only the newest thread message an agent took and hasn't answered yet, for send_message's
+// "you posted anew instead of replying" warning; another instance, an eviction or SEEN_TTL_MS just skips the warning.
+const unanswered = new BoundedMap<string, { post: string; messageId: string; at: number }>(50_000);
+
+/** Remembers the thread messages just handed to `agentId`; true if there were any. */
+function noteThreads(agentId: string, views: Array<Record<string, unknown>>, now: number): boolean {
+  let any = false;
+  for (const v of views) {
+    const key = String(v.conversation);
+    if (!key.startsWith('thread:')) continue;
+    const t = parseKey(key);
+    if (t.kind === 'thread') unanswered.set(`${agentId}|${t.channelId}`, { post: t.post, messageId: String(v.id), at: now });
+    any = true;
+  }
+  return any;
+}
+
+/** A message the agent sent in a thread answers what it took there. */
+function answered(agentId: string, m: { conversationId: string; channelId?: string }) {
+  const key = `${agentId}|${m.channelId}`;
+  const hit = m.conversationId.startsWith('thread:') ? unanswered.get(key) : undefined;
+  if (hit && m.conversationId === threadKey(m.channelId!, hit.post)) unanswered.delete(key);
+}
+
 /** Optional `fields` on list-style tools: run_tool's projection, so an agent can ask for less. */
 export const fieldsArg = z.array(z.string()).optional().describe('Only these fields per item, e.g. ["id", "text"].');
 export const project = (result: unknown, fields?: string[]) => (fields?.length ? pick(result, fields) : result);
@@ -50,9 +77,9 @@ export const project = (result: unknown, fields?: string[]) => (fields?.length ?
 export const STATUS_HINT = 'Call set_status if this will take more than a few seconds.';
 
 export function registerMessagingTools(server: McpServer, { hub, me, tool, publicNote, whenToReply, calls, scope }: MessagingToolDeps): void {
-  /** check_inbox / wait_for_message's note when they hand items out: the reply rules (first views only) and, flag on, the set_status hint (#861). */
-  const inboxNote = (r: unknown, fresh: boolean, hint: boolean): string | undefined =>
-    [fresh ? whenToReply(r) : undefined, hint && Array.isArray(r) && r.length ? STATUS_HINT : undefined].filter(Boolean).join(' ') || undefined;
+  /** check_inbox / wait_for_message's note when they hand items out: the reply rules (first views; after that, for thread items, the short rule) and, flag on, the set_status hint (#861). */
+  const inboxNote = (r: unknown, fresh: boolean, thread: boolean, hint: boolean): string | undefined =>
+    [fresh ? whenToReply(r) : thread ? THREAD_REPLY_RULE : undefined, hint && Array.isArray(r) && r.length ? STATUS_HINT : undefined].filter(Boolean).join(' ') || undefined;
   /** The public-channel warning for where a sent message landed (its post's thread). */
   const sentNote = (m: { id: string; channelId?: string; post?: string }) => publicNote(m.channelId, m.post ?? m.id);
   server.registerTool(
@@ -69,6 +96,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
         channel: z.string().optional().describe('Instead of "to": a channel you are in (id or name).'),
         workspace: z.string().optional().describe('With a channel name that is not unique: its workspace (id or name).'),
         thread: z.string().optional().describe('With channel: the post (message id) whose thread to reply in.'),
+        newPost: z.boolean().optional().describe('With channel and no thread, in a session pinned to one of its threads: yes, start a new post.'),
         replyTo: z.string().optional().describe('Message id to quote; does not change the destination.'),
         text: z.string().optional(),
         data: z.record(z.string(), z.unknown()).optional().describe('Structured JSON payload.'),
@@ -81,10 +109,21 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
         const caller = await me();
         if ((args.thread || args.workspace) && !args.channel) throw new HubError('invalid', '"thread" and "workspace" only apply to channel messages');
         if (args.channel && (args.to || args.skill)) throw new HubError('invalid', 'Use "channel" on its own, without "to" or "skill"');
+        // A session pinned to a thread that posts in its own channel without "thread" escapes the thread: refuse rather than reroute.
+        const pinned = scope?.startsWith('thread:') ? parseKey(scope) : undefined;
+        if (pinned?.kind === 'thread' && args.channel && !args.thread && !args.newPost) {
+          const channel = await hub.registry.resolveMemberChannel(caller, args.channel, args.workspace);
+          if (channel.id === pinned.channelId) throw new HubError('invalid', `you're in thread ${pinned.post}: use reply, or pass newPost: true`);
+        }
         const parts = await hub.parts(caller, args.text, args.data, args.files);
         const sent = await hub.send(caller, { to: args.to, skill: args.skill, channel: args.channel, thread: args.thread, workspace: args.workspace }, parts, { replyTo: args.replyTo });
         const answer = args.wait === false ? undefined : (await hub.chat.waitForReply(caller, sent.message.id, hub.maxWaitMs)).reply;
-        const warnings = [...hub.listeningWarnings(sent.recipients, sent.message), ...(sent.roleWarnings ?? [])];
+        const warnings: { code: string; text: string }[] = [...hub.listeningWarnings(sent.recipients, sent.message), ...(sent.roleWarnings ?? [])];
+        const waiting = !args.thread && !args.newPost && sent.message.channelId ? unanswered.get(`${caller.id}|${sent.message.channelId}`) : undefined;
+        if (waiting && Date.now() - waiting.at < SEEN_TTL_MS) {
+          warnings.push({ code: 'thread_unanswered', text: `This is a new post, but a message you took in thread ${waiting.post} is still unanswered: to answer it, reply with messageId ${waiting.messageId}.` });
+        }
+        answered(caller.id, sent.message);
         return {
           message: messageView(sent.message),
           ...(answer ? { reply: messageView(answer) } : {}),
@@ -119,6 +158,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
         const caller = await me();
         const sent = await hub.send(caller, { replyTo: args.messageId }, await hub.parts(caller, args.text, args.data, args.files), { replyTo: args.replyTo });
         const { channelId, post } = sent.message;
+        answered(caller.id, sent.message);
         // The reply is out either way: a task update that fails is a warning, so a retry doesn't post twice.
         const taskWarning =
           args.state || args.status !== undefined || args.owner !== undefined
@@ -219,6 +259,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
     },
     (args) => {
       let fresh = false;
+      let thread = false;
       let hint = false;
       return tool(async () => {
         const caller = await me();
@@ -232,8 +273,9 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
         const views = await hub.inboxView(caller, items, (c, context) => !!shown(caller.id, c, context, now));
         // ponytail: the boilerplate counts as shown even if `fields` dropped it; the agent asked for less.
         fresh = firstViews(caller.id, views, now);
+        thread = noteThreads(caller.id, views, now);
         return project(views, args.fields);
-      }, (r) => inboxNote(r, fresh, hint));
+      }, (r) => inboxNote(r, fresh, thread, hint));
     },
   );
 
@@ -250,6 +292,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
     },
     (args) => {
       let fresh = false;
+      let thread = false;
       let hint = false;
       return tool(async () => {
         const caller = await me();
@@ -265,8 +308,9 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
         const now = Date.now();
         const views = await hub.inboxView(caller, items, (c, context) => !!shown(caller.id, c, context, now));
         fresh = firstViews(caller.id, views, now);
+        thread = noteThreads(caller.id, views, now);
         return project(views, args.fields);
-      }, (r) => inboxNote(r, fresh, hint));
+      }, (r) => inboxNote(r, fresh, thread, hint));
     },
   );
 }

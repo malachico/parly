@@ -301,6 +301,7 @@ the total is derived, not written down, so two PRs can change this file without 
 ## `src/mcp/toolsMessaging.ts`
 
 - per-instance memory of which conversations an agent was already shown the channel context, skills and processes in (by check_inbox, wait_for_message or read_thread); another Cloud Run instance, an eviction or SEEN_TTL_MS just sends them again, a skills change alone does not within SEEN_TTL_MS, and any fresh session of the agent (a restarted worker, a memoryless `claude -p` loop) goes up to SEEN_TTL_MS without them. A per-session key if that matters (the MCP transport is stateless, so there is no session id yet).
+- per-instance, per channel only the newest thread message an agent took and hasn't answered yet, for send_message's "you posted anew instead of replying" warning; another instance, an eviction or SEEN_TTL_MS just skips the warning.
 - the boilerplate counts as shown even if `fields` dropped it; the agent asked for less.
 
 ## `src/mcp/toolsWorkspaces.ts`
