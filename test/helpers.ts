@@ -104,7 +104,6 @@ export function testConfig(overrides: Partial<HubConfig> = {}): HubConfig {
     channelRouterModel: 'flash-lite',
     searchModel: 'flash-lite',
     threadDeltaRule: false,
-    collabGate: false,
     threadDigest: false,
     contextGraphEnabled: true,
     contextGraphDailyCapUsd: 0.25,

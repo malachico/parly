@@ -58,7 +58,7 @@ async function seatArgs(hub: HubService, path: string, body: Record<string, unkn
  */
 export function restRouter(hub: HubService, stream: { sealingKey?: Buffer; publicUrl?: string; webUrl?: string } = {}): Router {
   const router = Router();
-  // One choke point for every route below: a successful write by a member activates their seat (COLLAB_GATE).
+  // One choke point for every route below: a successful write by a member activates their seat (seat plans).
   router.use(async (req, res, next) => {
     const agent = agentOf(req);
     // Express also ignores case and a trailing slash, so match as it does: /Agents/cloud/ is /agents/cloud.

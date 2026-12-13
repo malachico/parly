@@ -59,7 +59,7 @@ interface ComputersOptions {
   idleMs: number;
   /** A computer still starting after this long failed to start. */
   bootTimeoutMs: number;
-  /** Under COLLAB_GATE (pricing §3): uptime is billed to its turns' workspaces, and it sleeps 15 min after its last turn. */
+  /** With seat plans (pricing §3): uptime is billed to its turns' workspaces, and it sleeps 15 min after its last turn. */
   uptime?: { creditsPerHour: number; store: BillingStore };
 }
 

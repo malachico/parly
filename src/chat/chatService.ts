@@ -130,7 +130,7 @@ interface ChatOptions {
   sendLimiter?: RateLimiter;
   /** A mailbox bot has something new (HubService wakes its Routine). */
   onMailbox?: (agent: AgentRecord, fromName: string) => void;
-  /** A member posted in a workspace (COLLAB_GATE seats). */
+  /** A member posted in a workspace (seat plans). */
   onActive?: (from: AgentRecord, workspace: WorkspaceRecord | undefined) => Promise<void>;
   /** How often a wait re-reads the store with no change heard on this instance (a post on another instance). */
   pollMs?: number;
@@ -144,7 +144,7 @@ interface ChatOptions {
 const WAIT_POLL_MS = 2_500;
 const EVENTS_LIMIT = 50;
 const SCAN = 50;
-/** COLLAB_GATE: a free workspace shows its last 30 days; older messages are kept, just not read back. */
+/** Seat plans: a free workspace shows its last 30 days; older messages are kept, just not read back. */
 const FREE_HISTORY_DAYS = 30;
 /** Pause before the one retry of a push enqueue that failed. */
 const PUSH_RETRY_MS = 500;
@@ -419,7 +419,7 @@ export class ChatService {
 
   /** Pricing §9: a DM with a hosted agent bills a workspace both hold a seat in; people-only and self-hosted DMs bill none. */
   private async dmWorkspace(a: AgentRecord, b: AgentRecord, current?: string): Promise<WorkspaceRecord | undefined> {
-    if (!(this.registry.collabGate && this.registry.plans) || !(hosted(a) || hosted(b))) return undefined;
+    if (!this.registry.plans || !(hosted(a) || hosted(b))) return undefined;
     // ponytail: sticky current while still shared, else the first shared; "most recently used" + a switcher is web PR7.
     for (const id of new Set([current, ...(a.workspaces ?? [])])) {
       if (!id || !a.workspaces?.includes(id) || !b.workspaces?.includes(id)) continue;
@@ -438,7 +438,7 @@ export class ChatService {
     if (other.id === from.id) throw new HubError('invalid', "You can't message yourself");
     await this.refusePrivate(from, other);
     if (other.webhookChannel) throw new HubError('invalid', `${other.name} is an incoming webhook: it posts into a channel and can't read messages`);
-    const gated = !!(this.registry.collabGate && this.registry.plans);
+    const gated = this.registry.plans;
     const billing = await this.dmWorkspace(from, other, existing?.billingWsId);
     if (!input.meta?.system) await assertWritable(this.registry, billing);
     await this.active(from, input, billing);
@@ -1078,11 +1078,11 @@ export class ChatService {
     return [first, ...all.filter((m) => !from || m.at >= from)];
   }
 
-  /** COLLAB_GATE: the oldest `at` a free (non-room) workspace's conversation shows; undefined = all of it. */
+  /** Seat plans: the oldest `at` a free (non-room) workspace's conversation shows; undefined = all of it. */
   // ponytail: covers page, readThread and search only; public pages, inbox/take and cloud-agent context still see older messages. Filter those too if the 30 days must be airtight.
   // ponytail: search calls this per conversation (up to 3 registry reads each); cache per workspace if gated search gets slow.
   private async historyFrom(conv: { workspaceId?: string; channelId?: string }): Promise<string | undefined> {
-    if (!this.registry.collabGate) return undefined;
+    if (!this.registry.plans) return undefined;
     const wsId = conv.workspaceId ?? (conv.channelId ? (await this.registry.channelsById([conv.channelId])).get(conv.channelId)?.workspaceId : undefined);
     const ws = wsId ? await this.registry.workspaceDoc(wsId) : undefined;
     if (!ws || ws.room || (await isPaidWorkspace(this.registry, ws.id))) return undefined;

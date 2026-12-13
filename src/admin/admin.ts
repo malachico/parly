@@ -159,7 +159,7 @@ export class Admin {
 
   /**
    * Comps a workspace (paid limits and seats with no Paddle subscription, and no AI credit) or puts it back on free,
-   * optionally with a grace date for read-only ('now' ends any grace). Collaboration billing only: refused while the gate is off.
+   * optionally with a grace date for read-only ('now' ends any grace). Collaboration billing only: refused on a hub without plans.
    * A real Paddle subscription is refused (change it in Paddle); a later checkout on a comped workspace replaces the comp.
    */
   private async wsPlan(ws: WorkspaceRecord) {
@@ -232,7 +232,7 @@ export class Admin {
   }
 
   private async billingWs(wsId: string) {
-    if (!(this.hub.registry.collabGate && this.hub.registry.plans)) throw new HubError('invalid', 'Workspace billing is not available on this hub');
+    if (!this.hub.registry.plans) throw new HubError('invalid', 'Workspace billing is not available on this hub');
     const ws = await this.hub.registry.workspaceById(wsId);
     if (!ws) throw new HubError('not_found', `No workspace ${wsId}`);
     return ws;
@@ -297,8 +297,8 @@ export class Admin {
               name: w.name,
               owner: owns,
               ...(w.archived ? { archived: true } : {}),
-              // COLLAB_GATE only: the workspace's own plan, so the admin can comp it or set grace (workspaces this agent owns or co-owns, not rooms).
-              ...(this.hub.registry.collabGate && this.hub.registry.plans && !w.room && owns ? { billing: await this.wsPlan(w) } : {}),
+              // Seat plans only: the workspace's own plan, so the admin can comp it or set grace (workspaces this agent owns or co-owns, not rooms).
+              ...(this.hub.registry.plans && !w.room && owns ? { billing: await this.wsPlan(w) } : {}),
             };
           }),
       ),

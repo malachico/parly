@@ -112,7 +112,6 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
   const graph = new GraphStore(db, meter, { enabled: config.contextGraphEnabled, dailyCapMicros: Math.round(config.contextGraphDailyCapUsd * 1_000_000) });
   const registry = new Registry(db, {
     plans: Boolean(config.cloudAgents || config.paddle),
-    collabGate: config.collabGate,
     fetchCard,
     allowPrivateUrls: config.allowPrivateAgentUrls,
     sealingKey: config.credentialsKey,
@@ -154,7 +153,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         taskBudgetMicros: turnCapMicros,
         turnBudgetMicros: Math.min(TURN_BUDGET_MICROS, turnCapMicros),
         webSearch,
-        gate: config.collabGate && registry.plans,
+        gate: registry.plans,
         fetchImpl: cloudFetch,
         accessToken: cloudToken,
         composio,
@@ -193,15 +192,15 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
     sealingKey: config.credentialsKey,
     idleMs: config.computerIdleMs,
     bootTimeoutMs: 3 * 60_000,
-    ...(registry.collabGate && registry.plans ? { uptime: { creditsPerHour: config.computerCreditsPerHour, store: meter.store } } : {}),
+    ...(registry.plans ? { uptime: { creditsPerHour: config.computerCreditsPerHour, store: meter.store } } : {}),
   });
   if (driver instanceof GkeDriver) driver.report = (id, state) => computers.onState(id, state);
   // Hosted agents wake on their owner's Parly computer; every other kind through its Routine or webhook.
-  // COLLAB_GATE: a computer wakes only for mail that mints a turn (a channel, or a DM with a billing workspace), pricing §3.
-  const turnFor = async (agent: AgentRecord) => !(registry.collabGate && registry.plans) || (await hub.chat.newFor(agent)).some((i) => i.conversation.channelId || i.conversation.billingWsId);
+  // Seat plans: a computer wakes only for mail that mints a turn (a channel, or a DM with a billing workspace), pricing §3.
+  const turnFor = async (agent: AgentRecord) => !registry.plans || (await hub.chat.newFor(agent)).some((i) => i.conversation.channelId || i.conversation.billingWsId);
   const wake: Waker = { fire: async (agent, text, conversation) => (agent.wake?.type === 'computer' ? ((await turnFor(agent)) ? (await computers.wake(agent), {}) : { skipped: true }) : routines.fire(agent, text, conversation)) };
   const pushes = queue ?? (config.cloudTasks ? new CloudTasksQueue({ ...config.cloudTasks, url: pushUrl(config) }) : new InlineQueue());
-  const billing = new Billing(db, config.paddle, registry.collabGate && registry.plans);
+  const billing = new Billing(db, config.paddle, registry.plans);
   const githubInstalls = github ? new GitHubInstalls(db) : undefined;
   const githubInstallOAuth = githubInstalls
     ? new GitHubInstallOAuth(db, githubInstalls, {
@@ -233,8 +232,8 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
       webUrl,
       hosting: config.vertex ? { sealingKey: config.credentialsKey, requireSealing: config.requireCredentialsKey } : undefined,
       webSearch,
-      editTeamTemplate: config.cloudAgents ? makeTeamTemplateEditor({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch, gate: config.collabGate && registry.plans }) : undefined,
-      generateTeamTemplate: config.cloudAgents ? makeTeamTemplateGenerator({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch, gate: config.collabGate && registry.plans }) : undefined,
+      editTeamTemplate: config.cloudAgents ? makeTeamTemplateEditor({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch, gate: registry.plans }) : undefined,
+      generateTeamTemplate: config.cloudAgents ? makeTeamTemplateGenerator({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch, gate: registry.plans }) : undefined,
       github,
       githubInstalls,
       githubInstallOAuth,
@@ -389,7 +388,7 @@ export function createApp(deps: AppDeps): { app: express.Express; hub: HubServic
   app.use(viewAsGuard);
   // MCP gets room for upload_file's base64 (5MB of bytes is ~6.7MB of base64); everything else stays small.
   // Before the JSON parser: the LLM proxy passes bodies through as they are, and they're large.
-  app.use('/llm', llmRouter(hub.llm, deps.config.vertex, (id) => hub.registry.get(id), (ownerId) => void hub.computers.touch(ownerId), hub.registry.collabGate && hub.registry.plans));
+  app.use('/llm', llmRouter(hub.llm, deps.config.vertex, (id) => hub.registry.get(id), (ownerId) => void hub.computers.touch(ownerId), hub.registry.plans));
   // Webhooks sign their raw bodies, so these go before the JSON parsers below.
   // Paddle sets plans and adds top-ups (billing/billing.ts).
   if (deps.config.paddle) app.use(paddleWebhookRouter(hub.billing, deps.config.paddle.webhookSecret));

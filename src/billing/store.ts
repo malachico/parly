@@ -18,7 +18,7 @@ const TURNS = 'llm_turns';
 /** How long a turn's spend is kept: far past any turn. */
 const TURN_TTL_MS = 7 * 86_400_000;
 const WS_GRANTS = 'wsGrants';
-/** Under COLLAB_GATE: hub-minted turns (`turns/{id}`) and each agent's open one per conversation (`turn_open/{agentId}_{conversationId}`). */
+/** With seat plans: hub-minted turns (`turns/{id}`) and each agent's open one per conversation (`turn_open/{agentId}_{conversationId}`). */
 const MINTED_TURNS = 'turns';
 const OPEN_TURNS = 'turn_open';
 /** A minted turn: 200 credits, sliding 15 min, never past 2h from its mint (pricing §3). */
@@ -26,7 +26,7 @@ export const TURN_BUDGET_MICROS = 200 * 10_000;
 export const TURN_SLIDE_MS = 15 * 60_000;
 export const TURN_MAX_MS = 2 * 3_600_000;
 export type MintedTurn = { id: string; agentId: string; conversationId: string; wsId?: string; budget: number; exp: number; mintedAt: number };
-/** `billing/{wsId}` under COLLAB_GATE: the workspace is the payer. Seats/Paddle (later PRs) fill in the rest. */
+/** `billing/{wsId}` with seat plans: the workspace is the payer. Seats/Paddle (later PRs) fill in the rest. */
 export type WorkspaceBilling = {
   kind: 'workspace';
   plan?: 'free' | 'paid';
@@ -277,7 +277,7 @@ export class BillingStore {
     micros: number,
     now: string,
     scale = 1,
-    /** COLLAB_GATE: `ownerId` is a workspace paying for itself; with no billing record yet, this top-up makes one (`kind: 'workspace'`). */
+    /** Seat plans: `ownerId` is a workspace paying for itself; with no billing record yet, this top-up makes one (`kind: 'workspace'`). */
     wsPayer = false,
   ): Promise<'done' | 'seen' | 'ignored'> {
     return this.onEvent(eventId, eventType, now, async (tx, done) => {
@@ -285,7 +285,7 @@ export class BillingStore {
       const ref = this.col().doc(ownerId);
       const current = (await tx.get(ref)).data() as BillingRecord | undefined;
       if (transactionId) tx.set(this.db.collection(EVENTS).doc(`topup_${transactionId}`), { ownerId, micros, scale, at: now });
-      // COLLAB_GATE §6: a workspace's top-up spends past its monthly credits, Free or paid.
+      // Seat plans §6: a workspace's top-up spends past its monthly credits, Free or paid.
       const ws = (current as unknown as WorkspaceBilling | undefined)?.kind === 'workspace' || (wsPayer && !current); // no record yet: a legacy pool without `kind` stays a pool
       const field = ws ? 'topupMicros' : 'extraMicros';
       tx.set(
@@ -669,7 +669,7 @@ export class BillingStore {
       .set({ agentId, turn, micros: FieldValue.increment(Math.max(0, micros)), expiresAt: new Date(Date.now() + TURN_TTL_MS) }, { merge: true });
   }
 
-  // ---- workspace payer (COLLAB_GATE) -------------------------------------------------------------
+  // ---- workspace payer (seat plans) -------------------------------------------------------------
 
   /** A workspace's period, its cap (the period's `wsGrants`; a Free workspace without a `freeMicros` gets FREE_WS_CREDIT_MICROS), what it used and its top-up. */
   private async wsState(tx: Transaction | undefined, wsId: string, at: Date) {
@@ -855,7 +855,7 @@ export class BillingStore {
   }
 
   /**
-   * Super admin, under COLLAB_GATE: comp a workspace (paid seats and limits, nothing billed) or set it free, optionally with a
+   * Super admin, with seat plans: comp a workspace (paid seats and limits, nothing billed) or set it free, optionally with a
    * grace end (`graceUntil`; unset keeps the current one). A workspace with a real Paddle subscription is refused: cancel that in Paddle.
    */
   async adminSetWsPlan(wsId: string, change: { plan: 'comp' | 'free'; graceUntil?: string; compUntil?: string }, now = new Date()): Promise<void> {

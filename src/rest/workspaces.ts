@@ -167,23 +167,23 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     }),
   );
 
-  /** Any workspace owner (COLLAB_GATE): the workspace's billing view (plan, cancel date, this period's credits, top-up, PAYG). */
+  /** Any workspace owner (seat plans): the workspace's billing view (plan, cancel date, this period's credits, top-up, PAYG). */
   router.get(
     '/workspaces/:id/billing',
     requireAgent,
     json(async (req) => {
-      if (!(hub.registry.collabGate && hub.registry.plans)) throw new HubError('not_found', 'Not found');
+      if (!hub.registry.plans) throw new HubError('not_found', 'Not found');
       const ws = await hub.registry.requireWorkspaceOwner(agentOf(req)!, String(req.params.id));
       return { workspaceId: ws.id, ...(await hub.billing.store.wsView(ws.id)) };
     }),
   );
 
-  /** Owner only (COLLAB_GATE): redeem a voucher on the workspace: `{code}`. Credits add to the top-up; comp gives free months. */
+  /** Owner only (seat plans): redeem a voucher on the workspace: `{code}`. Credits add to the top-up; comp gives free months. */
   router.post(
     '/workspaces/:id/voucher',
     requireAgent,
     json(async (req) => {
-      if (!(hub.registry.collabGate && hub.registry.plans)) throw new HubError('not_found', 'Not found');
+      if (!hub.registry.plans) throw new HubError('not_found', 'Not found');
       const me = agentOf(req)!;
       voucherLimiter.hit(me.id);
       const ws = await hub.registry.requireWorkspaceOwner(me, String(req.params.id));
@@ -192,7 +192,7 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     }),
   );
 
-  /** Owner only (COLLAB_GATE §10): end the paid plan at the period's end, after its last seat charge. */
+  /** Owner only (seat plans §10): end the paid plan at the period's end, after its last seat charge. */
   router.post(
     '/workspaces/:id/cancel',
     requireAgent,
@@ -214,7 +214,7 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     }),
   );
 
-  /** Owner only (COLLAB_GATE): approve or deny a bot waiting to join: `{approve: true|false}`. */
+  /** Owner only (seat plans): approve or deny a bot waiting to join: `{approve: true|false}`. */
   router.post(
     '/workspaces/:id/pending/:agent',
     requireAgent,

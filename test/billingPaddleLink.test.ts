@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Billing } from '../src/billing/billing.js';
 import { testDb } from './helpers.js';
 
-// Pricing PR 7 (COLLAB_GATE): link a workspace's Paddle subscription from its first webhook, ownership-checked.
+// Pricing PR 7: link a workspace's Paddle subscription from its first webhook, ownership-checked.
 
 const T1 = '2027-01-15T10:00:00.000Z';
 const T2 = '2027-01-15T10:00:05.000Z';
@@ -131,7 +131,7 @@ describe('workspace subscription linking', () => {
     expect(await s.doc()).toMatchObject(linked);
   });
 
-  it('changes nothing without a workspace billing doc (gate off)', async () => {
+  it('changes nothing without a workspace billing doc', async () => {
     const s = await setup();
     await expect(s.billing.store.startWsCheckout('ws-none')).rejects.toThrow(/Not a workspace/);
     expect(await s.billing.handle(subCreated('e1', 'ws-none', 'x'))).toBe('ignored');

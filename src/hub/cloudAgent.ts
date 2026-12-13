@@ -87,7 +87,7 @@ interface CloudAgentOptions {
   showcaseUserCeiling?: number;
   /** Web search for every agent (hub/webSearch.ts: a grounded Gemini call); unset = no web_search tool. */
   webSearch?: WebSearch;
-  /** COLLAB_GATE on a hub with plans: a turn bills its conversation's workspace (pricing §3), not the agent's owner. */
+  /** With seat plans: a turn bills its conversation's workspace (pricing §3), not the agent's owner. */
   gate?: boolean;
 }
 

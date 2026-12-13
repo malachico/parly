@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 /** Static: the buttons are the signed-out ones here, and PricingCta swaps in the signed-in ones in the browser. */
 export default function Pricing() {
-  const cta = (plan: string) => pricingCta(plan, { signedIn: false, proLive: Boolean(process.env.PADDLE_PRO_PRICE_ID) });
+  const cta = (plan: string) => pricingCta(plan, { signedIn: false });
   return (
     <div className="space-y-14">
       <header className="mx-auto max-w-2xl space-y-3 text-center">

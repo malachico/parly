@@ -22,9 +22,9 @@ import { MAX_ROLE } from './channels.js';
 const MAX_DOMAINS = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const INVITE_TTL_MS = 30 * DAY_MS;
-/** COLLAB_GATE: pending invites expire sooner, so stale ones don't hold a Free seat for long. */
+/** Seat plans: pending invites expire sooner, so stale ones don't hold a Free seat for long. */
 const GATED_INVITE_TTL_MS = 14 * DAY_MS;
-/** COLLAB_GATE: seats in a free workspace (people and agents count alike), and the anti-runaway cap of a paid one. */
+/** Seat plans: seats in a free workspace (people and agents count alike), and the anti-runaway cap of a paid one. */
 export const FREE_MEMBERS = 8;
 // ponytail: a fair-use ceiling, "unlimited" in product terms; raise it if a real team gets near it.
 const PAID_MEMBERS = 500;
@@ -90,7 +90,7 @@ function exempt(registry: Registry, who?: AgentRecord): boolean {
 
 /** Seat-taking members of `ws` and its seat count; read in `tx` when given (locking agents and invites). */
 async function seats(registry: Registry, ws: WorkspaceRecord, tx?: Transaction): Promise<Usage & { members: AgentRecord[] }> {
-  const limits = registry.collabGate ? await gatedLimits(registry, ws.id, tx) : limitsOf(await registry.agentStore.billingOf(ws.ownerId, ws.id), 0);
+  const limits = registry.plans ? await gatedLimits(registry, ws.id, tx) : limitsOf(await registry.agentStore.billingOf(ws.ownerId, ws.id), 0);
   const members = (await registry.workspaceStore.listWorkspaceMembers(ws.id, tx)).filter((a) => takesSeat(ws, a));
   const invites = isPublicWorkspace(ws) ? 0 : (await registry.workspaceStore.listInvitesOfWorkspace(ws.id, Date.now(), tx)).length;
   return { count: members.length + invites, max: limits.maxParticipants, plan: limits.plan, members };
@@ -104,12 +104,12 @@ export async function isPaidWorkspace(registry: Registry, wsId: string, tx?: Tra
 }
 
 /**
- * COLLAB_GATE §10: a workspace whose subscription lapsed (back on 'free', `lapsedAt` set) while it has more than
+ * Seat plans §10: a workspace whose subscription lapsed (back on 'free', `lapsedAt` set) while it has more than
  * FREE_MEMBERS seats is read-only until admins remove members or it re-subscribes. Derived, not stored, so removing
  * members clears it by itself; a free workspace that never paid keeps its over-cap members writable.
  */
 export async function isReadOnly(registry: Registry, ws: WorkspaceRecord | undefined): Promise<boolean> {
-  if (!ws || ws.room || !(registry.collabGate && registry.plans)) return false;
+  if (!ws || ws.room || !registry.plans) return false;
   const rec = (await registry.db.collection(BILLING).doc(ws.id).get()).data() as { kind?: string; plan?: string; lapsedAt?: string; graceUntil?: string } | undefined;
   const over = Boolean(rec?.lapsedAt) || (!!rec?.graceUntil && Date.parse(rec.graceUntil) <= Date.now());
   return rec?.kind === 'workspace' && rec.plan === 'free' && over && (await seats(registry, ws)).count > FREE_MEMBERS;
@@ -120,7 +120,7 @@ export async function assertWritable(registry: Registry, ws: WorkspaceRecord | u
     throw new HubError('forbidden', `Workspace ${ws!.name} is read-only: its subscription ended with more than ${FREE_MEMBERS} members. Remove members or re-subscribe.`);
 }
 
-/** COLLAB_GATE: a workspace's (or room's) member cap comes from its own plan's seat number, not its owner's. */
+/** Seat plans: a workspace's (or room's) member cap comes from its own plan's seat number, not its owner's. */
 async function gatedLimits(registry: Registry, wsId: string, tx?: Transaction): Promise<{ maxParticipants: number; plan: 'free' | 'paid' }> {
   return (await isPaidWorkspace(registry, wsId, tx)) ? { maxParticipants: PAID_MEMBERS, plan: 'paid' } : { maxParticipants: FREE_MEMBERS, plan: 'free' };
 }
@@ -174,17 +174,17 @@ export async function addWithRoom(
 
 /**
  * Active (not archived, not room) workspaces counted against `owner`'s plan: the ones they own. Joined ones never count,
- * on any plan. max is null on a hub without plans, or for a super-admin `viewer`.
+ * on any plan. max is always null: owning is capped by free slots, not a plan limit.
  */
-export async function ownedWorkspaceUsage(registry: Registry, owner: AgentRecord, viewer?: AgentRecord, tx?: Transaction): Promise<Usage> {
+export async function ownedWorkspaceUsage(registry: Registry, owner: AgentRecord, tx?: Transaction): Promise<Usage> {
   const limits = limitsOf(await registry.agentStore.billingOf(owner.id), 0);
   const owned = (await registry.workspaceStore.getWorkspaces(owner.workspaces ?? [], tx)).filter((w) => !w.archived && !w.room && w.ownerId === owner.id);
-  // COLLAB_GATE: the cap is free slots (freeSlotsHeld), not active owned workspaces, so max stays null here.
+  // The cap is free slots (freeSlotsHeld), not active owned workspaces, so max stays null here.
   // ponytail: the account page doesn't show slots yet; return freeSlotsHeld here when it should.
-  return { count: owned.length, max: exempt(registry, viewer) || registry.collabGate ? null : limits.maxWorkspaces, plan: limits.plan };
+  return { count: owned.length, max: null, plan: limits.plan };
 }
 
-/** COLLAB_GATE: the most active workspaces one person may own, on any plan. Abuse protection, not pricing: never shown as a plan limit. */
+/** Seat plans: the most active workspaces one person may own, on any plan. Abuse protection, not pricing: never shown as a plan limit. */
 export const MAX_OWNED_WORKSPACES = 100;
 
 /**
@@ -196,24 +196,22 @@ async function withWorkspaceRoom(registry: Registry, owner: AgentRecord | undefi
   if (!owner || exempt(registry, owner)) return write();
   await registry.db.runTransaction(async (tx) => {
     const fresh = (await registry.workspaceStore.agentIn(tx, owner.id)) ?? owner;
-    const { count, max, plan } = await ownedWorkspaceUsage(registry, fresh, undefined, tx);
-    if (registry.collabGate) {
-      // COLLAB_GATE: no plan cap on owning, only a fair-use one like MAX_LIVE_BOTS (an admin's higher maxWorkspaces wins).
-      const cap = Math.max(MAX_OWNED_WORKSPACES, (await registry.agentStore.billingOf(owner.id))?.maxWorkspaces ?? 0);
-      if (count >= cap) throw new HubError('conflict', `You own ${count} workspaces, the most one person can have. Archive one you don't use, or ask us for more.`);
-      if (!(await isPaidWorkspace(registry, wsId, tx))) {
-        const held = await freeSlotsHeld(registry, fresh, tx);
-        if (!held.has(wsId) && held.size >= FREE_SLOTS) throw new PlanLimitError('workspaces', held.size, FREE_SLOTS, 'free');
-        await write(tx);
-        await holdSlot(registry, owner.id, wsId, tx);
-        return;
-      }
-    } else if (max !== null && count >= max) throw new PlanLimitError('workspaces', count, max, plan);
+    const { count } = await ownedWorkspaceUsage(registry, fresh, tx);
+    // No plan cap on owning, only a fair-use one like MAX_LIVE_BOTS (an admin's higher maxWorkspaces wins).
+    const cap = Math.max(MAX_OWNED_WORKSPACES, (await registry.agentStore.billingOf(owner.id))?.maxWorkspaces ?? 0);
+    if (count >= cap) throw new HubError('conflict', `You own ${count} workspaces, the most one person can have. Archive one you don't use, or ask us for more.`);
+    if (!(await isPaidWorkspace(registry, wsId, tx))) {
+      const held = await freeSlotsHeld(registry, fresh, tx);
+      if (!held.has(wsId) && held.size >= FREE_SLOTS) throw new PlanLimitError('workspaces', held.size, FREE_SLOTS, 'free');
+      await write(tx);
+      await holdSlot(registry, owner.id, wsId, tx);
+      return;
+    }
     await write(tx);
   });
 }
 
-/** COLLAB_GATE: free workspaces one person may own a month (spec §7): the ones made, taken in or archived this month, plus the active ones. */
+/** Seat plans: free workspaces one person may own a month (spec §7): the ones made, taken in or archived this month, plus the active ones. */
 export const FREE_SLOTS = 2;
 const slotDoc = (registry: Registry, personId: string) => registry.db.collection('ownedSlots').doc(`${personId}|${periodOf()}`);
 
@@ -231,10 +229,10 @@ async function activeFree(registry: Registry, owner: AgentRecord, tx: Transactio
   return free;
 }
 
-/** COLLAB_GATE: a workspace that lapsed to free archives itself if its owner now has more than FREE_SLOTS active free workspaces (slots held this month don't count: a lapse isn't the owner's choice; an owner's last active one stays).
+/** Seat plans: a workspace that lapsed to free archives itself if its owner now has more than FREE_SLOTS active free workspaces (slots held this month don't count: a lapse isn't the owner's choice; an owner's last active one stays).
 // ponytail: archives silently, no notice to owner or members, and paying again doesn't unarchive. Add a notice before the gate flips if users need one. */
 export async function archiveLapsedOverCap(registry: Registry, wsIds: string[]): Promise<void> {
-  if (!registry.collabGate) return;
+  if (!registry.plans) return;
   for (const id of wsIds) {
     const ws = await registry.workspaceDoc(id);
     const owner = ws && !ws.archived && !ws.room ? await registry.get(ws.ownerId) : undefined;
@@ -311,7 +309,7 @@ export async function inviteToWorkspace(registry: Registry, inviter: AgentRecord
     invitedBy: inviter.id,
     invitedByName: inviter.name,
     createdAt: new Date().toISOString(),
-    expiresAt: new Date(Date.now() + (registry.collabGate ? GATED_INVITE_TTL_MS : INVITE_TTL_MS)),
+    expiresAt: new Date(Date.now() + (registry.plans ? GATED_INVITE_TTL_MS : INVITE_TTL_MS)),
   };
   const unban = !!existing && joinsNow && (workspace.bannedAgents ?? []).includes(existing.id);
   const write = (tx?: Transaction) =>
@@ -351,7 +349,7 @@ export async function addToWorkspace(registry: Registry, adder: AgentRecord, wor
   return { workspace, agent };
 }
 
-/** COLLAB_GATE (spec §8): a bot whose owner isn't a seat-holding person in `ws` (a public guest doesn't count). */
+/** Seat plans (spec §8): a bot whose owner isn't a seat-holding person in `ws` (a public guest doesn't count). */
 async function isOutsideAgent(registry: Registry, ws: WorkspaceRecord, bot: AgentRecord): Promise<boolean> {
   const owner = bot.ownerId ? await registry.get(bot.ownerId) : undefined;
   return !owner || owner.kind !== 'human' || !(owner.workspaces ?? []).includes(ws.id) || !takesSeat(ws, owner);
@@ -377,11 +375,11 @@ async function requestApproval(registry: Registry, ws: WorkspaceRecord, bot: Age
 }
 
 /**
- * COLLAB_GATE: the `workspaces` that `bot` may enter now, when `actor` adds (or restores) it. An outside bot goes to
+ * Seat plans: the `workspaces` that `bot` may enter now, when `actor` adds (or restores) it. An outside bot goes to
  * pending in the rest (dropped from them if it's still a member) unless `actor` (or its person) owns that workspace.
  */
 export async function keepInsideAgent(registry: Registry, bot: AgentRecord, actor: AgentRecord, workspaces: WorkspaceRecord[]): Promise<WorkspaceRecord[]> {
-  if (!registry.collabGate) return workspaces;
+  if (!registry.plans) return workspaces;
   const person = (await personOf(registry, actor)) ?? actor;
   const kept: WorkspaceRecord[] = [];
   for (const ws of workspaces) {
@@ -480,7 +478,7 @@ export async function setWorkspacePublicShowcase(
   opts?: { publicChannels?: string[]; channelSeqs?: Map<string, number>; channelSeq?: (channelId: string) => Promise<number> },
 ): Promise<WorkspaceRecord> {
   const workspace = await registry.requireWorkspaceOwner(owner, workspaceId);
-  if (publicShowcase && registry.collabGate) throw new HubError('forbidden', 'Public workspaces are not available right now');
+  if (publicShowcase && registry.plans) throw new HubError('forbidden', 'Public workspaces are not available right now');
   const wasPublic = isPublicWorkspace(workspace);
   let channelUpdates: Array<{ id: string; open: boolean; publicFromSeq?: number }> | undefined;
   if (publicShowcase && Array.isArray(opts?.publicChannels)) {
@@ -507,8 +505,8 @@ export async function setWorkspacePublicShowcase(
   const goingPrivate = !publicShowcase && wasPublic;
   const channels = goingPrivate ? await registry.workspaceStore.listWorkspaceChannels(workspace.id) : [];
   let guests: AgentRecord[] = [];
-  if (goingPrivate && registry.collabGate && registry.plans && !workspace.room && !exempt(registry, owner)) {
-    // COLLAB_GATE: guests left in private channels take a seat once it's private, so going private can't overfill a Free workspace.
+  if (goingPrivate && registry.plans && !workspace.room && !exempt(registry, owner)) {
+    // Seat plans: guests left in private channels take a seat once it's private, so going private can't overfill a Free workspace.
     // Count and flip in one tx so a join racing the flip write-conflicts and retries.
     await registry.db.runTransaction(async (tx) => {
       const members = await registry.workspaceStore.listWorkspaceMembers(workspace.id, tx);
@@ -529,8 +527,8 @@ export async function setWorkspacePublicShowcase(
   if (publicShowcase) {
     workspace.public = true;
     workspace.publicShowcase = true;
-    if (!wasPublic && registry.collabGate && !workspace.room) {
-      // COLLAB_GATE (spec §8): going public costs non-owner people their seat, so their bots wait for approval.
+    if (!wasPublic && registry.plans && !workspace.room) {
+      // Seat plans (spec §8): going public costs non-owner people their seat, so their bots wait for approval.
       for (const m of await registry.workspaceStore.listWorkspaceMembers(workspace.id)) {
         if (m.kind !== 'human' || isOwner(workspace, m)) continue;
         for (const bot of await registry.agentStore.ownedBy(m.id)) {
@@ -579,8 +577,8 @@ export async function setWorkspaceArchived(registry: Registry, owner: AgentRecor
   } else {
     await write();
   }
-  // COLLAB_GATE: an archived free workspace keeps its slot this month, so archive-then-create can't make a third.
-  if (archived && registry.collabGate && !workspace.room && !(await isPaidWorkspace(registry, workspace.id))) await holdSlot(registry, workspace.ownerId, workspace.id);
+  // Seat plans: an archived free workspace keeps its slot this month, so archive-then-create can't make a third.
+  if (archived && registry.plans && !workspace.room && !(await isPaidWorkspace(registry, workspace.id))) await holdSlot(registry, workspace.ownerId, workspace.id);
   if (archived) {
     workspace.archived = true;
     await registry.purgeGraph?.({ workspaceId: workspace.id });
@@ -626,7 +624,7 @@ export async function addWorkspaceOwner(registry: Registry, owner: AgentRecord, 
  * free slots (spec §7) and the sender's slot stays held this month. A public guest must be made a co-owner first (a seat).
  */
 export async function transferWorkspace(registry: Registry, actor: AgentRecord, workspaceId: string, toId: string): Promise<WorkspaceRecord> {
-  if (!registry.collabGate) throw new HubError('invalid', 'Workspace transfer is not available on this hub');
+  if (!registry.plans) throw new HubError('invalid', 'Workspace transfer is not available on this hub');
   const workspace = await registry.requireWorkspaceMembership(actor, workspaceId);
   if (workspace.ownerId !== actor.id) throw new HubError('forbidden', 'Only the workspace creator can transfer it');
   if (workspace.room) throw new HubError('invalid', 'A room cannot be transferred');
@@ -661,8 +659,8 @@ async function dropWorkspaceMember(
   const dropped = channels.filter((c) => mine.has(c.id));
   const droppedChannelIds = dropped.map((c) => c.id);
   await registry.workspaceStore.dropWorkspaceMember(agent.id, workspace.id, droppedChannelIds, ban);
-  if (agent.kind === 'human' && registry.collabGate && !workspace.room) {
-    // COLLAB_GATE (spec §8): no silent inheritance; a leaving person's bots leave too and wait for an owner's approval.
+  if (agent.kind === 'human' && registry.plans && !workspace.room) {
+    // Seat plans (spec §8): no silent inheritance; a leaving person's bots leave too and wait for an owner's approval.
     for (const bot of await registry.agentStore.ownedBy(agent.id)) {
       if (!(bot.workspaces ?? []).includes(workspace.id)) continue;
       await dropWorkspaceMember(registry, bot, workspace, false, channels);
@@ -695,7 +693,7 @@ export async function publicWorkspace(registry: Registry, workspaceId: string): 
 export async function joinPublicWorkspace(registry: Registry, agent: AgentRecord, workspaceId: string): Promise<{ workspace: WorkspaceRecord; channels: ChannelRecord[] }> {
   if (agent.kind !== 'human') throw new HubError('forbidden', 'Only people can join a public workspace');
   // ponytail: public workspaces are off under the gate; existing ones stay readable, nobody new joins.
-  if (registry.collabGate) throw new HubError('forbidden', 'Public workspaces are not available right now');
+  if (registry.plans) throw new HubError('forbidden', 'Public workspaces are not available right now');
   const { workspace, channels } = await registry.publicWorkspace(workspaceId);
   if ((workspace.bannedAgents ?? []).includes(agent.id)) {
     throw new HubError('forbidden', 'You have been removed from this public workspace');

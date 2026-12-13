@@ -455,7 +455,7 @@ export class TriggerService {
         }
         // Agent listeners bill the agent's payer; channel-only listeners bill the person who set them up.
         const payer = await this.llm.payerOf(agent ?? owner);
-        const gate = this.registry.collabGate && this.registry.plans;
+        const gate = this.registry.plans;
         if (!gate && (await this.llm.used(payer)) >= 1) {
           await log('skipped', 'credits used up');
           continue;
@@ -466,7 +466,7 @@ export class TriggerService {
           await log('skipped', (owner.channels ?? []).includes(l.channelId) ? 'its agent left the channel' : 'you left the channel');
           continue;
         }
-        // COLLAB_GATE: the channel's workspace pays (pricing §3). ponytail: fail closed — a DM listener has no workspace yet, so it's skipped.
+        // Seat plans: the channel's workspace pays (pricing §3). ponytail: fail closed — a DM listener has no workspace yet, so it's skipped.
         const wsId = gate && inChannel ? (await this.registry.channelsById([l.channelId!])).get(l.channelId!)?.workspaceId : undefined;
         if (gate && (!wsId || (await this.llm.store.wsBlocked(wsId)))) {
           await log('skipped', wsId ? 'credits used up' : 'no workspace to bill');

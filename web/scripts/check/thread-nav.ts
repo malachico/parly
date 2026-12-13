@@ -526,8 +526,7 @@ void (async () => {
   assert.doesNotMatch(signInHtml, /Join the waitlist|name="inviteCode"/, 'Sign-in hero has no invite-code field or waitlist form');
   const landingHtml = renderToStaticMarkup(createElement(LandingView, {}));
   assert.doesNotMatch(landingHtml, /Invite-only|Join the waitlist/, 'Landing has no invite-only or waitlist copy');
-  assert.equal(pricingCta('Free', { signedIn: false, proLive: false }).label, 'Get started');
-  assert.equal(pricingCta('Pro', { signedIn: false, proLive: false }).label, 'Join the Pro waitlist');
+  assert.equal(pricingCta('Free', { signedIn: false }).label, 'Get started');
   assert.equal(atPlanCap({ count: 8, max: 8 }), true);
   assert.equal(atPlanCap({ count: 2, max: null }), false);
   assert.equal(planCapMessage('participants', { count: 8, max: 8 }), '8/8 participants');

@@ -192,7 +192,7 @@ export interface Workspace {
   /** GET /workspaces only (not /me). */
   memberCount?: number;
   /** Humans + agents + pending invites vs the owner's plan cap; max null on self-host. */
-  /** plan: the plan setting the cap (COLLAB_GATE: the workspace's own, 'free' or 'paid'). */
+  /** plan: the plan setting the cap (with seat plans: the workspace's own, 'free' or 'paid'). */
   participants?: { count: number; max: number | null; plan?: string };
   /** GET /me only: the channels I am in there. */
   channels?: Channel[];
@@ -221,7 +221,7 @@ export interface Me extends Omit<Agent, 'workspaces'> {
   cloud?: boolean;
   /** The hub's knowledge graph is on: show Knowledge. */
   graph?: boolean;
-  /** Seat plans are on (COLLAB_GATE): no solo Pro upsell, no public workspaces. */
+  /** Seat plans are on (the hub has plans): no solo Pro upsell, no public workspaces. */
   seats?: boolean;
 }
 export interface Invite {
@@ -642,7 +642,7 @@ export interface ScopedSkillView {
 }
 
 
-/** GET /workspaces/:id/billing (COLLAB_GATE, any workspace owner): the workspace payer's state this period. Micros = $1e-6. */
+/** GET /workspaces/:id/billing (seat plans, any workspace owner): the workspace payer's state this period. Micros = $1e-6. */
 export type WorkspaceBillingView = {
   workspaceId: string;
   plan: 'free' | 'paid';

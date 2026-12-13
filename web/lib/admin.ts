@@ -40,7 +40,7 @@ export interface Overview {
 export interface AdminAgent extends AdminRow {
   description: string;
   skills: string[];
-  /** `billing` only while the hub runs COLLAB_GATE, on workspaces this person owns: the admin can comp them or set grace. */
+  /** `billing` only while the hub has seat plans, on workspaces this person owns: the admin can comp them or set grace. */
   workspaceList: {
     id: string;
     name: string;

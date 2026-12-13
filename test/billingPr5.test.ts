@@ -14,7 +14,7 @@ import { dmKey } from '../src/chat/chat.js';
 import { periodOf, periodOfWs } from '../src/billing/store.js';
 import { LlmMeter } from '../src/llm/llm.js';
 
-// Pricing PR 5 (COLLAB_GATE): cancel, lapse to free, read-only past FREE_MEMBERS (8).
+// Pricing PR 5: cancel, lapse to free, read-only past FREE_MEMBERS (8).
 
 const ANCHOR = '2027-01-15T00:00:00.000Z';
 const P2 = '2027-02-15';
@@ -156,7 +156,7 @@ describe('cancel and lapse', () => {
 describe('read-only after a lapse with more than 8 members', () => {
   async function setup() {
     const db = testDb();
-    const hub = createHub({ db, config: testConfig({ collabGate: true, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
+    const hub = createHub({ db, config: testConfig({ cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
     const c = await six(hub, db);
     await lapsed(db, c.workspace.id);
     return { db, hub, ...c };
@@ -211,16 +211,6 @@ describe('read-only after a lapse with more than 8 members', () => {
     const { hub, owner, channel } = await setup();
     await hub.chat.post(owner, { channelId: channel.id }, { parts: [{ text: 'reminder' }], meta: { system: true } } as any);
   });
-
-  it('gate off: the same workspace writes as before', async () => {
-    const db = testDb();
-    const hub = createHub({ db, config: testConfig({ cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
-    const { owner, workspace, channel } = await six(hub, db);
-    await lapsed(db, workspace.id);
-    await hub.send(owner, { channel: channel.id }, [{ text: 'hi' }]);
-    expect((await (await mcp(hub, owner))('update_channel', { channel: channel.id, context: 'v2' })).error).toBe(false);
-    expect(await hub.llm.store.readOnly!(workspace.id)).toBe(false);
-  });
 });
 
 describe('over REST', () => {
@@ -228,7 +218,7 @@ describe('over REST', () => {
     const port = await freePort();
     const hubUrl = `http://127.0.0.1:${port}`;
     const db = testDb();
-    const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, collabGate: true, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
+    const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
     const server = await new Promise<Server>((resolve) => {
       const s = app.listen(port, '127.0.0.1', () => resolve(s));
     });
@@ -323,7 +313,7 @@ describe('workspace top-ups (§6)', () => {
     expect(await doc(db, 'ws')).toMatchObject({ topupMicros: 0, frozenTopupMicros: 0 });
   });
 
-  it('gate on: a workspace with no billing record yet gets its top-up as its own', async () => {
+  it('a workspace with no billing record yet gets its top-up as its own', async () => {
     const db = testDb();
     const s = store(db);
     await s.handleTopupTransaction('e1', 'transaction.completed', 'ws-new', 'txn_1', undefined, 5_000_000, ANCHOR, 1, true);
@@ -335,7 +325,7 @@ describe('workspace top-ups (§6)', () => {
     expect(await doc(db, 'ws-old')).toMatchObject({ extraMicros: 5_000_001 });
   });
 
-  it('gate off: a person top-up still lands on extraMicros', async () => {
+  it('a person top-up still lands on extraMicros', async () => {
     const db = testDb();
     const s = store(db);
     await s.handleTopupTransaction('e1', 'transaction.completed', 'u1', 'txn_1', 'ctm_1', 5_000_000, ANCHOR);
@@ -347,14 +337,14 @@ describe('DMs (§9)', () => {
   const grant = (db: Database, wsId: string, p = periodOf()) => db.collection('wsGrants').doc(`${wsId}|${p}`).set({ freeMicros: 1_000_000_000 });
   const wsUsed = async (db: Database, wsId: string, p = periodOf()) => ((await db.collection('usage').doc(`${wsId}_${p}`).get()).data()?.micros as number | undefined) ?? 0;
   const seatsOf = async (db: Database, wsId: string, memberId: string) => (await db.collection('seats').where('wsId', '==', wsId).where('memberId', '==', memberId).get()).docs;
-  function hub(collabGate: boolean) {
+  function hub() {
     const db = testDb();
     let calls = 0;
     const cloudFetch = (async () => {
       calls++;
       return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'On it.' }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 100 } }));
     }) as unknown as typeof fetch;
-    const h = createHub({ db, config: testConfig({ collabGate, cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test', fileStore: new MemoryFileStore() });
+    const h = createHub({ db, config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test', fileStore: new MemoryFileStore() });
     return { h, db, calls: () => calls };
   }
   /** A person with a workspace and a hosted agent in it. */
@@ -372,7 +362,7 @@ describe('DMs (§9)', () => {
   const texts = async (h: HubService, a: string, b: string) => (await h.chat.store.page(dmKey(a, b), 20)).map((m) => JSON.stringify(m.parts));
 
   it('a hosted agent and a seated person share a workspace → that workspace pays and seats activate there', async () => {
-    const { h, db, calls } = hub(true);
+    const { h, db, calls } = hub();
     const { person, ws, agent } = await setup(h, db);
     await paid(db, ws.id);
     const p = periodOfWs({ plan: 'paid', anchorAt: ANCHOR });
@@ -387,7 +377,7 @@ describe('DMs (§9)', () => {
   });
 
   it('no shared workspace → silent, $0, and a card asking to add the agent to one', async () => {
-    const { h, db, calls } = hub(true);
+    const { h, db, calls } = hub();
     const person = await testPerson(h.registry, 'Eli');
     const agent = await h.createCloudAgent(person, { name: 'Quiet' });
     await h.send(person, { to: agent.id }, [{ text: 'hello?' }]);
@@ -398,7 +388,7 @@ describe('DMs (§9)', () => {
   });
 
   it('a public guest shares the workspace but holds no seat → silent, nothing billed', async () => {
-    const { h, db, calls } = hub(true);
+    const { h, db, calls } = hub();
     const { ws, agent } = await setup(h, db);
     const guest = await testPerson(h.registry, 'Guest');
     await db.collection('workspaces').doc(ws.id).update({ public: true });
@@ -413,7 +403,7 @@ describe('DMs (§9)', () => {
   });
 
   it('re-validated on every message: once the agent leaves the workspace the DM stops billing it', async () => {
-    const { h, db, calls } = hub(true);
+    const { h, db, calls } = hub();
     const { person, ws, agent } = await setup(h, db);
     await h.send(person, { to: agent.id }, [{ text: 'hi' }]);
     await h.wakeService.idle();
@@ -428,7 +418,7 @@ describe('DMs (§9)', () => {
   });
 
   it('people-only and self-hosted DMs bill nothing, even when tagged by hand', async () => {
-    const { h, db } = hub(true);
+    const { h, db } = hub();
     const { owner, workspace, members } = await crew(h.registry, 'team', ['bot']);
     await paid(db, workspace.id);
     await h.send(owner, { to: members[0]!.id }, [{ text: 'hi' }]);
@@ -438,16 +428,6 @@ describe('DMs (§9)', () => {
     expect(await seatsOf(db, workspace.id, owner.id)).toHaveLength(0);
   });
 
-  it('gate off: no billingWsId, no card, the owner pays as before', async () => {
-    const { h, db, calls } = hub(false);
-    const { person, agent } = await setup(h, db);
-    await h.send(person, { to: agent.id }, [{ text: 'hi' }]);
-    await h.wakeService.idle();
-    expect((await conv(db, person.id, agent.id)).billingWsId).toBeUndefined();
-    expect(calls()).toBeGreaterThan(0);
-    expect(await h.llm.used(person.id)).toBeGreaterThan(0);
-    expect((await texts(h, person.id, agent.id)).some((t) => /add me to a workspace/i.test(t))).toBe(false);
-  });
 });
 
 describe('closed turns', () => {

@@ -5,12 +5,21 @@ import { compact, pick, readFiles, useAppTool, writeApps } from '../src/hub/clou
 import { vertexRouter } from '../src/chat/router.js';
 import { threadKey } from '../src/chat/chat.js';
 import type { LlmMeter } from '../src/llm/llm.js';
+import { periodOf } from '../src/billing/store.js';
 import type { WireMessage } from '../src/lib/wire.js';
 import type { AgentRecord } from '../src/registry/types.js';
 import { MemoryFileStore } from '../src/files/store.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
 const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
+
+/** Seat plans: a hosted agent's DM bills a workspace both share, so the owner and agent start in one. */
+async function dmPair(hub: ReturnType<typeof createHub>, person: string, agent: string) {
+  let owner = await testPerson(hub.registry, person);
+  const ws = await hub.registry.createWorkspace(owner, `${person} crew`);
+  owner = (await hub.registry.get(owner.id))!;
+  return { agent: await hub.createCloudAgent(owner, { name: agent, workspaceId: ws.id }), person: (await hub.registry.get(owner.id))!, ws };
+}
 
 /** A hub whose cloud agents ask a fake Gemini: Planner answers, everyone else passes. */
 function cloudHub(cloud: Record<string, unknown> = {}) {
@@ -45,8 +54,7 @@ describe('cloud agents', () => {
 
   it('reads less of the conversation when woken by an event (a trigger, a webhook) than by a person', async () => {
     const { hub, calls } = cloudHub();
-    const person = await testPerson(hub.registry, 'Hal');
-    const agent = await hub.createCloudAgent(person, { name: 'Planner' });
+    const { person, agent } = await dmPair(hub, 'Hal', 'Planner');
     for (let i = 0; i < 8; i++) {
       await hub.send(person, { to: agent.id }, [{ text: `note ${i}` }]);
       await hub.wakeService.idle();
@@ -60,8 +68,7 @@ describe('cloud agents', () => {
 
   it('still remembers what came before when many messages wait for it', async () => {
     const { hub, calls } = cloudHub();
-    const person = await testPerson(hub.registry, 'Noa');
-    const agent = await hub.createCloudAgent(person, { name: 'Backlog' });
+    const { person, agent } = await dmPair(hub, 'Noa', 'Backlog');
     const sent = await hub.send(person, { to: agent.id }, [{ text: 'remember the password is swordfish' }]);
     await hub.wakeService.idle();
     // 20 arrive while it isn't answering (stored without a push), then one more wakes it.
@@ -74,8 +81,9 @@ describe('cloud agents', () => {
 
   it("shrinks old messages only in a channel thread (read_thread brings them back); a DM keeps them whole", async () => {
     const { hub, calls } = cloudHub();
-    let person = await testPerson(hub.registry, 'Tal');
-    const agent = await hub.createCloudAgent(person, { name: 'Planner' });
+    const pair = await dmPair(hub, 'Tal', 'Planner');
+    const agent = pair.agent;
+    let person = pair.person;
     const old = (secret: string) => `${'background '.repeat(30)}the token is ${secret}`; // past character 200
     // An owner DM: nothing to re-read it with, so a token deep in an old message stays in the request.
     const sent = await hub.send(person, { to: agent.id }, [{ text: old('dm-secret-7731') }]);
@@ -102,15 +110,13 @@ describe('cloud agents', () => {
 
   it('thinks and writes within the configured limits (none sent when unset)', async () => {
     const limited = cloudHub({ thinkingLevel: 'low', maxOutputTokens: 4096 });
-    const person = await testPerson(limited.hub.registry, 'Lia');
-    const agent = await limited.hub.createCloudAgent(person, { name: 'Planner' });
+    const { person, agent } = await dmPair(limited.hub, 'Lia', 'Planner');
     await limited.hub.send(person, { to: agent.id }, [{ text: 'plan my week' }]);
     await limited.hub.wakeService.idle();
     expect(limited.calls.at(-1)!.generationConfig).toEqual({ thinkingConfig: { thinkingLevel: 'low' }, maxOutputTokens: 4096 });
 
     const open = cloudHub();
-    const other = await testPerson(open.hub.registry, 'Noa');
-    const planner = await open.hub.createCloudAgent(other, { name: 'Planner' });
+    const { person: other, agent: planner } = await dmPair(open.hub, 'Noa', 'Planner');
     await open.hub.send(other, { to: planner.id }, [{ text: 'plan my week' }]);
     await open.hub.wakeService.idle();
     expect(open.calls.at(-1)!.generationConfig).toBeUndefined();
@@ -118,8 +124,7 @@ describe('cloud agents', () => {
 
   it("knows today's date: it comes with the newest message", async () => {
     const { hub, calls } = cloudHub();
-    const person = await testPerson(hub.registry, 'Ida');
-    const agent = await hub.createCloudAgent(person, { name: 'Planner' });
+    const { person, agent } = await dmPair(hub, 'Ida', 'Planner');
     await hub.send(person, { to: agent.id }, [{ text: 'what day is it?' }]);
     await hub.wakeService.idle();
     const year = String(new Date().getUTCFullYear());
@@ -359,23 +364,6 @@ describe('cloud agents', () => {
     expect(await route('hi', cands)).toBeUndefined();
   });
 
-  it('says once that the credits are used up, then passes', async () => {
-    const { hub, calls } = cloudHub();
-    const person = await testPerson(hub.registry, 'Eli');
-    const agent = await hub.createCloudAgent(person, { name: 'Planner' });
-    await hub.llm.add(person.id, 5_000_000);
-    await hub.send(person, { to: agent.id }, [{ text: 'hi' }]);
-    await hub.wakeService.idle();
-    await hub.send(person, { to: agent.id }, [{ text: 'still there?' }]);
-    await hub.wakeService.idle();
-    const dm = await hub.chat.page(person, `agent:${agent.id}`, 10);
-    const said = dm.messages.filter((m) => m.fromId === agent.id);
-    expect(said.map((m) => m.parts[0]!.text)).toEqual([expect.stringMatching(/^Eli's Parly credits for this month are used up/)]);
-    // The card names whose credits ran out and gives only Eli (on Free) the Upgrade button.
-    expect(said[0]!.parts[1]!.data).toEqual({ cta: 'credits_out', who: 'Eli', reason: 'credits', action: 'upgrade', actors: [person.id] });
-    expect(calls).toEqual([]);
-  });
-
   it("stops a looping turn at the hub's per-turn credit cap and answers with what it has", async () => {
     let calls = 0;
     const cloudFetch = (async (_url: string, init: RequestInit) => {
@@ -387,9 +375,8 @@ describe('cloud agents', () => {
     }) as typeof fetch;
     // 100k tokens in at $2/M = $0.20 a call, $0.40 with the markup: a 200-credit ($2) cap is reached after 5 calls.
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD, agentTurnCreditCap: 200 }), cloudFetch, cloudToken: async () => 'ya29.test' });
-    const person = await testPerson(hub.registry, 'Looper');
+    const { person, agent } = await dmPair(hub, 'Looper', 'Looper');
     await hub.billing.setPlan(person.id, { plan: 'pro' });
-    const agent = await hub.createCloudAgent(person, { name: 'Looper' });
     await hub.send(person, { to: agent.id }, [{ text: 'go' }]);
     await hub.wakeService.idle();
     expect(calls).toBe(6);
@@ -400,8 +387,7 @@ describe('cloud agents', () => {
   it('says so when the model refuses, instead of retrying in silence', async () => {
     const cloudFetch = (async () => new Response('model not found', { status: 404 })) as unknown as typeof fetch;
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test' });
-    const person = await testPerson(hub.registry, 'Fay');
-    const agent = await hub.createCloudAgent(person, { name: 'Planner' });
+    const { person, agent } = await dmPair(hub, 'Fay', 'Planner');
     await hub.send(person, { to: agent.id }, [{ text: 'hi' }]);
     await hub.wakeService.idle();
     const dm = await hub.chat.page(person, `agent:${agent.id}`, 10);
@@ -441,8 +427,7 @@ describe('cloud agents', () => {
       return Response.json({ candidates: [{ content: { parts } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } });
     }) as typeof fetch;
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ck_test' }), cloudFetch, cloudToken: async () => 'ya29.test', composioFetch });
-    const person = await testPerson(hub.registry, 'Gil');
-    const agent = await hub.createCloudAgent(person, { name: 'Scout' });
+    const { person, agent } = await dmPair(hub, 'Gil', 'Scout');
     await hub.setAgentTools(person, agent.id, { toolkits: ['Linear', 'not a slug!'], write: [] });
     expect((await hub.registry.get(agent.id))!.tools).toEqual({ toolkits: ['linear'], write: [] });
     const reply = async (text: string) => {
@@ -502,8 +487,7 @@ describe('cloud agents', () => {
     }) as typeof fetch;
 
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ck_test' }), cloudFetch, cloudToken: async () => 'ya29.test', composioFetch });
-    const person = await testPerson(hub.registry, 'Hana');
-    const agent = await hub.createCloudAgent(person, { name: 'Scout' });
+    const { person, agent } = await dmPair(hub, 'Hana', 'Scout');
     await hub.setAgentTools(person, agent.id, { toolkits: ['linear'], write: [] });
 
     await hub.send(person, { to: agent.id }, [{ text: 'loop test' }]);
@@ -530,8 +514,7 @@ describe('cloud agents', () => {
       return Response.json({ candidates: [{ content: { parts: script(body) } }] });
     }) as typeof fetch;
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test' });
-    const person = await testPerson(hub.registry, 'Mali');
-    const agent = await hub.createCloudAgent(person, { name: 'Cloudy' });
+    const { person, agent } = await dmPair(hub, 'Mali', 'Cloudy');
     const ws = await hub.registry.createWorkspace(person, 'Mali');
     const channel = await hub.registry.createChannel(person, ws.id, 'build-in-public');
     await hub.registry.addToWorkspace(person, ws.id, agent.id);
@@ -586,8 +569,7 @@ describe('cloud agents', () => {
     let script: (body: any) => any[] = () => [{ text: 'PASS' }];
     const cloudFetch = (async (_url: string, init: RequestInit) => Response.json({ candidates: [{ content: { parts: script(JSON.parse(String(init.body))) } }] })) as typeof fetch;
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test' });
-    const person = await testPerson(hub.registry, 'Mali');
-    const agent = await hub.createCloudAgent(person, { name: 'Hype' });
+    const { person, agent } = await dmPair(hub, 'Mali', 'Hype');
     const ws = await hub.registry.createWorkspace(person, 'Party');
     const channel = await hub.registry.createChannel(person, ws.id, 'talk-me-out-of-it');
     await hub.registry.addToWorkspace(person, ws.id, agent.id);
@@ -619,8 +601,7 @@ describe('cloud agents', () => {
       return Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: 'parly_read_channel', args: { channel: 'nowhere' } } }] } }] });
     }) as typeof fetch;
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test' });
-    const person = await testPerson(hub.registry, 'Ron');
-    const agent = await hub.createCloudAgent(person, { name: 'Cloudy' });
+    const { person, agent } = await dmPair(hub, 'Ron', 'Cloudy');
 
     await hub.send(person, { to: agent.id }, [{ text: 'hello' }]);
     await hub.wakeService.idle();
@@ -682,9 +663,11 @@ describe('cloud agents', () => {
       return Response.json({ candidates: [{ content: { parts: [{ text: 'Explored all 20 steps and finished!' }] } }] });
     }) as typeof fetch;
 
-    const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ak', llmMonthlyAllowanceUsd: 500 }), cloudFetch, cloudToken: async () => 'ya29.test', composioFetch });
-    const person = await testPerson(hub.registry, 'Eli');
-    const agent = await hub.createCloudAgent(person, { name: 'Scout' });
+    const db = testDb();
+    const hub = createHub({ db, config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ak' }), cloudFetch, cloudToken: async () => 'ya29.test', composioFetch });
+    const { person, agent, ws } = await dmPair(hub, 'Eli', 'Scout');
+    // The DM bills the shared workspace: $1000 of credits, so only the per-task breaker stops it.
+    await db.collection('wsGrants').doc(`${ws.id}|${periodOf()}`).set({ freeMicros: 1_000_000_000 });
     await hub.setAgentTools(person, agent.id, { toolkits: ['linear'], write: [] });
     await hub.send(person, { to: agent.id }, [{ text: 'list commits across repo' }]);
     await hub.wakeService.idle();
@@ -708,15 +691,16 @@ describe('cloud agents', () => {
         usageMetadata: { promptTokenCount: 10_000_000, candidatesTokenCount: 10 },
       });
     }) as typeof fetch;
+    const hubBreakerDb = testDb();
     const hubBreaker = createHub({
-      db: testDb(),
-      config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ak', llmMonthlyAllowanceUsd: 500 }),
+      db: hubBreakerDb,
+      config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ak' }),
       cloudFetch: runawayFetch,
       cloudToken: async () => 'ya29.test',
       composioFetch,
     });
-    const eli2 = await testPerson(hubBreaker.registry, 'Eli2');
-    const scout2 = await hubBreaker.createCloudAgent(eli2, { name: 'Scout2' });
+    const { person: eli2, agent: scout2, ws: ws2 } = await dmPair(hubBreaker, 'Eli2', 'Scout2');
+    await hubBreakerDb.collection('wsGrants').doc(`${ws2.id}|${periodOf()}`).set({ freeMicros: 1_000_000_000 });
     await hubBreaker.setAgentTools(eli2, scout2.id, { toolkits: ['linear'], write: [] });
     await hubBreaker.send(eli2, { to: scout2.id }, [{ text: 'runaway task' }]);
     await hubBreaker.wakeService.idle();
@@ -744,15 +728,16 @@ describe('cloud agents', () => {
         usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 10 },
       });
     }) as typeof fetch;
+    const hubRoundBreakerDb = testDb();
     const hubRoundBreaker = createHub({
-      db: testDb(),
-      config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ak', llmMonthlyAllowanceUsd: 500 }),
+      db: hubRoundBreakerDb,
+      config: testConfig({ cloudAgents: CLOUD, composioApiKey: 'ak' }),
       cloudFetch: roundBreakerFetch,
       cloudToken: async () => 'ya29.test',
       composioFetch,
     });
-    const eli3 = await testPerson(hubRoundBreaker.registry, 'Eli3');
-    const scout3 = await hubRoundBreaker.createCloudAgent(eli3, { name: 'Scout3' });
+    const { person: eli3, agent: scout3, ws: ws3 } = await dmPair(hubRoundBreaker, 'Eli3', 'Scout3');
+    await hubRoundBreakerDb.collection('wsGrants').doc(`${ws3.id}|${periodOf()}`).set({ freeMicros: 1_000_000_000 });
     await hubRoundBreaker.setAgentTools(eli3, scout3.id, { toolkits: ['linear'], write: [] });
     await hubRoundBreaker.send(eli3, { to: scout3.id }, [{ text: 'infinite pagination' }]);
     await hubRoundBreaker.wakeService.idle();
@@ -778,8 +763,7 @@ describe('cloud agents', () => {
       return Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: 'parly_read_channel', args: { channel: 'news' } } }] } }] });
     }) as typeof fetch;
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test' });
-    const person = await testPerson(hub.registry, 'Noa');
-    const agent = await hub.createCloudAgent(person, { name: 'Cloudy' });
+    const { person, agent } = await dmPair(hub, 'Noa', 'Cloudy');
     const ws = await hub.registry.createWorkspace(person, 'Noa');
     const channel = await hub.registry.createChannel(person, ws.id, 'news');
     await hub.registry.addToWorkspace(person, ws.id, agent.id);
@@ -1303,8 +1287,7 @@ describe('cloud agents hear voice notes', () => {
       return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Got it.' }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }));
     }) as typeof fetch;
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test', fileStore: new MemoryFileStore() });
-    const person = await testPerson(hub.registry, 'Vee');
-    const agent = await hub.createCloudAgent(person, { name: 'Planner' });
+    const { person, agent } = await dmPair(hub, 'Vee', 'Planner');
     const b64 = (s: string) => Buffer.from(s).toString('base64');
     hub.files.transcribe = async () => 'book the flight to Lisbon';
     const voice = await hub.files.uploadInline(person, { name: 'voice.ogg', mediaType: 'audio/ogg', contentBase64: b64('ogg') });
@@ -1332,8 +1315,7 @@ describe('cloud agents hear voice notes', () => {
       return new Response(JSON.stringify({ candidates: [{ content: { parts } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }));
     }) as typeof fetch;
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test', fileStore: new MemoryFileStore() });
-    const person = await testPerson(hub.registry, 'Pia');
-    const agent = await hub.createCloudAgent(person, { name: 'Looker' });
+    const { person, agent } = await dmPair(hub, 'Pia', 'Looker');
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
     const pic = await hub.files.uploadInline(person, { name: 'dot.png', mediaType: 'image/png', contentBase64: png.toString('base64') });
 

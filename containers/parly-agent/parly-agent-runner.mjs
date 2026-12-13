@@ -174,7 +174,7 @@ export async function runZeroClawTurn(cfg, workspace, deps = {}) {
 
   const configDir = deps.configDir || path.join("/run/parly/agents", cfg.agentId, "zeroclaw");
   fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
-  // Under the hub's COLLAB_GATE each item carries the turn the hub minted for its conversation, and the model proxy takes
+  // On a hub with seat plans each item carries the turn the hub minted for its conversation, and the model proxy takes
   // only that: so one run per turn, each billed to its own conversation's workspace, and the turn closed when its run ends.
   let groups = [itemsText];
   try {

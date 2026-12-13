@@ -4,7 +4,7 @@ import { createApp } from '../src/app.js';
 import { MemoryFileStore } from '../src/files/store.js';
 import { freePort, newAgentOverHttp, testConfig, testDb } from './helpers.js';
 
-// Pricing PR 7 (COLLAB_GATE): the workspace billing view every owner reads.
+// Pricing PR 7: the workspace billing view every owner reads.
 
 const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 
@@ -13,7 +13,7 @@ describe('workspace billing view', () => {
     const port = await freePort();
     const hubUrl = `http://127.0.0.1:${port}`;
     const db = testDb();
-    const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, collabGate: true, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
+    const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
     const server = await new Promise<Server>((resolve) => {
       const s = app.listen(port, '127.0.0.1', () => resolve(s));
     });

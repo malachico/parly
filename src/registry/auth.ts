@@ -97,7 +97,7 @@ export async function personFor(registry: Registry, verified: GoogleProfile, cli
   let agent = await findPerson(registry, profile);
   let created = false;
   if (!agent) {
-    if (registry.collabGate && registry.plans && isDisposable(domainOf(profile.email))) throw new HubError('forbidden', 'Sign up with a permanent email address');
+    if (registry.plans && isDisposable(domainOf(profile.email))) throw new HubError('forbidden', 'Sign up with a permanent email address');
     agent = await createGoogleHuman(registry, profile.email, profile.name, clientIp);
     created = true;
   }
@@ -154,7 +154,7 @@ export async function setupOwner(registry: Registry, input: { setupSecret?: stri
 /** Self-hosted: anyone signs up with email + password. */
 export async function signUpWithPassword(registry: Registry, input: { email?: string; name?: string; password?: string }, clientIp?: string) {
   // §11: the hosted hub signs up with Google only.
-  if (registry.collabGate && registry.plans) throw new HubError('forbidden', 'Sign up with Google');
+  if (registry.plans) throw new HubError('forbidden', 'Sign up with Google');
   await requirePasswordLogin(registry, clientIp);
   const email = normalizeEmail(String(input.email ?? ''));
   checkPassword(input.password);
@@ -303,10 +303,10 @@ async function applyInvites(registry: Registry, agent: AgentRecord, created = fa
   live.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const mine = new Set(agent.workspaces ?? []);
   let workspaceIds = [...new Set(live.map((i) => i.workspaceId))].filter((id) => !mine.has(id));
-  if (registry.collabGate && workspaceIds.length) {
+  if (registry.plans && workspaceIds.length) {
     const joinable = new Set<string>();
     for (const ws of await registry.workspaceStore.getWorkspaces(workspaceIds)) {
-      // COLLAB_GATE: the invite already holds its seat, so accepting is net zero; only an over-full workspace (old 30-day
+      // Seat plans: the invite already holds its seat, so accepting is net zero; only an over-full workspace (old 30-day
       // invites from before the gate) keeps it pending.
       // ponytail: skipped silently, no notice; the pre-gate invites drain within 30 days.
       const usage = await registryWorkspaces.workspaceUsage(registry, ws);
@@ -328,7 +328,7 @@ async function applyInvites(registry: Registry, agent: AgentRecord, created = fa
   agent.workspaces = [...new Set([...(agent.workspaces ?? []), ...workspaceIds])];
 }
 
-/** COLLAB_GATE: tells `ws`'s owners once that `person` couldn't domain-join because the workspace is full. */
+/** Seat plans: tells `ws`'s owners once that `person` couldn't domain-join because the workspace is full. */
 async function notifyDomainFull(registry: Registry, ws: WorkspaceRecord, person: AgentRecord, max: number): Promise<void> {
   // ponytail: the dedupe marker reuses the claims collection and is never released, so a failed mail isn't retried.
   try {
@@ -364,8 +364,8 @@ async function applyDomainJoins(registry: Registry, agent: AgentRecord, created 
       });
     } catch (e) {
       if (!(e instanceof PlanLimitError)) throw e;
-      if (registry.collabGate && e.info.limit === 'participants') await notifyDomainFull(registry, ws, agent, e.info.max);
-      continue; // A full workspace is skipped (with the gate on, its owners hear about it once).
+      if (registry.plans && e.info.limit === 'participants') await notifyDomainFull(registry, ws, agent, e.info.max);
+      continue; // A full workspace is skipped (with seat plans, its owners hear about it once).
     }
     if (refer.referredBy) agent.referredBy = refer.referredBy;
     agent.workspaces = [...(agent.workspaces ?? []), ws.id];
@@ -376,8 +376,8 @@ async function applyDomainJoins(registry: Registry, agent: AgentRecord, created 
 export async function ensureHomeWorkspace(registry: Registry, agent: AgentRecord): Promise<void> {
   const active = (await registry.workspacesOf(agent)).filter((w) => !w.archived && !w.room);
   if (active.length > 0) return;
-  // COLLAB_GATE: the home workspace takes a free slot; with none left this month (all given away) there is no home.
-  if (!registry.collabGate) return void (await registry.createWorkspace(agent, registryWorkspaces.homeWorkspaceName(agent.name), { unchecked: true }));
+  // Seat plans: the home workspace takes a free slot; with none left this month (all given away) there is no home.
+  if (!registry.plans) return void (await registry.createWorkspace(agent, registryWorkspaces.homeWorkspaceName(agent.name), { unchecked: true }));
   await registry.createWorkspace(agent, registryWorkspaces.homeWorkspaceName(agent.name)).catch((e) => {
     if (!(e instanceof PlanLimitError)) throw e;
   });

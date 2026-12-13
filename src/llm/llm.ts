@@ -155,7 +155,7 @@ export class LlmMeter {
     return { cta: 'credits_out', who: payerName, reason, action: plan === 'free' ? 'upgrade' : 'topup', actors: [payerId] };
   }
 
-  /** Under COLLAB_GATE, a blocked workspace's stop: its name, and a card whose button its owners see (Upgrade on Free, else Add credits). */
+  /** With seat plans, a blocked workspace's stop: its name, and a card whose button its owners see (Upgrade on Free, else Add credits). */
   async wsCreditsOut(wsId: string): Promise<{ text: string; card: CreditsOutCard }> {
     const ws = await this.store.workspace(wsId);
     const name = ws?.name ?? 'This workspace';
@@ -285,7 +285,7 @@ export class LlmMeter {
     await Promise.all(writes);
   }
 
-  /** Under COLLAB_GATE: a model call billed to its workspace (pricing §3); the agent's own stats as before. */
+  /** With seat plans: a model call billed to its workspace (pricing §3); the agent's own stats as before. */
   async addWs(wsId: string, cost: number, agent: { id: string; usage: LlmUsage }): Promise<void> {
     const micros = markedUpMicros(cost);
     const at = new Date();

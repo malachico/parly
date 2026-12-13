@@ -9,7 +9,6 @@ import { Billing } from '../src/billing/billing.js';
 import { paygBilledMicros, SEAT_CREDIT_MICROS } from '../src/billing/store.js';
 import type { Database } from '../src/db/types.js';
 import type { AgentRecord } from '../src/registry/types.js';
-import { chargeSeats } from '../src/billing/seats.js';
 import { crew, testConfig, testDb, testPerson } from './helpers.js';
 
 // Seats (pricing PR 3, §15): one seat per active member per paid period, charged in arrears.
@@ -89,7 +88,7 @@ describe('seats', () => {
     const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
     async function setup() {
       const db = testDb();
-      const hub = createHub({ db, config: testConfig({ collabGate: true, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
+      const hub = createHub({ db, config: testConfig({ cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
       const c = await crew(hub.registry, 'team', ['bot']);
       // Real clock: an anniversary in the past, so "now" is inside some paid period.
       await paid(db, c.workspace.id, { anchorAt: '2026-01-01T00:00:00.000Z' });
@@ -107,17 +106,6 @@ describe('seats', () => {
       };
       return { db, hub, ...c, bot: c.members[0]!, seats, mcp };
     }
-
-    it('with the gate off, activity takes no seat and the sweep neither charges nor lapses', async () => {
-      const db = testDb();
-      const hub = createHub({ db, config: testConfig({ cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
-      const { owner, workspace, channel } = await crew(hub.registry, 'team', ['bot']);
-      await paid(db, workspace.id, { anchorAt: '2026-01-01T00:00:00.000Z', failedAt: '2026-01-02T00:00:00.000Z' });
-      await hub.send(owner, { channel: channel.id }, [{ text: 'hi' }]);
-      expect((await db.collection('seats').where('wsId', '==', workspace.id).get()).docs).toHaveLength(0);
-      expect(await chargeSeats(hub)).toBe(0);
-      expect((await db.collection('billing').doc(workspace.id).get()).data()?.plan).toBe('paid');
-    });
 
     it('a post takes a seat; a public workspace guest takes none', async () => {
       const { hub, owner, workspace, channel, seats } = await setup();

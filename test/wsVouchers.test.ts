@@ -4,7 +4,7 @@ import { createApp } from '../src/app.js';
 import { Admin } from '../src/admin/admin.js';
 import { freePort, httpCaller, testConfig, testDb, testPerson } from './helpers.js';
 
-// Workspace vouchers (COLLAB_GATE): admin-made codes an owner redeems for credits or free months.
+// Workspace vouchers: admin-made codes an owner redeems for credits or free months.
 
 const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 
@@ -14,7 +14,7 @@ async function setup() {
   const db = testDb();
   const port = await freePort();
   const hubUrl = `http://127.0.0.1:${port}`;
-  const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, collabGate: true, cloudAgents: CLOUD }) });
+  const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, cloudAgents: CLOUD }) });
   const server = await new Promise<Server>((resolve) => {
     const s = app.listen(port, '127.0.0.1', () => resolve(s));
   });

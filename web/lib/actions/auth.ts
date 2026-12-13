@@ -164,7 +164,7 @@ export async function adminSetFlag(key: string, on: boolean) {
   redirect('/admin/flags');
 }
 
-/** Comps a workspace (paid limits and seats, nothing billed) or sets it back to free, optionally with a grace date (COLLAB_GATE, super admins). */
+/** Comps a workspace (paid limits and seats, nothing billed) or sets it back to free, optionally with a grace date (seat plans, super admins). */
 export async function adminSetWorkspacePlan(agentId: string, wsId: string, form: FormData) {
   const back = adminAgentHref(agentId);
   const grace = field(form, 'now') ? 'now' : field(form, 'graceUntil');

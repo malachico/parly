@@ -8,16 +8,16 @@ import { HubError } from '../src/lib/errors.js';
 import { isReadOnly } from '../src/registry/workspaces.js';
 import { freePort, httpCaller, testConfig, testDb, testPerson } from './helpers.js';
 
-// Admin comp / grace for workspaces (COLLAB_GATE only): comp is paid limits and seats with nothing billed in Paddle.
+// Admin comp / grace for workspaces: comp is paid limits and seats with nothing billed in Paddle.
 
 const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 const IN_P2 = new Date('2027-02-20T00:00:00Z');
 const doc = async (db: ReturnType<typeof testDb>, id: string) => (await db.collection('billing').doc(id).get()).data() as Record<string, unknown> | undefined;
 const err = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as HubError);
 
-function setup(collabGate = true) {
+function setup(plans = true) {
   const db = testDb();
-  const hub = createHub({ db, config: testConfig({ collabGate, cloudAgents: CLOUD }) });
+  const hub = createHub({ db, config: testConfig(plans ? { cloudAgents: CLOUD } : {}) });
   return { db, hub, admin: new Admin(db, hub) };
 }
 
@@ -120,7 +120,7 @@ describe('Admin.addWorkspaceCredits', () => {
 });
 
 describe('Admin.setWorkspacePlan', () => {
-  it('is refused while the collaboration gate is off', async () => {
+  it('is refused on a hub without plans', async () => {
     const { hub, admin } = setup(false);
     const owner = await testPerson(hub.registry);
     const ws = await hub.registry.createWorkspace(owner, 'w');
@@ -173,7 +173,7 @@ describe('POST /admin/workspaces/:id/billing', () => {
     onTestFinished(() => void delete process.env.SUPER_ADMIN_EMAILS);
     const port = await freePort();
     const hubUrl = `http://127.0.0.1:${port}`;
-    const { app, hub } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, collabGate: true, cloudAgents: CLOUD }) });
+    const { app, hub } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, cloudAgents: CLOUD }) });
     const server = await new Promise<Server>((resolve) => {
       const s = app.listen(port, '127.0.0.1', () => resolve(s));
     });
@@ -228,7 +228,7 @@ describe('POST /admin/workspaces/:id/credits', () => {
     onTestFinished(() => void delete process.env.SUPER_ADMIN_EMAILS);
     const port = await freePort();
     const hubUrl = `http://127.0.0.1:${port}`;
-    const { app, hub } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, collabGate: true, cloudAgents: CLOUD }) });
+    const { app, hub } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, cloudAgents: CLOUD }) });
     const server = await new Promise<Server>((resolve) => {
       const s = app.listen(port, '127.0.0.1', () => resolve(s));
     });

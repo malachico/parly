@@ -92,7 +92,7 @@ interface CallContext {
   args?: unknown;
   /** Set by manager() when an OAuth bot acts for its owner; recorded only if the tool succeeds. */
   delegated?: { action: string; person: AgentRecord; via: AgentRecord };
-  /** COLLAB_GATE §10: the read-only check ran for this call. */
+  /** Seat plans §10: the read-only check ran for this call. */
   writable?: boolean;
 }
 

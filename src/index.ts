@@ -24,7 +24,7 @@ const sweep = setInterval(() => {
   void hub.wakeService.wakeSweep().catch((err) => console.error('wake sweep failed', err));
   // Scheduled messages too; POST /tick (a scheduler job) covers the minutes no instance is awake.
   void hub.scheduleService.runSchedules().catch((err) => console.error('scheduled messages failed', err));
-  // COLLAB_GATE: last period's seats, charged on each paid workspace's anniversary (logs its own errors).
+  // Seat plans: last period's seats, charged on each paid workspace's anniversary (logs its own errors).
   void chargeSeats(hub);
 }, config.wakeSweepMs);
 sweep.unref();

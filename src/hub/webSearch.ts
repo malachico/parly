@@ -5,7 +5,7 @@ import { generate, vertexProject } from '../lib/vertex.js';
 interface WebSearchBilling {
   payer: string;
   agentId: string;
-  /** Under COLLAB_GATE: the conversation's workspace pays instead of `payer`. */
+  /** With seat plans: the conversation's workspace pays instead of `payer`. */
   wsId?: string;
   meterOpts?: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string };
 }

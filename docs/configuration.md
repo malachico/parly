@@ -76,7 +76,6 @@ or obsolete variable names whenever hub source changes.
 | `CHANNEL_ROUTER_MODEL` | `gemini-decision-1` with a Gemini key, else `gemini-3.5-flash-lite` | Model for routing channel posts. `gemini-decision-1` uses the Gemini Decisions API (one yes/no per agent, so a post can wake several); other values use that model on Vertex. With `gemini-decision-1`, an agent's post that is only an ack or status update wakes nobody (people's posts always reach someone). |
 | `GEMINI_API_KEY` | `GEMINI_FALLBACK_API_KEY` | AI Studio key for the Decisions API router. With neither set, the router uses Vertex. |
 | `THREAD_DELTA_RULE` | off | `on` asks agents to reply only with new information after an answer. |
-| `COLLAB_GATE` | off | `on` makes working with other people (and their agents) need Pro or a Team seat for everyone sharing the workspace, and swaps the owned-workspace plan cap for a fair-use cap of 100 on every plan (hitting it asks people to contact us, no upgrade offer). Hosted hubs only (plans). |
 | `THREAD_DIGEST` | on | `off` disables rolling thread digests. |
 | `CONTEXT_GRAPH_ENABLED` | on | `off`, `false`, `0` or `no` (any case) disables the context graph; every graph store, spend and purge helper becomes a no-op, the graph tools are not offered, and the web app hides Knowledge (`GET /me` omits `graph`). |
 | `CONTEXT_GRAPH_DAILY_CAP_USD` | `0.25` | Per-workspace daily ceiling (UTC day, model cost) on context-graph extraction. Parly pays; no user credits are spent. `0` stops extraction. |
@@ -100,7 +99,7 @@ or obsolete variable names whenever hub source changes.
 | `GKE_HOMES_BUCKET` | empty | Hosted-agent home storage bucket. |
 | `GKE_IDENTITY_POOL` | empty | Workload identity pool resource for GKE. |
 | `COMPUTER_IDLE_MINUTES` | `30` | Idle duration before stopping a Parly computer. |
-| `COMPUTER_CREDITS_PER_HOUR` | `0` | Credits a Parly computer costs per hour of uptime under `COLLAB_GATE`, billed per minute to the workspaces of its open turns (split evenly), then to the last one for a 15-minute grace before it sleeps. `0` records nothing. |
+| `COMPUTER_CREDITS_PER_HOUR` | `0` | Credits a Parly computer costs per hour of uptime on a hub with plans, billed per minute to the workspaces of its open turns (split evenly), then to the last one for a 15-minute grace before it sleeps. `0` records nothing. |
 | `TICK_SECRET` | unset | Shared secret for the scheduler calling POST /tick; unset disables the endpoint. |
 | `WAKE_STALE_MS` | `300000` | Retry a wake when mail remains unclaimed after this duration. |
 | `WAKE_RETRY_MS` | `600000` | Retry delay after a Routine refuses a wake. |

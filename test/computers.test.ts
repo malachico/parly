@@ -156,9 +156,9 @@ describe('Parly computers', () => {
     expect(await createHub({ db, config: testConfig() }).canHire()).toBe(false);
   });
 
-  it('with COLLAB_GATE, an agent with its own computer needs a paid workspace, whatever the person is on', async () => {
+  it('with seat plans, an agent with its own computer needs a paid workspace, whatever the person is on', async () => {
     const db = testDb();
-    const hub = createHub({ db, config: testConfig({ vertex: VERTEX, cloudAgents: VERTEX, collabGate: true }), computerDriver: fakeDriver().driver });
+    const hub = createHub({ db, config: testConfig({ vertex: VERTEX, cloudAgents: VERTEX }), computerDriver: fakeDriver().driver });
     const { owner, workspace } = await crew(hub.registry, 'comp-hire-free', []);
     const msg = 'Agents with their own computer need a paid workspace. Upgrade this workspace in its Billing settings.';
     await expect(hub.hire(owner, 'Atlas')).rejects.toThrow('Hire it from a paid workspace (pass `workspace`).');

@@ -48,7 +48,7 @@ export interface ConversationDoc {
    * Channels: not stored (the registry's membership is).
    */
   participants: string[];
-  /** DMs with a hosted agent (PR5, COLLAB_GATE): the workspace whose seat and credits the DM bills. */
+  /** DMs with a hosted agent (PR5, seat plans): the workspace whose seat and credits the DM bills. */
   billingWsId?: string;
   /** DMs: both sides' names, so the conversation still shows who it was with once one side is gone. */
   names?: Record<string, string>;

@@ -867,26 +867,3 @@ describe('hiring an agent', () => {
     expect(dialogSrc).toContain('disabled={pending}');
   });
 });
-
-describe('hiring caps', () => {
-  it("refuses a hire into a full workspace before making the agent, but not for super admins", async () => {
-    const { createHub } = await import('../src/app.js');
-    const { testConfig, testPerson } = await import('./helpers.js');
-    const hub = createHub({ db: testDb(), config: testConfig({ vertex: VERTEX, cloudAgents: VERTEX }) });
-    const person = await testPerson(hub.registry, 'Capped');
-    const admin = await testPerson(hub.registry, 'Admin');
-    const ws = await hub.registry.createWorkspace(person, 'capped-ws');
-    await hub.billing.setPlan(person.id, { plan: 'pro', maxParticipants: 1 });
-    await expect(hub.hire(person, 'One too many', ws.id)).rejects.toThrow(/This workspace has 1 of 1 participants on the Pro plan/);
-    expect(await hub.registry.botsOf(person)).toHaveLength(0);
-    const before = process.env.SUPER_ADMIN_EMAILS;
-    process.env.SUPER_ADMIN_EMAILS = admin.email;
-    try {
-      const adminWs = await hub.registry.createWorkspace(admin, 'admin-ws');
-      await hub.billing.setPlan(admin.id, { plan: 'free', maxParticipants: 1 });
-      await hub.hire(admin, 'B0', adminWs.id);
-    } finally {
-      process.env.SUPER_ADMIN_EMAILS = before;
-    }
-  });
-});

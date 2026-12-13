@@ -291,21 +291,21 @@ export class HubService {
     registry.onJoinChannel = (agentId, channelId) => this.chat.joined(agentId, channelId);
     registry.onUnjoinChannel = (agentId, channelId) => this.chat.unjoined(agentId, channelId);
   }
-  /** COLLAB_GATE (pricing §4): a member did something billable in `ws`, so it takes its seat for the period. Never throws. */
+  /** Seat plans (pricing §4): a member did something billable in `ws`, so it takes its seat for the period. Never throws. */
   async seatActive(member: AgentRecord, ws: WorkspaceRecord | undefined): Promise<void> {
-    if (!(this.registry.collabGate && this.registry.plans) || !ws || !member.workspaces?.includes(ws.id) || !takesSeat(ws, member)) return;
+    if (!this.registry.plans || !ws || !member.workspaces?.includes(ws.id) || !takesSeat(ws, member)) return;
     await this.llm.store.activateSeat(ws.id, member.id, member.kind === 'human' ? 'person' : 'agent').catch((err) => console.error('seat not activated', ws.id, member.id, err));
   }
 
   /** An MCP write by `caller`: its seat in the workspace the arguments name (workspace, room, channel, or a skill's scope). */
   async activeIn(caller: AgentRecord, args: unknown): Promise<void> {
-    if (!(this.registry.collabGate && this.registry.plans)) return;
+    if (!this.registry.plans) return;
     await this.seatActive(caller, await this.wsOfArgs(caller, args));
   }
 
-  /** COLLAB_GATE §10: a write by `caller` into the workspace its arguments name throws if that workspace is read-only. */
+  /** Seat plans §10: a write by `caller` into the workspace its arguments name throws if that workspace is read-only. */
   async writableIn(caller: AgentRecord, args: unknown): Promise<void> {
-    if (!(this.registry.collabGate && this.registry.plans)) return;
+    if (!this.registry.plans) return;
     await assertWritable(this.registry, await this.wsOfArgs(caller, args));
   }
 
@@ -365,10 +365,10 @@ export class HubService {
     const skillsOf = (channel?: ChannelRecord) => this.registry.resolveAttachedSkills({ agent, channel: channel ?? null, workspaceId: channel?.workspaceId });
     const briefings = new Map<string, ReturnType<typeof briefing>>();
     const skillSets = new Map<string, ReturnType<typeof skillsOf>>();
-    // COLLAB_GATE: a hosted agent's model calls need a turn, minted per conversation and billed to its workspace (pricing §3).
+    // Seat plans: a hosted agent's model calls need a turn, minted per conversation and billed to its workspace (pricing §3).
     // A DM bills its billingWsId (pricing §9); an untagged DM gets no turn, so the router refuses its model calls (fail closed).
     // ponytail: a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s.
-    const gated = this.registry.collabGate && this.registry.plans && (!!agent.hosted || agent.wake?.type === 'computer');
+    const gated = this.registry.plans && (!!agent.hosted || agent.wake?.type === 'computer');
     const dmBilling = gated ? await this.chat.store.conversations(items.flatMap((i) => (i.message.channelId ? [] : [i.message.conversationId]))) : new Map();
     return Promise.all(
       items.map(async (item) => {
@@ -720,10 +720,10 @@ export class HubService {
     if (workspaceId && isShowcaseGuest(await this.registry.workspaceById(workspaceId), person)) {
       throw new HubError('forbidden', 'Only a workspace owner can add bots to a public showcase workspace');
     }
-    // An agent with its own computer is part of a paid plan: COLLAB_GATE, the workspace's plan (hired from a paid
-    // workspace); gate off, the person's.
+    // An agent with its own computer is part of a paid plan: with seat plans, the workspace's plan (hired from a paid
+    // workspace); without (self-hosted), the person's.
     if (!isSuperAdmin(person)) {
-      if (this.registry.collabGate) {
+      if (this.registry.plans) {
         if (!workspaceId) throw new HubError('forbidden', 'Agents with their own computer need a paid workspace. Hire it from a paid workspace (pass `workspace`).');
         if (!(await isPaidWorkspace(this.registry, workspaceId)))
           throw new HubError('forbidden', 'Agents with their own computer need a paid workspace. Upgrade this workspace in its Billing settings.');

@@ -78,8 +78,8 @@ export class Billing {
   constructor(
     db: Database,
     readonly paddle?: PaddleOptions,
-    /** COLLAB_GATE on: a top-up for a workspace is that workspace's own (spent past its monthly credits), not a company pool's. */
-    private readonly collabGate = false,
+    /** Seat plans on (registry.plans): a top-up for a workspace is that workspace's own (spent past its monthly credits), not a company pool's. */
+    private readonly plans = false,
   ) {
     this.store = new BillingStore(db);
     this.fetchImpl = paddle?.fetchImpl ?? fetch;
@@ -373,7 +373,7 @@ export class Billing {
       // Bigger packs grant more credit than they charge, so a refund scales by granted/charged (refunds arrive as money).
       const charged = Number(d.details?.totals?.subtotal) * CREDIT_MICROS;
       const scale = charged > 0 ? micros / charged : 1;
-      const wsPayer = !!pool && this.collabGate;
+      const wsPayer = !!pool && this.plans;
       return this.store.handleTopupTransaction(event.event_id, event.event_type, ownerId, d.id, pool ? undefined : d.customer_id, micros, now, scale, wsPayer);
     }
     if (event.event_type === 'adjustment.updated' || event.event_type === 'adjustment.created') {

@@ -300,7 +300,7 @@ export interface WorkspaceRecord extends Owned {
   publicShowcase?: boolean;
   /** Agent ids removed/banned by an owner from this public workspace so they cannot self-join again. */
   bannedAgents?: string[];
-  /** COLLAB_GATE (spec §8): outside bots waiting for an owner's approval, by agent id. */
+  /** Seat plans (spec §8): outside bots waiting for an owner's approval, by agent id. */
   pendingAgents?: Record<string, { requestedBy: string; at: string }>;
 }
 

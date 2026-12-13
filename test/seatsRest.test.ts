@@ -17,7 +17,7 @@ const settle = () => new Promise((r) => setTimeout(r, 100));
 describe('seat hooks', () => {
   it('a DM takes a seat only when it bills a workspace', async () => {
     const db = testDb();
-    const hub = createHub({ db, config: testConfig({ collabGate: true, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
+    const hub = createHub({ db, config: testConfig({ cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
     const { owner, workspace, members } = await crew(hub.registry, 'team', ['bot']);
     await paid(db, workspace.id);
     await hub.send(owner, { to: members[0]!.id }, [{ text: 'hi' }]);
@@ -31,11 +31,11 @@ describe('seat hooks', () => {
     expect(await seatsOf(db, workspace.id, owner.id)).toHaveLength(1);
   });
 
-  async function app(collabGate: boolean) {
+  async function app() {
     const db = testDb();
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
-    const { app, hub } = createApp({ db, config: testConfig({ collabGate, cloudAgents: CLOUD, port, publicUrl: base }), fileStore: new MemoryFileStore() });
+    const { app, hub } = createApp({ db, config: testConfig({ cloudAgents: CLOUD, port, publicUrl: base }), fileStore: new MemoryFileStore() });
     const server = await new Promise<Server>((resolve) => { const s = app.listen(port, '127.0.0.1', () => resolve(s)); });
     onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
     const call = httpCaller(() => base);
@@ -83,7 +83,7 @@ describe('seat hooks', () => {
   ];
 
   it('every REST write takes a seat; a free one takes none', async () => {
-    const c = await app(true);
+    const c = await app();
     for (const [what, method, path, body] of WRITES) {
       await c.clear();
       await c.ok(c.token, method, path(c), typeof body === 'function' ? body(c) : body);
@@ -98,7 +98,7 @@ describe('seat hooks', () => {
   });
 
   it('a one-workspace member takes no seat for its own agents or reads', async () => {
-    const c = await app(true);
+    const c = await app();
     await c.onlyHere();
     await c.ok(c.token, 'POST', '/agents/bots', { name: 'helper' });
     await c.ok(c.token, 'POST', '/agents/cloud', { name: 'solo' }); // no team named
@@ -109,10 +109,4 @@ describe('seat hooks', () => {
     await vi.waitFor(async () => expect(await c.seats()).toHaveLength(1));
   });
 
-  it('with the gate off, REST writes take no seat', async () => {
-    const c = await app(false);
-    await c.ok(c.token, 'PATCH', `/channels/${c.ch}`, { name: 'renamed' });
-    await settle();
-    expect(await c.seats()).toHaveLength(0);
-  });
 });

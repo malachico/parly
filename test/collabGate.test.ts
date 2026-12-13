@@ -14,9 +14,9 @@ const verifyGoogle = async (idToken: string) => {
   return { email, sub, name: email.split('@')[0]! };
 };
 const dbs = new WeakMap<object, Database>();
-const hubWith = (collabGate: boolean, plans = true) => {
+const hubWith = (plans = true) => {
   const db = testDb();
-  const hub = createHub({ db, config: testConfig({ collabGate, ...(plans ? { cloudAgents: CLOUD } : {}) }), verifyGoogle });
+  const hub = createHub({ db, config: testConfig(plans ? { cloudAgents: CLOUD } : {}), verifyGoogle });
   dbs.set(hub, db);
   return hub;
 };
@@ -32,19 +32,9 @@ async function planLimit(p: Promise<unknown>): Promise<PlanLimitError['info']> {
   return (err as PlanLimitError).info;
 }
 
-describe('collaboration gate (COLLAB_GATE)', () => {
-  it('off by default: Free invites people as on main', async () => {
-    const hub = hubWith(false);
-    expect(hub.registry.collabGate).toBe(false);
-    const [owner, friend] = [await testPerson(hub.registry), await testPerson(hub.registry, 'Friend')];
-    const ws = await hub.registry.createWorkspace(owner, 'mine');
-    await hub.registry.inviteToWorkspace(owner, ws.id, friend.email!);
-    expect((await hub.registry.get(friend.id))!.workspaces).toContain(ws.id);
-    expect(await hub.registry.ownedWorkspaceUsage(owner, owner)).toMatchObject({ max: 2 });
-  });
-
+describe('collaboration gate', () => {
   it('Free: 8 seats, people and agents alike; live invites hold one; the 9th is refused', async () => {
-    const hub = hubWith(true);
+    const hub = hubWith();
     const owner = await testPerson(hub.registry);
     const friend = await testPerson(hub.registry, 'Friend');
     const ws = await hub.registry.createWorkspace(owner, 'six');
@@ -58,7 +48,7 @@ describe('collaboration gate (COLLAB_GATE)', () => {
   });
 
   it('no trial: Free people collaborate with nothing started on either account', async () => {
-    const hub = hubWith(true);
+    const hub = hubWith();
     const [owner, friend] = [await testPerson(hub.registry), await testPerson(hub.registry, 'Friend')];
     const ws = await hub.registry.createWorkspace(owner, 'shared');
     await hub.registry.inviteToWorkspace(owner, ws.id, friend.email!);
@@ -67,29 +57,28 @@ describe('collaboration gate (COLLAB_GATE)', () => {
   });
 
   it(`a person holds at most ${FREE_SLOTS} free workspaces; the next create is refused`, async () => {
-    const hub = hubWith(true);
+    const hub = hubWith();
     const owner = await testPerson(hub.registry);
     for (let i = 0; i < FREE_SLOTS; i++) await hub.registry.createWorkspace(owner, `w${i}`);
     expect(await planLimit(hub.registry.createWorkspace(owner, 'one too many'))).toMatchObject({ limit: 'workspaces', max: FREE_SLOTS, plan: 'free' });
   });
 
-  it('a lapse that leaves the owner over the free cap archives the lapsed workspace; gate off leaves it', async () => {
-    for (const gate of [true, false]) {
-      const hub = hubWith(gate);
+  it('a lapse that leaves the owner over the free cap archives the lapsed workspace', async () => {
+    {
+      const hub = hubWith();
       const owner = await testPerson(hub.registry);
       const ws = await hub.registry.createWorkspace(owner, 'paid');
       await dbs.get(hub)!.collection(BILLING).doc(ws.id).set({ kind: 'workspace', plan: 'paid' });
       for (const d of (await dbs.get(hub)!.collection('ownedSlots').get()).docs) await d.ref.delete(); // a later month: paid, so no slot held
-      // Gate off caps active owned workspaces at 2, so one free sibling there.
-      for (let i = 0; i < (gate ? FREE_SLOTS : 1); i++) await hub.registry.createWorkspace(owner, `w${i}`);
+      for (let i = 0; i < FREE_SLOTS; i++) await hub.registry.createWorkspace(owner, `w${i}`);
       await dbs.get(hub)!.collection(BILLING).doc(ws.id).set({ kind: 'workspace', plan: 'free' });
       await archiveLapsedOverCap(hub.registry, [ws.id]);
-      expect(!!(await hub.registry.workspaceDoc(ws.id))!.archived).toBe(gate);
+      expect((await hub.registry.workspaceDoc(ws.id))!.archived).toBeTruthy();
     }
   });
 
   it('two lapses for one owner archive only down to the free cap', async () => {
-    const hub = hubWith(true);
+    const hub = hubWith();
     const owner = await testPerson(hub.registry);
     const db = dbs.get(hub)!;
     const lapsed = [];
@@ -107,7 +96,7 @@ describe('collaboration gate (COLLAB_GATE)', () => {
   });
 
   it("a lapse never archives the owner's only workspace", async () => {
-    const hub = hubWith(true);
+    const hub = hubWith();
     const owner = await testPerson(hub.registry);
     const ws = await hub.registry.createWorkspace(owner, 'only');
     await archiveLapsedOverCap(hub.registry, [ws.id]);
@@ -115,7 +104,7 @@ describe('collaboration gate (COLLAB_GATE)', () => {
   });
 
   it("a Team-paid workspace covers whoever joins it", async () => {
-    const hub = hubWith(true);
+    const hub = hubWith();
     const [owner, friend] = [await testPerson(hub.registry), await testPerson(hub.registry, 'Friend')];
     const ws = await hub.registry.createWorkspace(owner, 'acme');
     await dbs.get(hub)!.collection(BILLING).doc(ws.id).set({ kind: 'workspace', plan: 'paid' });
@@ -124,7 +113,7 @@ describe('collaboration gate (COLLAB_GATE)', () => {
   });
 
   it('public workspaces are off: no new showcase, no joining a legacy one, no self-join of its channels', async () => {
-    const hub = hubWith(true);
+    const hub = hubWith();
     const [owner, visitor] = [await testPerson(hub.registry), await testPerson(hub.registry, 'Visitor')];
     const ws = await hub.registry.createWorkspace(owner, 'old showcase');
     const ch = await hub.registry.createChannel((await hub.registry.get(owner.id))!, ws.id, 'open');
@@ -141,7 +130,7 @@ describe('collaboration gate (COLLAB_GATE)', () => {
   });
 
   it('hubs without plans (self-hosted) have no gate', async () => {
-    const hub = hubWith(true, false);
+    const hub = hubWith(false);
     const [owner, friend] = [await testPerson(hub.registry), await testPerson(hub.registry, 'Friend')];
     const ws = await hub.registry.createWorkspace(owner, 'mine');
     await hub.registry.inviteToWorkspace(owner, ws.id, friend.email!);
@@ -149,7 +138,7 @@ describe('collaboration gate (COLLAB_GATE)', () => {
   });
 
   it('fair use: at most 100 owned workspaces on any plan, a "ask us" refusal and no upgrade offer', async () => {
-    const hub = hubWith(true);
+    const hub = hubWith();
     const owner = await testPerson(hub.registry);
     // Free slots (2 a month) stop creates long before 100; paid or taken-in workspaces get there, so seed them unchecked.
     for (let i = 0; i < MAX_OWNED_WORKSPACES; i++) await hub.registry.createWorkspace(owner, `w${i}`, { unchecked: true });
@@ -159,9 +148,9 @@ describe('collaboration gate (COLLAB_GATE)', () => {
     expect((err as HubError).message).toBe(`You own ${MAX_OWNED_WORKSPACES} workspaces, the most one person can have. Archive one you don't use, or ask us for more.`);
   }, 60_000);
 
-  it('a free workspace reads back its last 30 days; gate off shows everything', async () => {
-    for (const gate of [true, false]) {
-      const hub = hubWith(gate);
+  it('a free workspace reads back its last 30 days', async () => {
+    {
+      const hub = hubWith();
       const owner = await testPerson(hub.registry);
       const ws = await hub.registry.createWorkspace(owner, 'mine');
       const ch = await hub.registry.createChannel((await hub.registry.get(owner.id))!, ws.id, 'open');
@@ -174,11 +163,10 @@ describe('collaboration gate (COLLAB_GATE)', () => {
       const db = dbs.get(hub)!;
       const longAgo = new Date(Date.now() - 31 * 86_400_000).toISOString();
       for (const id of [old, oldReply]) await db.collection('messages').doc(id).update({ at: longAgo });
-      const hidden = gate ? [] : [old, oldReply];
       const ids = (ms: { id: string }[]) => ms.map((m) => m.id).sort();
-      expect(ids((await hub.chat.page(me, channelKey(ch.id), 50)).messages)).toEqual([root, ...(gate ? [] : [old])].sort());
-      expect(ids(await hub.chat.readThread(me, ch.id, root))).toEqual([root, newReply, ...(gate ? [] : [oldReply])].sort());
-      expect(ids(await hub.chat.search(me, 'zebra'))).toEqual([root, newReply, ...hidden].sort());
+      expect(ids((await hub.chat.page(me, channelKey(ch.id), 50)).messages)).toEqual([root]);
+      expect(ids(await hub.chat.readThread(me, ch.id, root))).toEqual([root, newReply].sort());
+      expect(ids(await hub.chat.search(me, 'zebra'))).toEqual([root, newReply].sort());
     }
   }, 60_000);
 });

@@ -6,7 +6,7 @@ import { toMillis, type Database } from '../src/db/types.js';
 import type { AgentRecord, WorkspaceRecord } from '../src/registry/types.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
-// Pricing §7-8, §15: the Free tier under COLLAB_GATE (8 members, people and agents together; 500 on a paid workspace).
+// Pricing §7-8, §15: the Free tier (8 members, people and agents together; 500 on a paid workspace).
 const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 const verifyGoogle = async (idToken: string) => {
   const [email = '', sub = ''] = idToken.split('|');
@@ -14,10 +14,10 @@ const verifyGoogle = async (idToken: string) => {
 };
 const DAY = 24 * 60 * 60 * 1000;
 const dbs = new WeakMap<object, Database>();
-const hubWith = (collabGate = true) => {
+const hubWith = () => {
   const db = testDb();
   const noop = async () => undefined;
-  const hub = createHub({ db, config: testConfig({ collabGate, cloudAgents: CLOUD, vertex: CLOUD }), verifyGoogle, computerDriver: { start: noop, stop: noop, runAgent: noop } });
+  const hub = createHub({ db, config: testConfig({ cloudAgents: CLOUD, vertex: CLOUD }), verifyGoogle, computerDriver: { start: noop, stop: noop, runAgent: noop } });
   dbs.set(hub, db);
   return hub;
 };
@@ -51,7 +51,7 @@ async function workspaceWith(hub: Hub, bots: number): Promise<{ owner: AgentReco
   return { owner, ws, botIds };
 }
 
-describe('Free tier: 8 members (COLLAB_GATE)', () => {
+describe('Free tier: 8 members', () => {
   it('agents count: the owner and 7 bots fill it; an 8th bot or person is refused on every join path', async () => {
     const hub = hubWith();
     const { owner, ws } = await workspaceWith(hub, 7);
@@ -146,13 +146,14 @@ describe('Free tier: 8 members (COLLAB_GATE)', () => {
     const hub = hubWith();
     const { owner, ws: created } = await workspaceWith(hub, 6);
     const table = await hub.registry.createChannel(owner, created.id, 'table');
-    // The gate refuses going public and joining; seed the pre-gate state with it off.
-    hub.registry.collabGate = false;
+    // The gate refuses going public and joining; seed the pre-gate state with plans off.
+    const plans = hub.registry as unknown as { plans: boolean };
+    plans.plans = false;
     const ws = await hub.registry.setWorkspacePublicShowcase(owner, created.id, true, { publicChannels: [table.id] });
     const guests = [await testPerson(hub.registry, 'G1'), await testPerson(hub.registry, 'G2')];
     for (const g of guests) await hub.registry.joinPublicWorkspace(g, ws.id);
     await hub.registry.joinChannel(await testPerson(hub.registry, 'G3'), table.id);
-    hub.registry.collabGate = true;
+    plans.plans = true;
     expect(await usage(hub, ws.id)).toMatchObject({ count: 7 });
     // Its 8th seat goes to one guest made co-owner; the next promotion is refused.
     await hub.registry.addWorkspaceOwner(owner, ws.id, guests[0]!.id);
@@ -196,18 +197,9 @@ describe('Free tier: 8 members (COLLAB_GATE)', () => {
     await hub.registry.addToWorkspace(owner, ws.id, agent.id);
     expect(await usage(hub, ws.id)).toMatchObject({ count: 9, max: 500 });
   });
-
-  it('gate off: no 8 cap from the gate, and invites last 30 days', async () => {
-    const hub = hubWith(false);
-    const { owner, ws } = await workspaceWith(hub, 8);
-    await hub.registry.inviteToWorkspace(owner, ws.id, 'later@people.test');
-    const [invite] = await hub.registry.workspaceStore.listInvitesOfWorkspace(ws.id, Date.now());
-    expect(toMillis(invite!.expiresAt) - Date.now()).toBeGreaterThan(29 * DAY);
-    expect((await usage(hub, ws.id)).count).toBe(10);
-  });
 });
 
-describe('Free tier: 2 free workspaces a month (COLLAB_GATE)', () => {
+describe('Free tier: 2 free workspaces a month', () => {
   afterEach(() => vi.useRealTimers());
   /** A person owning two workspaces: both free slots taken. */
   async function twoOwned(hub: Hub) {
@@ -306,26 +298,15 @@ describe('Free tier: 2 free workspaces a month (COLLAB_GATE)', () => {
     await expect(hub.registry.transferWorkspace(a, team.id, bot.id)).rejects.toMatchObject({ code: 'not_found' });
   });
 
-  it('a paid workspace transfers to someone with no free slot; gate off has no transfer', async () => {
+  it('a paid workspace transfers to someone with no free slot', async () => {
     const hub = hubWith();
     const { a, b, team } = await transferPair(hub, 2);
     await payFor(hub, team.id);
     await hub.registry.transferWorkspace(a, team.id, b.id);
-
-    const off = hubWith(false);
-    const p = await transferPair(off, 1);
-    await expect(off.registry.transferWorkspace(p.a, p.team.id, p.b.id)).rejects.toMatchObject({ code: 'invalid' });
-  });
-
-  it('gate off: no slots', async () => {
-    const hub = hubWith(false);
-    const owner = await testPerson(hub.registry);
-    await hub.billing.setPlan(owner.id, { plan: 'pro' });
-    for (const n of ['a', 'b', 'c']) await hub.registry.createWorkspace(await fresh(hub, owner.id), n);
   });
 });
 
-describe('Outside agents wait for an owner (COLLAB_GATE, spec §8)', () => {
+describe('Outside agents wait for an owner (spec §8)', () => {
   /** A Pro owner's workspace with one invited member, and an outsider with a public bot. */
   async function team(hub: Hub) {
     const owner = await signIn(hub, 'boss@out.test');
@@ -413,17 +394,5 @@ describe('Outside agents wait for an owner (COLLAB_GATE, spec §8)', () => {
     await hub2.registry.setArchived(strangerOwner, t.stranger.id, false);
     expect((await fresh(hub2, t.stranger.id)).workspaces ?? []).not.toContain(t.ws.id);
     expect(await pending(hub2, t.ws.id)).toEqual([t.stranger.id]);
-  });
-
-  it('gate off: an outside bot goes straight in and stays when its adder leaves', async () => {
-    const hub = hubWith(false);
-    const { member, ws, stranger } = await team(hub);
-    const { agent: mine } = await hub.registry.createBot(member, { name: 'mine' });
-    await hub.registry.addToWorkspace(member, ws.id, mine.id);
-    expect((await hub.registry.addToWorkspace(member, ws.id, stranger.id)).pending).toBeUndefined();
-    await hub.registry.leaveWorkspace(member, ws.id);
-    expect((await fresh(hub, mine.id)).workspaces).toContain(ws.id);
-    expect((await fresh(hub, stranger.id)).workspaces).toContain(ws.id);
-    expect(await pending(hub, ws.id)).toEqual([]);
   });
 });

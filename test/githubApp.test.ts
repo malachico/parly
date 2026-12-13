@@ -24,6 +24,13 @@ const { privateKey: TEST_PRIVATE_KEY, publicKey: TEST_PUBLIC_KEY } = generateKey
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 });
 
+// Seat plans bill a cloud agent's DM to its workspace, so each owner gets one.
+async function withCrew(hub: ReturnType<typeof createHub>) {
+  const person = await testPerson(hub.registry, 'Malachi');
+  const ws = await hub.registry.createWorkspace(person, 'Malachi crew');
+  return [(await hub.registry.get(person.id))!, ws] as const;
+}
+
 function decodeJwtPart(b64url: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(b64url, 'base64url').toString('utf8')) as Record<string, unknown>;
 }
@@ -302,9 +309,9 @@ describe('GitHub App outbound auth and cloud tools', () => {
     });
 
     expect(hub.github).toBeDefined();
-    const owner = await testPerson(hub.registry, 'Malachi');
+    const [owner, ws] = await withCrew(hub);
     await hub.githubInstalls!.save({ installationId: 281000, ownerId: owner.id, accountLogin: 'malachico', repos: [], installedBy: owner.id });
-    const joey = await hub.createCloudAgent(owner, { name: 'Joey', description: 'Reviewer' });
+    const joey = await hub.createCloudAgent(owner, { workspaceId: ws.id, name: 'Joey', description: 'Reviewer' });
     await hub.setAgentTools(owner, joey.id, { toolkits: ['github'], write: ['github'] });
     await hub.send(owner, { to: joey.id }, [{ text: 'Please comment on PR #228' }]);
     await hub.wakeService.idle();
@@ -376,9 +383,9 @@ describe('GitHub App outbound auth and cloud tools', () => {
       githubFetch,
     });
 
-    const owner = await testPerson(hub.registry, 'Malachi');
+    const [owner, ws] = await withCrew(hub);
     await hub.githubInstalls!.save({ installationId: 354000, ownerId: owner.id, accountLogin: 'malachico', repos: [], installedBy: owner.id });
-    const joey = await hub.createCloudAgent(owner, { name: 'Joey', description: 'Reviewer' });
+    const joey = await hub.createCloudAgent(owner, { workspaceId: ws.id, name: 'Joey', description: 'Reviewer' });
 
     // Default Read (github enabled by default): github_comment is refused and 0 GitHub requests are made.
     await hub.send(owner, { to: joey.id }, [{ text: 'Try commenting while read-only' }]);
@@ -478,8 +485,8 @@ describe('GitHub App outbound auth and cloud tools', () => {
       githubFetch,
     });
 
-    const owner = await testPerson(hub.registry, 'Malachi');
-    const gitit = await hub.createCloudAgent(owner, { name: 'Gitit', description: 'Reviewer' });
+    const [owner, ws] = await withCrew(hub);
+    const gitit = await hub.createCloudAgent(owner, { workspaceId: ws.id, name: 'Gitit', description: 'Reviewer' });
     // Default Read (github enabled by default): all 3 read tools succeed without Write.
     await hub.send(owner, { to: gitit.id }, [{ text: 'Review PR #233' }]);
     await hub.wakeService.idle();
@@ -620,8 +627,8 @@ describe('GitHub App outbound auth and cloud tools', () => {
       githubFetch,
     });
 
-    const owner = await testPerson(hub.registry, 'Malachi');
-    const agent = await hub.createCloudAgent(owner, { name: 'Reviewer', description: 'PR reviewer' });
+    const [owner, ws] = await withCrew(hub);
+    const agent = await hub.createCloudAgent(owner, { workspaceId: ws.id, name: 'Reviewer', description: 'PR reviewer' });
 
     // Newly-hired cloud agents default with 'github' enabled (read-only); before this owner connects, status is NOT_INSTALLED.
     // This hub has no GitHub OAuth client, so Connect isn't offered (connectable: false).
@@ -931,9 +938,9 @@ describe('GitHub App outbound auth and cloud tools', () => {
       githubFetch,
     });
 
-    const owner = await testPerson(hub.registry, 'Malachi');
+    const [owner, ws] = await withCrew(hub);
     await hub.githubInstalls!.save({ installationId: 972000, ownerId: owner.id, accountLogin: 'malachico', repos: [], installedBy: owner.id });
-    const cloudBot = await hub.createCloudAgent(owner, { name: 'CloudDev', description: 'Cloud implementer' });
+    const cloudBot = await hub.createCloudAgent(owner, { workspaceId: ws.id, name: 'CloudDev', description: 'Cloud implementer' });
     await hub.setAgentTools(owner, cloudBot.id, { toolkits: ['github'], write: ['github'] });
     await hub.send(owner, { to: cloudBot.id }, [{ text: 'Ship cloudFeature.ts' }]);
     await hub.wakeService.idle();
@@ -1074,10 +1081,10 @@ describe('GitHub App outbound auth and cloud tools', () => {
       githubFetch,
     });
 
-    const owner = await testPerson(hub.registry, 'Malachi');
+    const [owner, ws] = await withCrew(hub);
 
     // 1. Read-only cloud agent gets zero write tools declared and direct write calls are refused
-    const roCloud = await hub.createCloudAgent(owner, { name: 'ReadOnlyCloud', description: 'Reviewer' });
+    const roCloud = await hub.createCloudAgent(owner, { workspaceId: ws.id, name: 'ReadOnlyCloud', description: 'Reviewer' });
     await hub.send(owner, { to: roCloud.id }, [{ text: 'Try creating a branch' }]);
     await hub.wakeService.idle();
     for (const writeName of GITHUB_WRITE_TOOL_NAMES) {
@@ -1122,7 +1129,11 @@ describe('GitHub App outbound auth and cloud tools', () => {
 
     // 3. Public-workspace (publicShowcase) agent cannot write even if in a public workspace
     const pubWs = await hub.registry.createWorkspace(owner, 'PublicShowcaseWS');
+    // Seat plans refuse new public workspaces; flip plans off just to seed a legacy one.
+    const regPlans = hub.registry as unknown as { plans: boolean };
+    regPlans.plans = false;
     await hub.registry.setWorkspacePublicShowcase(owner, pubWs.id, true);
+    regPlans.plans = true;
     const updatedOwner = (await hub.registry.get(owner.id))!;
     const { agent: pubBot } = await hub.registry.createBot(updatedOwner, { hired: true, name: 'ShowcaseCompi' });
     await hub.registry.addToWorkspace(updatedOwner, pubWs.id, pubBot.id);

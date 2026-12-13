@@ -110,7 +110,7 @@ type ModelOpts = {
   meter: Pick<LlmMeter, 'add' | 'used' | 'stopText'>;
   accessToken?: () => Promise<string>;
   fetchImpl?: typeof fetch;
-  /** COLLAB_GATE on: spend belongs to a workspace (pricing §3), and this modal call has none. */
+  /** With seat plans: spend belongs to a workspace (pricing §3), and this modal call has none. */
   gate?: boolean;
 };
 

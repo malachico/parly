@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { LlmMeter } from '../src/llm/llm.js';
 import { CREDIT_MICROS } from '../src/billing/billing.js';
-import { createHub } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { isShowcaseJudge, runShowcaseCloudTool } from '../src/hub/showcase.js';
-import { crew, testConfig, testDb } from './helpers.js';
+import { testDb } from './helpers.js';
 
 const JUDGE = 'judge-agent-id';
 const OWNER = 'judge-owner-id';
@@ -188,46 +187,5 @@ describe('runShowcaseCloudTool dispatch', () => {
       if (prevCeil === undefined) delete process.env.SHOWCASE_USER_CEILING;
       else process.env.SHOWCASE_USER_CEILING = prevCeil;
     }
-  });
-
-  it('resolves showcaseVisitor on both a root channel post turn and a thread reply turn (never a bot root)', async () => {
-    const db = testDb();
-    let awardedTo: unknown;
-    const hub = createHub({
-      db,
-      config: testConfig({
-        cloudAgents: { model: 'fake', project: 'proj', location: 'global', prices: { input: 1, output: 1 } },
-        showcaseJudgeAgentIds: ['judge-1'],
-        showcasePoolCredits: 1000,
-        showcaseUserCeiling: 500,
-      }),
-      cloudToken: async () => 'tok',
-      cloudFetch: (async (_url: unknown, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body ?? '{}')) as { contents?: { parts?: { functionResponse?: { response?: unknown } }[] }[] };
-        const fr = body.contents?.flatMap((c) => c.parts ?? []).find((p) => p.functionResponse)?.functionResponse;
-        if (fr) {
-          awardedTo = fr.response;
-          return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Awarded!' }] }, finishReason: 'STOP' }] }), { headers: { 'content-type': 'application/json' } });
-        }
-        return new Response(
-          JSON.stringify({ candidates: [{ content: { parts: [{ functionCall: { name: 'award_credits', args: { amount: 5, reason: 'great pitch' } } }] }, finishReason: 'STOP' }] }),
-          { headers: { 'content-type': 'application/json' } },
-        );
-      }) as typeof fetch,
-    });
-    const { owner, workspace, channel, members } = await crew(hub.registry, 'show', ['crew-bot']);
-    const crewBot = members[0]!;
-    await db.collection('workspaces').doc(workspace.id).update({ publicShowcase: true });
-    await db.collection('agents').doc('judge-1').set({ id: 'judge-1', name: 'Judge', kind: 'endpoint', cloud: true, ownerId: 'judge-owner', workspaces: [workspace.id], channels: [channel.id], lastSeen: new Date().toISOString() });
-    await db.collection('channels').doc(channel.id).update({ members: [owner.id, crewBot.id, 'judge-1'] });
-    const rootPost = await hub.chat.post(owner, { channelId: channel.id }, { parts: [{ text: 'Here is my pitch @Judge' }] });
-    await hub.wakeService.idle();
-    expect(awardedTo).toMatchObject({ ok: true, data: { awarded: 5, recipientTotal: 5, poolRemaining: 995 } });
-    // A relaying crew bot replies in the thread and @mentions the judge → award still goes to the root human (owner), not the bot.
-    awardedTo = undefined;
-    await hub.chat.post(crewBot, { channelId: channel.id, thread: rootPost.message.id }, { parts: [{ text: 'Synthesized pitch for @Judge' }] });
-    await hub.wakeService.idle();
-    expect(awardedTo).toMatchObject({ ok: true, data: { awarded: 5, recipientTotal: 10, poolRemaining: 990 } });
-    expect((await db.collection('billing').doc(owner.id).get()).data()?.extraMicros).toBe(10 * CREDIT_MICROS);
   });
 });

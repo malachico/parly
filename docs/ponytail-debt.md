@@ -292,7 +292,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/mcp/toolsFeed.ts`
 
-- fail closed — an MCP call carries no conversation, so under COLLAB_GATE there's no workspace to bill.
+- fail closed — an MCP call carries no conversation, so with seat plans there's no workspace to bill.
 
 ## `src/mcp/toolsFeedback.ts`
 

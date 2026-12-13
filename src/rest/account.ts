@@ -147,8 +147,8 @@ export function accountRoutes(router: Router, hub: HubService): void {
         ...(me.kind === 'human' && hub.cloudAgents ? { cloud: true } : {}),
         /** The knowledge graph is on (CONTEXT_GRAPH_ENABLED): the web app shows Knowledge. */
         ...(hub.graph ? { graph: true } : {}),
-        /** Seat plans are on (COLLAB_GATE): no solo Pro upsell, no public workspaces. */
-        ...(hub.registry.collabGate && hub.registry.plans ? { seats: true } : {}),
+        /** Seat plans are on (registry.plans): no solo Pro upsell, no public workspaces. */
+        ...(hub.registry.plans ? { seats: true } : {}),
       };
     }),
   );
@@ -181,7 +181,7 @@ export function accountRoutes(router: Router, hub: HubService): void {
       const me = agentOf(req)!;
       const [rec, limits, { spentMicros, capMicros }, hired] = await Promise.all([hub.billing.get(me.id), hub.llm.limits(me.id), hub.llm.balance(me.id), hub.registry.agentCount(me, true)]);
       const connected = await hub.registry.agentCount(me, false);
-      const owned = await hub.registry.ownedWorkspaceUsage(me, me);
+      const owned = await hub.registry.ownedWorkspaceUsage(me);
       const used = capMicros > 0 ? spentMicros / capMicros : 1;
       // Why work stops, if it does: my credits ran out, or a monthly budget was reached (no amounts).
       const blockedBy = await hub.llm.blockedBy(await hub.llm.payerOf(me));

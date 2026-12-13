@@ -47,7 +47,7 @@ describe('shared triggers: sources and listeners', () => {
     expect(await hub.triggers.sourcesOf(person.id)).toHaveLength(1);
     expect(calls.filter((c) => c.endsWith('/upsert'))).toHaveLength(1);
 
-    await hub.triggerService.addListener(person, source.id, { agentId: rev.id, filter: { contains: 'billing' }, task: 'Review it' });
+    await hub.triggerService.addListener(person, source.id, { agentId: rev.id, channelId: dev.id, filter: { contains: 'billing' }, task: 'Review it' });
     await hub.triggerService.addListener(person, source.id, { channelId: dev.id });
     await expect(hub.triggerService.addListener(person, source.id, {})).rejects.toThrow(/agent, a channel/);
 
@@ -55,12 +55,11 @@ describe('shared triggers: sources and listeners', () => {
     expect(await hub.triggerService.onComposioEvent(event('e2', 'Billing: refunds'))).toBe('delivered');
     await hub.wakeService.idle();
     // The channel hears both, posted for the team (nobody mentioned); Rev only the billing one, with its instruction.
+    // Seat plans bill a cloud agent's trigger to a workspace, so Rev listens in #dev (a DM has no workspace).
     const inDev = await page(`channel:${dev.id}`);
-    expect(inDev.map((m) => [m.parts[0]!.text!.startsWith('⚡ Pull Request Event'), m.mentions ?? []])).toEqual([
-      [true, []],
-      [true, []],
-    ]);
-    const dm = await page(`dm:${[person.id, rev.id].sort().join('_')}`);
+    const forTeam = inDev.filter((m) => !m.mentions?.length);
+    expect(forTeam.map((m) => m.parts[0]!.text!.startsWith('⚡ Pull Request Event'))).toEqual([true, true]);
+    const dm = inDev.filter((m) => m.mentions?.includes(rev.id));
     expect(dm).toHaveLength(1);
     expect(dm[0]!.parts[0]!.text).toMatch(/From me, your owner, what to do with it: Review it\n<<<event\n[\s\S]*Billing: refunds[\s\S]*\nevent>>>$/);
     const [mine] = await hub.triggerService.mySources(person);

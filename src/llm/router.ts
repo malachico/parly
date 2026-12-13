@@ -226,7 +226,7 @@ export function llmRouter(
   vertex: VertexOptions | undefined,
   getAgent: (agentId: string) => Promise<Pick<AgentRecord, 'id' | 'payerId' | 'ownerId' | 'archived'> | undefined>,
   onCall?: (ownerId: string) => void,
-  /** COLLAB_GATE on a hosted hub: every model call needs a hub-minted turn and is billed to that turn's workspace (pricing §3). */
+  /** With seat plans: every model call needs a hub-minted turn and is billed to that turn's workspace (pricing §3). */
   gate?: boolean,
 ): Router {
   const router = express.Router();

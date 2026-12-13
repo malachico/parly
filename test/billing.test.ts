@@ -69,10 +69,10 @@ describe('plans', () => {
       // A $10 top-up (one pack, 1,000 credits): spent only once the month's 1,500 credits are. Model calls cost twice ours.
       await post({ event_id: 'evt_2', event_type: 'transaction.completed', data: { id: 'txn_1', customer_id: 'ctm_1', custom_data: { ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] } });
       expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
-      // A workspace top-up (its owner buys with billingAccountId) credits the workspace's record, not the buyer's.
+      // A workspace top-up (its owner buys with billingAccountId) credits the workspace's own record (topupMicros), not the buyer's.
       const pool = await hub.registry.createWorkspace(person, 'pool-co');
       await post({ event_id: 'evt_pool', event_type: 'transaction.completed', data: { id: 'txn_pool', customer_id: 'ctm_1', custom_data: { billingAccountId: pool.id, ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] } });
-      expect(await hub.billing.get(pool.id)).toMatchObject({ extraMicros: 10_000_000 });
+      expect(await hub.billing.get(pool.id)).toMatchObject({ topupMicros: 10_000_000 });
       expect((await hub.billing.get(pool.id))?.paddleCustomerId).toBeUndefined();
       expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
       await hub.llm.add(person.id, 6_000_000); // 12 of the month

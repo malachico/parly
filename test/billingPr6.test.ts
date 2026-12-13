@@ -5,12 +5,12 @@ import type { ComputerDriver } from '../src/computers/computers.js';
 import { BILLING } from '../src/lib/plans.js';
 import { crew, testConfig, testDb } from './helpers.js';
 
-// Pricing PR 6 (COLLAB_GATE): sign-up restrictions (§11) and the computer uptime meter (§3, §15).
+// Pricing PR 6: sign-up restrictions (§11) and the computer uptime meter (§3, §15).
 
 const VERTEX = { model: 'gemini-test', project: 'p', location: 'global', prices: { input: 2, output: 12 } };
 const MIN = 60_000;
 
-async function setup(opts: { gate?: boolean; rate?: number } = {}) {
+async function setup(opts: { rate?: number } = {}) {
   const db = testDb();
   const calls: string[] = [];
   const driver: ComputerDriver = {
@@ -18,15 +18,14 @@ async function setup(opts: { gate?: boolean; rate?: number } = {}) {
     stop: async (id) => void calls.push(`stop ${id}`),
     runAgent: async (id, spec) => void calls.push(`run ${id} ${spec.agentId}`),
   };
-  const gate = opts.gate ?? true;
-  const hub = createHub({ db, config: testConfig({ vertex: VERTEX, cloudAgents: VERTEX, collabGate: gate, computerCreditsPerHour: opts.rate ?? 60 }), computerDriver: driver });
+  const hub = createHub({ db, config: testConfig({ vertex: VERTEX, cloudAgents: VERTEX, computerCreditsPerHour: opts.rate ?? 60 }), computerDriver: driver });
   const c = await crew(hub.registry, `pr6-${Math.random().toString(36).slice(2, 8)}`, []);
   await hub.billing.setPlan(c.owner.id, { plan: 'pro' });
   // Under the gate, a computer agent is hired from a paid workspace.
   await db.collection(BILLING).doc(c.workspace.id).set({ kind: 'workspace', plan: 'paid' });
-  const agent = await hub.hire(c.owner, 'Atlas', gate ? c.workspace.id : undefined);
+  const agent = await hub.hire(c.owner, 'Atlas', c.workspace.id);
   // The meter tests start as before: no billing workspace, and the agent shares none with its owner (so a DM mints no turn).
-  if (gate) await hub.registry.removeFromWorkspace(c.owner, c.workspace.id, agent.id);
+  await hub.registry.removeFromWorkspace(c.owner, c.workspace.id, agent.id);
   await db.collection(BILLING).doc(c.workspace.id).delete();
   const other = await hub.registry.createWorkspace(c.owner, 'second');
   const t0 = Date.now();
@@ -39,21 +38,21 @@ async function setup(opts: { gate?: boolean; rate?: number } = {}) {
 }
 
 describe('sign-up restrictions (§11)', () => {
-  it('refuses password sign-up under the gate, allows it with the gate off', async () => {
+  it('refuses password sign-up on a hub with plans, allows it self-hosted', async () => {
     const input = { email: 'new@acme.dev', name: 'New', password: 'correct horse battery' };
-    const gated = createHub({ db: testDb(), config: testConfig({ cloudAgents: VERTEX, collabGate: true, passwordLogin: { setupSecret: 's'.repeat(40) } }) });
+    const gated = createHub({ db: testDb(), config: testConfig({ cloudAgents: VERTEX, passwordLogin: { setupSecret: 's'.repeat(40) } }) });
     await expect(gated.registry.signUpWithPassword(input)).rejects.toThrow(/Sign up with Google/);
-    const open = createHub({ db: testDb(), config: testConfig({ cloudAgents: VERTEX, passwordLogin: { setupSecret: 's'.repeat(40) } }) });
+    const open = createHub({ db: testDb(), config: testConfig({ passwordLogin: { setupSecret: 's'.repeat(40) } }) });
     await expect(open.registry.signUpWithPassword(input)).resolves.toBeTruthy();
   });
 
   it('rejects a disposable email domain under the gate only', async () => {
-    const gated = createHub({ db: testDb(), config: testConfig({ cloudAgents: VERTEX, collabGate: true }) });
+    const gated = createHub({ db: testDb(), config: testConfig({ cloudAgents: VERTEX }) });
     await expect(gated.registry.personFor({ sub: 'g-1', email: 'x@mailinator.com', name: 'X' })).rejects.toThrow(/permanent email/);
     await expect(gated.registry.personFor({ sub: 'g-2', email: 'x@sub.mailinator.com', name: 'X' })).rejects.toThrow(/permanent email/);
     await expect(gated.registry.personFor({ sub: 'g-3', email: 'x@acme.dev', name: 'X' })).resolves.toMatchObject({ created: true });
     await expect(gated.registry.personFor({ sub: 'g-4', email: 'x@33mail.com', name: 'X' })).resolves.toMatchObject({ created: true }); // a forwarder reaches a real inbox
-    const open = createHub({ db: testDb(), config: testConfig({ cloudAgents: VERTEX }) });
+    const open = createHub({ db: testDb(), config: testConfig() });
     await expect(open.registry.personFor({ sub: 'g-1', email: 'x@mailinator.com', name: 'X' })).resolves.toMatchObject({ created: true });
   });
 });
@@ -191,17 +190,4 @@ describe('computer uptime meter (§3)', () => {
     expect(await s.used(s.workspace.id)).toBe(0);
   });
 
-  it('gate off: nothing billed, no grace sleep, and mail still wakes the computer', async () => {
-    const s = await setup({ gate: false });
-    await s.ready();
-    await s.turn(s.workspace.id);
-    expect(await s.sweep(1)).toBe(0);
-    expect(await s.sweep(20)).toBe(0);
-    expect(await s.used(s.workspace.id)).toBe(0);
-    expect(s.calls).toEqual([]);
-    await s.db.collection('computers').doc(s.owner.id).delete();
-    await s.hub.send(s.owner, { to: s.agent.id }, [{ text: 'hello' }]);
-    await s.hub.wakeService.idle();
-    expect(s.calls).toEqual([`start ${s.owner.id}`]);
-  });
 });

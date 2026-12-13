@@ -8,7 +8,7 @@ import { FREE_WS_CREDIT_MICROS, paygBilledMicros, periodOf, periodOfWs, TURN_BUD
 import type { Database } from '../src/db/types.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
-// COLLAB_GATE payer (pricing §1–§3, §14 item 2): the conversation's workspace pays, through hub-minted turns.
+// Seat-plans payer (pricing §1–§3, §14 item 2): the conversation's workspace pays, through hub-minted turns.
 
 const VERTEX = { model: 'gemini-test', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 const grant = (db: Database, wsId: string, micros = 1_000_000_000, period = periodOf()) => db.collection('wsGrants').doc(`${wsId}|${period}`).set({ freeMicros: micros });
@@ -101,7 +101,7 @@ describe('workspace periods', () => {
   });
 });
 
-describe('turns (COLLAB_GATE router)', () => {
+describe('turns (seat-plans router)', () => {
   it('a valid turn bills its workspace and the turn, not the key owner', async () => {
     const p = await gatedProxy(true);
     const key = await p.meter.mint({ id: 'bot', ownerId: 'owner' });
@@ -209,27 +209,27 @@ describe('turns (COLLAB_GATE router)', () => {
     p.close();
   });
 
-  it('self-hosted: COLLAB_GATE on but no plans → the gate the router gets is off', () => {
-    const h = createHub({ db: testDb(), config: testConfig({ collabGate: true }) });
-    expect(h.registry.collabGate && h.registry.plans).toBe(false);
+  it('self-hosted: no plans → the gate the router gets is off', () => {
+    const h = createHub({ db: testDb(), config: testConfig({}) });
+    expect(h.registry.plans).toBe(false);
   });
 });
 
-describe('cloud agent payer (COLLAB_GATE)', () => {
+describe('cloud agent payer', () => {
   const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
-  function hub(collabGate: boolean) {
+  function hub() {
     const db = testDb();
     let calls = 0;
     const cloudFetch = (async () => {
       calls++;
       return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'On it.' }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 100 } }));
     }) as unknown as typeof fetch;
-    const h = createHub({ db, config: testConfig({ collabGate, cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test' });
+    const h = createHub({ db, config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test' });
     return { h, db, calls: () => calls };
   }
 
   it('an agent awake from A, messaged in B → the debit lands in B', async () => {
-    const { h, db } = hub(true);
+    const { h, db } = hub();
     let person = await testPerson(h.registry, 'Dana');
     const wsA = await h.registry.createWorkspace(person, 'a');
     const wsB = await h.registry.createWorkspace((person = (await h.registry.get(person.id))!), 'b');
@@ -255,7 +255,7 @@ describe('cloud agent payer (COLLAB_GATE)', () => {
   });
 
   it('a DM (a public guest’s or the owner’s) has no workspace → silent, $0, no model call', async () => {
-    const { h, calls } = hub(true);
+    const { h, calls } = hub();
     const person = await testPerson(h.registry, 'Eli');
     const agent = await h.createCloudAgent(person, { name: 'Quiet' });
     await h.send(person, { to: agent.id }, [{ text: 'hello?' }]);
@@ -265,7 +265,7 @@ describe('cloud agent payer (COLLAB_GATE)', () => {
   });
 
   it('a legacy public workspace under the gate → a member gets a real answer, billed to the pool', async () => {
-    const { h, db, calls } = hub(true);
+    const { h, db, calls } = hub();
     let person = await testPerson(h.registry, 'Gil');
     const ws = await h.registry.createWorkspace(person, 'old public');
     person = (await h.registry.get(person.id))!;
@@ -282,7 +282,7 @@ describe('cloud agent payer (COLLAB_GATE)', () => {
   });
 
   it('a workspace out of credits says so once, with a card for its owners; no model call', async () => {
-    const { h, db, calls } = hub(true);
+    const { h, db, calls } = hub();
     let person = await testPerson(h.registry, 'Ido');
     const ws = await h.registry.createWorkspace(person, 'Acme');
     await grant(db, ws.id, 0); // spent: no credits left this month
@@ -300,13 +300,4 @@ describe('cloud agent payer (COLLAB_GATE)', () => {
     expect(calls()).toBe(0);
   });
 
-  it('flag off: the same DM answers and bills the owner as before', async () => {
-    const { h, calls } = hub(false);
-    const person = await testPerson(h.registry, 'Fay');
-    const agent = await h.createCloudAgent(person, { name: 'Loud' });
-    await h.send(person, { to: agent.id }, [{ text: 'hello?' }]);
-    await h.wakeService.idle();
-    expect(calls()).toBeGreaterThan(0);
-    expect(await h.llm.used(person.id)).toBeGreaterThan(0);
-  });
 });
