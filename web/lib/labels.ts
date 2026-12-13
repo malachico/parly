@@ -20,8 +20,9 @@ export function credits(usd: number): string {
 }
 
 /** What a top-up pack costs, by the dollars of credit it grants (PADDLE_PRICES.topups keys): bigger packs cost less per credit.
- * ponytail: mirrors the Paddle prices by hand; read unit_price from Paddle if they start drifting. */
-const PACK_PRICE: Record<string, number> = { '25': 22.5, '50': 40, '100': 70 };
+ * ponytail: mirrors the Paddle prices by hand; read unit_price from Paddle if they start drifting.
+ * Exported so test/packPrice.test.ts can hold it to the ladder and to the packs Paddle actually sells. */
+export const PACK_PRICE: Record<string, number> = { '25': 22.5, '50': 40, '100': 70 };
 export function packPrice(usd: string): string {
   const p = PACK_PRICE[usd] ?? Number(usd);
   return `$${Number.isInteger(p) ? p : p.toFixed(2)}`;
