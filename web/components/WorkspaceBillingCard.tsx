@@ -1,18 +1,23 @@
 'use client';
 
+import Link from 'next/link';
+import { useState } from 'react';
 import { PADDLE_LOADING, useTeamCheckout } from '@/components/BillingCard';
 import { PendingButton } from '@/components/PendingButton';
 import { cancelWorkspacePlan, openPoolPortal, reviewPendingAgent, setWorkspacePaygCap } from '@/lib/actions';
 import type { BillingView, Workspace, WorkspaceBillingView } from '@/lib/hub';
 import { WORKSPACE_BILLING_ANCHOR } from '@/lib/creditsOut';
-import { credits, packPrice } from '@/lib/labels';
+import { credits, meterColor, packPrice } from '@/lib/labels';
 import { SEAT_PLAN } from '@/lib/plans';
 
-const PLAN_NAMES = { free: 'Free', paid: 'Paid' } as const;
+/** Pack discount vs. face value, from the pack's price ("$40" for $50 → 20). */
+function savePct(usd: string): number {
+  return Math.round((1 - Number(packPrice(usd).slice(1)) / Number(usd)) * 100);
+}
 
 /**
- * Seat billing for one workspace (shown only behind the `seats` gate, to owners): plan, members, credits left,
- * top-ups, the pay-as-you-go cap, cancel and the Paddle portal.
+ * Seat billing for one workspace (shown only behind the `seats` gate, to owners): plan, credits left with this month's use,
+ * top-up packs, what happens when credits run out (the pay-as-you-go cap, paid plans only), the Paddle portal and cancel.
  * Shows member counts, not this period's active seats; swap in the hub's per-period seat split when it exists.
  */
 export function WorkspaceBillingCard({
@@ -35,66 +40,133 @@ export function WorkspaceBillingCard({
 }) {
   const id = workspace.id;
   const { paddle, buy } = useTeamCheckout(billing ?? ({} as BillingView), me);
-  const topups = billing?.paddle?.prices.topups ?? {};
+  const packs = Object.entries(billing?.paddle?.prices.topups ?? {}).sort(([a], [b]) => Number(a) - Number(b));
+  const [pack, setPack] = useState(packs[0]?.[0]);
   const paid = company?.plan === 'paid';
   const endsAt = company?.cancelAt ?? cancelAt;
   const ends = endsAt ? new Date(Number(endsAt) || endsAt) : undefined;
   const topupUsd = (company?.topupMicros ?? 0) / 1e6;
   const leftUsd = company ? Math.max(0, company.capMicros - company.usedMicros) / 1e6 + topupUsd : 0;
+  const pct = company?.capMicros ? Math.min(100, Math.round((company.usedMicros / company.capMicros) * 100)) : 0;
+  /** Mirrors the hub (src/billing/store.ts): comp, cancelling and past_due plans run with a cap of 0, so no control there. */
+  const canPayg = paid && !company?.comp && !endsAt && company?.status !== 'past_due';
+  const capUsd = (company?.paygCapMicros ?? 0) / 1e6;
+  const [keepGoing, setKeepGoing] = useState(capUsd > 0);
+  const members = people + agents;
+  const priceId = packs.find(([usd]) => usd === pack)?.[1];
   return (
     <section id={WORKSPACE_BILLING_ANCHOR} className="flex flex-col gap-3 scroll-mt-4" aria-label="Workspace billing">
       <h2 className="label">Billing</h2>
-      <div className="card space-y-3">
+      <div className="card space-y-5">
         {ends && <p role="status" className="rounded-lg bg-[var(--subtle)] px-3 py-2 text-sm">Cancelled: the plan stays on until {ends.toLocaleDateString()}.</p>}
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <div>
-            <p className="label">Plan · {PLAN_NAMES[company?.plan ?? 'free']}</p>
-            <p className="text-sm">
-              {people} {people === 1 ? 'person' : 'people'} · {agents} {agents === 1 ? 'local agent' : 'local agents'} (members)
-            </p>
-            <p className="muted text-[13px]">
-              ${SEAT_PLAN.monthly.person} a person and ${SEAT_PLAN.monthly.agent} a local agent a month, billed at the end of the month for active seats. Cloud agents take no seat; they use credits. Free up to {SEAT_PLAN.freeMembers} members.
-            </p>
-          </div>
-          {company && (
-            <div className="sm:text-right">
-              <p className="label">Credits left</p>
-              <p className="text-xl font-semibold">{credits(leftUsd)}</p>
-              {topupUsd > 0 && <p className="muted text-[13px]">{credits(topupUsd)} from top-ups</p>}
-            </div>
-          )}
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="text-sm">
+            <span className="font-medium">{paid ? 'Paid plan' : 'Free plan'}</span>
+            <span className="muted">
+              {' · '}
+              {paid ? `${members} ${members === 1 ? 'member' : 'members'}` : `${members} of ${SEAT_PLAN.freeMembers} free members`}
+            </span>
+          </p>
+          <Link href="/pricing" className="link-quiet text-[13px]">Pricing</Link>
         </div>
-        {Object.keys(topups).length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {Object.entries(topups)
-              .sort(([a], [b]) => Number(a) - Number(b))
-              .map(([usd, priceId]) => (
-                <button key={priceId} type="button" disabled={!paddle} title={paddle ? undefined : PADDLE_LOADING} onClick={() => buy(id, priceId, 1, 'pool', topupUsd)} className="btn">
-                  Add {credits(Number(usd))} credits · {packPrice(usd)}
-                </button>
-              ))}
+
+        {company && (
+          <div className="space-y-2">
+            <p>
+              <span className="text-2xl font-semibold">{credits(leftUsd)}</span> <span className="muted text-sm">credits left</span>
+            </p>
+            <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Credits used this month" className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--subtle)]">
+              <div className={`h-full rounded-full ${meterColor(pct)}`} style={{ width: `${pct}%` }} />
+            </div>
+            <p className="muted text-[13px]">
+              {pct}% of this month&apos;s credits used{topupUsd > 0 && ` · ${credits(topupUsd)} from top-ups`}
+            </p>
           </div>
         )}
-        <form action={setWorkspacePaygCap.bind(null, id)} className="flex flex-wrap items-center gap-2">
-          <label className="text-sm">
-            Auto top-up cap ($ a month, 0 for none){' '}
-            <input name="dollars" type="number" min={0} step={1} required autoComplete="off" className="input w-24" />
-          </label>
-          <PendingButton className="btn">Save cap</PendingButton>
-        </form>
-        <div className="flex flex-wrap gap-2">
-          {paid && (
+
+        {packs.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Buy credits</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="radiogroup" aria-label="Credit pack" className="inline-flex rounded-lg border border-[var(--border)] p-0.5">
+                {packs.map(([usd]) => (
+                  <button
+                    key={usd}
+                    type="button"
+                    role="radio"
+                    aria-checked={pack === usd}
+                    onClick={() => setPack(usd)}
+                    className={`rounded-md px-3 py-1.5 text-sm ${pack === usd ? 'bg-[var(--subtle)] font-medium' : 'text-[var(--fg-soft)]'}`}
+                  >
+                    {credits(Number(usd))} · {packPrice(usd)}
+                    {savePct(usd) > 0 && <span className="ml-1.5 text-[11px] text-[var(--accent)]">save {savePct(usd)}%</span>}
+                  </button>
+                ))}
+              </div>
+              <button type="button" disabled={!paddle || !priceId} title={paddle ? undefined : PADDLE_LOADING} onClick={() => priceId && buy(id, priceId, 1, 'pool', topupUsd)} className="btn-primary">
+                Buy
+              </button>
+            </div>
+          </div>
+        )}
+
+        {canPayg ? (
+          <form action={setWorkspacePaygCap.bind(null, id)} className="space-y-2">
+            <p className="text-sm font-medium">When credits run out</p>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="radio" checked={!keepGoing} onChange={() => setKeepGoing(false)} /> Pause cloud agents
+            </label>
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              <input type="radio" checked={keepGoing} onChange={() => setKeepGoing(true)} /> Keep going, bill up to $
+              <input
+                name="dollars"
+                type="number"
+                min={1}
+                step={1}
+                required={keepGoing}
+                disabled={!keepGoing}
+                defaultValue={capUsd || undefined}
+                autoComplete="off"
+                aria-label="Monthly limit in dollars"
+                className="input w-20"
+              />
+              a month
+            </label>
+            {!keepGoing && <input type="hidden" name="dollars" value="0" />}
+            <div className="flex items-center gap-3">
+              <PendingButton className="btn">Save</PendingButton>
+              {capUsd > 0 && (
+                <span className="muted text-[13px]">
+                  ${((company?.paygMicros ?? 0) / 1e6).toFixed(2)} used of ${capUsd} this month
+                </span>
+              )}
+            </div>
+          </form>
+        ) : (
+          <p className="muted text-[13px]">
+            Cloud agents pause when credits run out.
+            {!paid && (
+              <>
+                {' '}
+                <Link href="/pricing" className="link-quiet">Upgrade</Link> to keep them running.
+              </>
+            )}
+          </p>
+        )}
+
+        {paid && company?.managed && (
+          <div className="flex flex-wrap gap-4 border-t border-[var(--border)] pt-3">
             <form action={openPoolPortal}>
               <input type="hidden" name="companyId" value={id} />
-              <PendingButton className="btn">Manage payment</PendingButton>
+              <PendingButton className="link-quiet text-[13px]">Manage payment</PendingButton>
             </form>
-          )}
-          {paid && !ends && (
-            <form action={cancelWorkspacePlan.bind(null, id)}>
-              <PendingButton className="btn-ghost" confirm="Cancel at the end of the period?">Cancel plan</PendingButton>
-            </form>
-          )}
-        </div>
+            {!ends && (
+              <form action={cancelWorkspacePlan.bind(null, id)}>
+                <PendingButton className="link-quiet text-[13px]" confirm="Cancel at the end of the period?">Cancel plan</PendingButton>
+              </form>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );
