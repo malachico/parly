@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Forwarder, ForwardResult, PushTarget } from '../hub/forward.js';
+import { RUNNING } from '../hub/taskEvent.js';
+import { cleanActivityText } from './activity.js';
 import { newId, textOf, type WireMessage, type WirePart } from '../lib/wire.js';
 import type { Registry } from '../registry/registry.js';
 import { PRECEDENCE_NOTE, PROCESS_NOTE, PUBLIC_NOTE, SKILLS_NOTE } from '../lib/present.js';
@@ -16,6 +18,12 @@ const POLL_FOR_MS = 10 * 60_000;
 /** One push at a time per agent and conversation: a message that comes mid-answer waits, then goes with that answer in view. */
 const LEASE_MS = 10 * 60_000;
 const BUSY_RETRY_MS = 15_000;
+/**
+ * An SSE stream's owner lease (#861 A12): renewed this often while it streams, lapsing this long after the last
+ * renewal. An owner that dies stops renewing; the next backstop poll (at most a minute on) takes over or polls.
+ */
+const STREAM_LEASE_MS = 45_000;
+const STREAM_RENEW_MS = 30_000;
 
 /**
  * An endpoint agent's answer that means "nothing to add": not posted. Not NO_REPLY: that is OpenClaw's own
@@ -56,6 +64,11 @@ interface PusherOptions {
   turnDeadlineMs?: number;
   /** The hub's public URL an endpoint calls back with a forward's updates (A2A push, #861 A12). Unset (no https publicUrl): never push. */
   callbackUrl?: (forwardId: string) => string;
+  /** This hub instance, as an SSE stream's lease names it (tests run two). Default: random per process. */
+  instanceId?: string;
+  /** The SSE lease's length and renewal (tests shorten them). */
+  streamLeaseMs?: number;
+  streamRenewMs?: number;
 }
 
 /** A push token's stored form: only its hash is kept (#861 A12). */
@@ -83,6 +96,14 @@ export class Pusher {
   private readonly stopping = new AbortController();
   /** The push leases this instance holds right now, so shutdown can free them. */
   private readonly held = new Set<{ agentId: string; conversationId: string; token: string }>();
+  /** This instance in SSE stream leases. */
+  private get instanceId(): string {
+    this._instanceId ??= this.opts.instanceId ?? randomBytes(8).toString('hex');
+    return this._instanceId;
+  }
+  private _instanceId?: string;
+  /** The SSE streams this instance follows (or is claiming), by forward id: each one's stop. */
+  private readonly streams = new Map<string, AbortController>();
 
   /**
    * On SIGTERM: tells turns under way to stop (they close out in-band), then frees their leases right away. Cloud Run
@@ -91,9 +112,11 @@ export class Pusher {
    */
   async shutdown(): Promise<void> {
     this.stopping.abort();
-    await Promise.all(
-      [...this.held].map((l) => this.chat.store.release(l.agentId, l.conversationId, l.token).catch((err) => console.error('push lease not released', err))),
-    );
+    // SSE leases too (#861 A12): another instance's next backstop poll takes the stream over at once.
+    await Promise.all([
+      ...[...this.held].map((l) => this.chat.store.release(l.agentId, l.conversationId, l.token).catch((err) => console.error('push lease not released', err))),
+      ...[...this.streams.keys()].map((id) => this.chat.store.releaseStream(id, this.instanceId)),
+    ]);
   }
 
   async run(job: PushJob): Promise<void> {
@@ -244,7 +267,9 @@ export class Pusher {
     // so the a2a_<messageId> dedupe misses and the asker gets the answer twice. A duplicate reply beats a dropped one;
     // gate the re-ask on a since()-answered-already check (as the forwarder.send catch above does) if dupes ever bite.
     // Pushed updates come as they happen; polling stays on as a backstop, once a minute (A12).
+    // A streaming agent's updates come over SSE instead (A12): this instance takes the stream's lease and follows it.
     if (forward && result.kind === 'task') await this.chat.store.bindForwardTask(forward.id, result.task.id).catch(() => {});
+    if (forward?.stream && isRunning(result)) void this.stream(agent, forward.id);
     await this.answered(agent, newest, result, undefined, forward ? POLL_EVERY_MAX_MS : undefined, forward?.id);
     await this.chat.store.see(agent.id, conversation.id, newest.seq, downKey === conversation.id ? next : undefined);
     if (downKey !== conversation.id) await this.chat.store.see(agent.id, downKey, 0, next);
@@ -252,15 +277,19 @@ export class Pusher {
   }
 
   /**
-   * A callback for this push, when the agent's card says it pushes and the activity flag is on: a forward with a fresh
-   * token, of which only the hash is stored (#861 A12). Any failure: no push, polling as before.
+   * How this push's updates come, when the activity flag is on (#861 A12). The agent's card says it pushes (and the hub
+   * has a public URL): a callback, a forward with a fresh token of which only the hash is stored. Else it streams: a
+   * forward followed over SSE, with an owner lease (no token is handed out). Any failure: neither, polling as before.
    */
-  private async forward(agent: AgentRecord, conversationId: string, messageId: string, untilMs: number): Promise<{ id: string; target: PushTarget } | undefined> {
+  private async forward(agent: AgentRecord, conversationId: string, messageId: string, untilMs: number): Promise<{ id: string; target?: PushTarget; stream?: true } | undefined> {
     const url = this.opts.callbackUrl;
     const activity = this.chat.activity;
-    if (!url || !activity || !this.forwarder.pushes) return;
+    if (!activity || !(url && this.forwarder.pushes) && !(this.forwarder.streams && this.forwarder.subscribe)) return;
     try {
-      if (!(await activity.on()) || !(await this.forwarder.pushes(agent))) return;
+      if (!(await activity.on())) return;
+      const pushes = !!url && !!this.forwarder.pushes && (await this.forwarder.pushes(agent));
+      const stream = !pushes && !!this.forwarder.subscribe && !!this.forwarder.streams && (await this.forwarder.streams(agent));
+      if (!pushes && !stream) return;
       const id = randomBytes(16).toString('hex');
       const token = randomBytes(32).toString('base64url');
       await this.chat.store.createForward(id, {
@@ -272,8 +301,9 @@ export class Pusher {
         untilMs,
         createdAt: new Date().toISOString(),
         expiresAt: new Date(untilMs + 60 * 60_000),
+        ...(stream ? { stream: true } : {}),
       });
-      return { id, target: { url: url(id), token } };
+      return stream ? { id, stream: true } : { id, target: { url: url!(id), token } };
     } catch (err) {
       console.error('push callback not set up', err);
       return;
@@ -283,7 +313,8 @@ export class Pusher {
   /** An answer the agent was still working on: ask again, until it's there or it's been too long. */
   private async poll(agent: AgentRecord, poll: NonNullable<PushJob['poll']>): Promise<void> {
     // Already answered through its callback's poll: this backstop has nothing left to do.
-    if (poll.forwardId && (await this.chat.store.forward(poll.forwardId))?.state === 'done') return;
+    const forward = poll.forwardId ? await this.chat.store.forward(poll.forwardId) : undefined;
+    if (forward?.state === 'done') return;
     const asked = await this.chat.store.message(poll.messageId);
     if (!asked) return;
     if (asked.channelId) {
@@ -300,7 +331,65 @@ export class Pusher {
     // Still at it; a running task's status message is what it says it's doing (#861 A6). Only this run's.
     const running = isRunning(result) ? textOf(result.task.status?.message).trim() || undefined : undefined;
     await this.chat.activity?.renew(agent.id, asked.conversationId, { text: running, runId: asked.id }).catch(() => {});
+    // A streamed forward whose owner is gone (its lease lapsed or was released): this instance takes it over,
+    // GetTask (just now) then SubscribeToTask. A live owner keeps it; this poll was only the backstop.
+    if (forward?.stream && poll.forwardId && isRunning(result) && Date.now() < poll.until) void this.stream(agent, poll.forwardId);
     await this.answered(agent, asked, result, poll.until, poll.every, poll.forwardId);
+  }
+
+  /**
+   * Follows a streamed forward's task over SSE while this instance holds its lease (#861 A12). Running updates become
+   * the agent's activity (rate-limited by Activity.renew, which leaves the run's ask and deadline alone); a final one
+   * has a poll fetch and post the answer now, once. Lease lost, stream dropped, or shutdown: it stops and lets the
+   * lease go, and the backstop poll goes on (and takes the stream over again if it's still running).
+   */
+  private async stream(agent: AgentRecord, forwardId: string): Promise<void> {
+    const subscribe = this.forwarder.subscribe?.bind(this.forwarder);
+    if (!subscribe || this.streams.has(forwardId) || this.stopping.signal.aborted) return;
+    const stop = new AbortController();
+    this.streams.set(forwardId, stop);
+    const store = this.chat.store;
+    const leaseMs = this.opts.streamLeaseMs ?? STREAM_LEASE_MS;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    try {
+      if (!(await store.claimStream(forwardId, this.instanceId, Date.now() + leaseMs))) return;
+      const forward = await store.forward(forwardId);
+      if (!forward?.taskId) return;
+      timer = setInterval(() => {
+        store.renewStream(forwardId, this.instanceId, Date.now() + leaseMs).then(
+          (ok) => ok || stop.abort(),
+          () => stop.abort(),
+        );
+      }, this.opts.streamRenewMs ?? STREAM_RENEW_MS);
+      timer.unref?.();
+      const signal = AbortSignal.any([stop.signal, this.stopping.signal]);
+      try {
+        for await (const ev of subscribe(agent, forward.taskId, signal)) {
+          if (signal.aborted || Date.now() > forward.untilMs) break;
+          if (ev.taskId && ev.taskId !== forward.taskId) continue;
+          if (!ev.state || RUNNING.has(ev.state)) {
+            const text = ev.text ? cleanActivityText(ev.text) : undefined;
+            await this.chat.activity?.renew(forward.agentId, forward.conversationId, { text, runId: forward.messageId }).catch(() => {});
+            continue;
+          }
+          // Done (or failed, or needs input): fetch it now, once (a callback may have said so too). The poll posts the
+          // answer and closes the forward; the backstop covers a fetch that fails.
+          if (await store.markForwardFinal(forwardId)) {
+            const poll = { taskId: forward.taskId, messageId: forward.messageId, until: forward.untilMs, every: POLL_EVERY_MAX_MS, forwardId };
+            await this.queue.enqueue({ agentId: forward.agentId, conversationId: forward.conversationId, poll }, 0);
+          }
+          break;
+        }
+      } catch (err) {
+        if (!signal.aborted) console.warn('agent stream dropped; polling goes on', (err as Error).message);
+      }
+    } catch (err) {
+      console.error('agent stream not followed', err);
+    } finally {
+      if (timer) clearInterval(timer);
+      this.streams.delete(forwardId);
+      await store.releaseStream(forwardId, this.instanceId);
+    }
   }
 
   /** Posts the agent's answer to `asked`, or follows a task it's still working on. */

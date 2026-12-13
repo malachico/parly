@@ -4,36 +4,12 @@ import { cleanActivityText } from '../chat/activity.js';
 import type { ChatService } from '../chat/chatService.js';
 import { tokenHash } from '../chat/push.js';
 import type { PushQueue } from '../chat/queue.js';
+import { readPush, RUNNING } from './taskEvent.js';
+
+export { readPush };
 
 /** How often the backstop GetTask runs while pushes come in (Pusher's max). */
 const BACKSTOP_EVERY_MS = 60_000;
-
-/** Task states after which no answer is still coming: A2A 1.0's TASK_STATE_* and v0.3's lowercase names. */
-const RUNNING = new Set(['TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING', 'submitted', 'working']);
-
-type Json = Record<string, unknown>;
-const obj = (v: unknown): Json | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : undefined);
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
-
-/**
- * What a push body says, read leniently: the SDK sends a StreamResponse ({task}, {statusUpdate}), older senders a
- * bare v0.3 Task or a `kind: "status-update"` event.
- */
-export function readPush(body: unknown): { taskId?: string; state?: string; text?: string } {
-  const b = obj(body) ?? {};
-  const task = obj(b.task);
-  const update = obj(b.statusUpdate) ?? obj(b.status_update);
-  const taskId = str(task?.id) ?? str(update?.taskId) ?? str(update?.task_id) ?? str(b.taskId) ?? str(b.task_id) ?? str(b.id);
-  const status = obj(task?.status) ?? obj(update?.status) ?? obj(b.status);
-  const parts = obj(status?.message)?.parts;
-  const text = Array.isArray(parts)
-    ? parts
-        .map((p) => obj(p)?.text)
-        .filter((t): t is string => typeof t === 'string')
-        .join(' ')
-    : undefined;
-  return { taskId, state: str(status?.state), text };
-}
 
 function sameToken(given: string, storedHash: string): boolean {
   const a = Buffer.from(tokenHash(given), 'hex');

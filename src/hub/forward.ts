@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
-import { AgentCard, Message, Task } from '@a2a-js/sdk';
+import { AgentCard, Message, StreamResponse, Task } from '@a2a-js/sdk';
 import { ClientFactory, ClientFactoryOptions, DefaultAgentCardResolver, JsonRpcTransportFactory, RestTransportFactory, type Client } from '@a2a-js/sdk/client';
 import { agentFetch, checkOutboundUrl } from './agentFetch.js';
 import { publicFetch } from '../lib/publicFetch.js';
@@ -9,6 +9,7 @@ import { unseal } from '../lib/sealing.js';
 import { credentialProblem, parseCardAuth, staticAuthHeaders, type StoredCredential } from './agentAuth.js';
 import type { WireMessage, WireTask } from '../lib/wire.js';
 import { BoundedMap } from '../lib/boundedMap.js';
+import { readPush, type TaskEvent } from './taskEvent.js';
 
 /** What came back from an endpoint agent. Downstream tasks lack our `metadata.hub`, hence the loose type. */
 export type ForwardResult =
@@ -22,6 +23,10 @@ export interface Forwarder {
   send(agent: AgentRecord, message: WireMessage, signal?: AbortSignal, push?: PushTarget): Promise<ForwardResult>;
   /** Whether the agent's card says it sends push notifications. Optional so stubs can skip it (never push). */
   pushes?(agent: AgentRecord): Promise<boolean>;
+  /** Whether the agent's card says it streams (SSE). Optional so stubs can skip it (never stream). */
+  streams?(agent: AgentRecord): Promise<boolean>;
+  /** The task's updates over SSE (SubscribeToTask) until it ends, the stream drops, or `signal` aborts. */
+  subscribe?(agent: AgentRecord, taskId: string, signal: AbortSignal): AsyncIterable<TaskEvent>;
   getTask(agent: AgentRecord, taskId: string): Promise<ForwardResult & { kind: 'task' }>;
   cancel(agent: AgentRecord, taskId: string): Promise<void>;
   /** Calls the agent once with its credential and says whether it got through. Optional so stubs can skip it. */
@@ -235,6 +240,21 @@ export class A2AForwarder implements Forwarder {
     const client = await this.client(agent);
     const card = await client.getAgentCard();
     return card.capabilities?.pushNotifications === true;
+  }
+
+  async streams(agent: AgentRecord): Promise<boolean> {
+    const client = await this.client(agent);
+    const card = await client.getAgentCard();
+    return card.capabilities?.streaming === true;
+  }
+
+  async *subscribe(agent: AgentRecord, taskId: string, signal: AbortSignal): AsyncIterable<TaskEvent> {
+    const client = await this.client(agent);
+    // No timeout: the stream lasts as long as the task. The caller's signal ends it (lease lost, shutdown).
+    for await (const ev of client.resubscribeTask({ tenant: '', id: taskId }, { signal })) {
+      const read = readPush(StreamResponse.toJSON(ev));
+      yield { ...read, taskId: read.taskId ?? taskId };
+    }
   }
 
   async send(agent: AgentRecord, message: WireMessage, _signal?: AbortSignal, push?: PushTarget): Promise<ForwardResult> {

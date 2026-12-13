@@ -22,6 +22,10 @@ export interface ForwardDoc {
   untilMs: number;
   createdAt: string;
   expiresAt: Date;
+  /** Followed over SSE (the card streams and doesn't push), not by callbacks: the tokenHash is never handed out. */
+  stream?: boolean;
+  /** The hub instance holding the SSE subscription, until its lease lapses (renewed while it streams). */
+  streamOwner?: { instanceId: string; untilMs: number };
 }
 
 /** What a new message is, before the conversation numbers it. */
@@ -696,6 +700,49 @@ export class ChatStore {
       tx.update(ref, { finalAt: new Date().toISOString() });
       return true;
     });
+  }
+
+  /**
+   * Takes the forward's SSE lease for `instanceId` until `untilMs`: only while it still runs with no final seen, and
+   * nobody else holds a live lease. Whether this instance now owns the stream.
+   */
+  async claimStream(id: string, instanceId: string, untilMs: number): Promise<boolean> {
+    const ref = this.db.collection(COLLECTIONS.forwards).doc(id);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return false;
+      const doc = snap.data() as ForwardDoc;
+      if (!doc.stream || doc.state !== 'running' || doc.finalAt) return false;
+      const owner = doc.streamOwner;
+      if (owner && owner.instanceId !== instanceId && owner.untilMs > Date.now()) return false;
+      tx.update(ref, { streamOwner: { instanceId, untilMs } });
+      return true;
+    });
+  }
+
+  /** Extends this instance's SSE lease; false once it lost it (taken over, or the forward ended). */
+  async renewStream(id: string, instanceId: string, untilMs: number): Promise<boolean> {
+    const ref = this.db.collection(COLLECTIONS.forwards).doc(id);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return false;
+      const doc = snap.data() as ForwardDoc;
+      if (doc.state !== 'running' || doc.streamOwner?.instanceId !== instanceId) return false;
+      tx.update(ref, { streamOwner: { instanceId, untilMs } });
+      return true;
+    });
+  }
+
+  /** Drops this instance's SSE lease, so another can take over at once (a stopping instance; a stream that ended). */
+  async releaseStream(id: string, instanceId: string): Promise<void> {
+    const ref = this.db.collection(COLLECTIONS.forwards).doc(id);
+    await this.db
+      .runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists || (snap.data() as ForwardDoc).streamOwner?.instanceId !== instanceId) return;
+        tx.update(ref, { streamOwner: FieldValue.delete() });
+      })
+      .catch(() => {});
   }
 
   /** The forward's answer is in (or no longer coming): later callbacks write nothing. */
