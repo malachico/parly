@@ -193,12 +193,6 @@ export async function adminAddWorkspaceCredits(agentId: string, wsId: string, fo
   redirect(`${back}?done=${encodeURIComponent(`${r.appliedCredits > 0 ? '+' : ''}${r.appliedCredits} credits applied.`)}`);
 }
 
-/** Opens Paddle's customer portal for your subscription: cards, invoices, cancelling. */
-export async function openBillingPortal() {
-  const { url } = await attempt('/billing', () => hub<{ url: string }>('/me/billing/portal', { method: 'POST' }));
-  redirect(url);
-}
-
 /** Opens Paddle's customer portal for a company's Team subscription (its owner): seats, cards, cancelling. */
 export async function openPoolPortal(form: FormData) {
   const id = field(form, 'companyId');

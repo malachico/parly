@@ -18,7 +18,7 @@ import { agentOf } from '../lib/auth.js';
  */
 const REST_SEAT_FREE: RegExp[] = [
   /^POST \/auth\//, // signing in and out
-  /^\w+ \/me\//, // the caller's own account: billing portal, vouchers, linked apps and chat accounts, personal skills and triggers
+  /^\w+ \/me\//, // the caller's own account: vouchers, linked apps and chat accounts, personal skills and triggers
   /^\w+ \/companies(\/|$)/, // workspace billing (payg cap, checkout, portal), keyed by the workspace id
   /^POST \/(github|slack)\/oauth\/complete$|^POST \/github\/token$|^POST \/(telegram\/link(\/code)?|slack\/link)$/, // linking a personal account
   /^POST \/events\/stream\/ticket$|^POST \/conversations\/[^/]+\/read$/, // reads sent as POST

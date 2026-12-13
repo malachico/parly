@@ -203,9 +203,8 @@ export function accountRoutes(router: Router, hub: HubService): void {
         ...(blockedBy ? { blockedBy } : {}),
         ...(rec?.periodEnd ? { periodEnd: rec.periodEnd } : {}),
         ...(rec?.cancelAtPeriodEnd ? { cancelAtPeriodEnd: true } : {}),
-        canManage: !!(p && rec?.paddleCustomerId),
-        // COLLAB_GATE: Pro is gone, so its prices never reach the browser and no Pro checkout can open (renewals and webhooks stay).
-        ...(p?.clientToken ? { paddle: { clientToken: p.clientToken, environment: p.environment, prices: hub.registry.collabGate && hub.registry.plans ? { ...p.prices, pro: undefined, proYearly: undefined } : p.prices } } : {}),
+        // Only the top-up prices reach the browser: PADDLE_PRICES may still carry the retired Pro/Team ids.
+        ...(p?.clientToken ? { paddle: { clientToken: p.clientToken, environment: p.environment, prices: { topups: p.prices.topups } } } : {}),
       };
     }),
   );
@@ -240,13 +239,6 @@ export function accountRoutes(router: Router, hub: HubService): void {
     if (user.kind !== 'human') throw new HubError('forbidden', 'Sign in as a person to redeem a voucher');
     return hub.billing.redeemVoucher(user.id, req.body?.code);
   }));
-
-  /** Paddle's customer portal for your subscription (cards, invoices, cancelling): `{url}`. */
-  router.post(
-    '/me/billing/portal',
-    requireAgent,
-    json(async (req) => ({ url: await hub.billing.portalUrl(agentOf(req)!.id) })),
-  );
 
   /**
    * Your tools for cloud agents: the apps you connected (`connected`) and the popular ones (`popular`), each with your

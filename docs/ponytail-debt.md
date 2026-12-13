@@ -73,7 +73,6 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/billing/billing.ts`
 
 - checks the newest page of the subscription's transactions only. Page with `after` if a crashed batch can sit behind 50 newer ones.
-- a legacy Team-price subscription never lands on a person's doc.
 - `no-trigger` derive refund cents from Paddle's adjustment totals.subtotal or items[].amount (before tax)
 
 ## `src/billing/store.ts`
@@ -567,7 +566,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**221 markers, 35 with no trigger.**
+**220 markers, 35 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 

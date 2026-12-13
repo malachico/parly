@@ -89,7 +89,7 @@ export interface HubConfig {
   showcaseUserCeiling: number;
   /**
    * Paddle (billing/billing.ts): PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET, PADDLE_CLIENT_TOKEN (public, for checkout),
-   * PADDLE_ENV (sandbox or production), PADDLE_PRICES (JSON: {pro, proYearly?, team?, wsYearly?: {person, agent}, topups: {"10": priceId, ...}}; team is the per-seat Team price).
+   * PADDLE_ENV (sandbox or production), PADDLE_PRICES (JSON: {wsYearly?: {person, agent}, topups: {"10": priceId, ...}}; retired pro/proYearly/team keys are ignored).
    */
   paddle?: import('./billing/billing.js').PaddleOptions;
   /** Composio's API key (COMPOSIO_API_KEY): cloud agents get tools from their owners' connected accounts. */

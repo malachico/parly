@@ -6,7 +6,7 @@ import { verifyPaddleSignature, limitsOf } from '../src/billing/billing.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
 const SECRET = 'pdl_ntfset_test';
-const PADDLE = { apiKey: 'pdl_sdbx_key', webhookSecret: SECRET, clientToken: 'test_tok', environment: 'sandbox' as const, prices: { pro: 'pri_pro', topups: { '10': 'pri_t10', '25': 'pri_t25' } } };
+const PADDLE = { apiKey: 'pdl_sdbx_key', webhookSecret: SECRET, clientToken: 'test_tok', environment: 'sandbox' as const, prices: { topups: { '10': 'pri_t10', '25': 'pri_t25' } } };
 const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 
 const sign = (body: string, ts = Math.floor(Date.now() / 1000)) => `ts=${ts};h1=${createHmac('sha256', SECRET).update(`${ts}:${body}`).digest('hex')}`;
@@ -33,7 +33,7 @@ describe('Paddle signatures', () => {
 });
 
 describe('plans', () => {
-  it('Paddle sets the plan, top-ups are spent after the month, and the plan sets workspace limits', async () => {
+  it('person subscriptions are ignored, top-ups are spent after the month, and the plan sets workspace limits', async () => {
     const { app, hub } = createApp({ db: testDb(), config: testConfig({ paddle: PADDLE, cloudAgents: CLOUD, llmMonthlyAllowanceUsd: 2 }) });
     const server = app.listen(0);
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/billing/paddle`;
@@ -56,9 +56,13 @@ describe('plans', () => {
       expect((await post(sub, 'ts=1;h1=00')).status).toBe(401);
       expect((await hub.llm.limits(person.id)).plan).toBe('free');
 
-      // Subscribing makes them Pro, once even when Paddle retries.
-      expect(await (await post(sub)).json()).toMatchObject({ outcome: 'done' });
+      // A person's (legacy Pro) subscription event is marked seen and ignored: the plan stays Free.
+      expect(await (await post(sub)).json()).toMatchObject({ outcome: 'ignored' });
       expect(await (await post(sub)).json()).toMatchObject({ outcome: 'seen' });
+      expect((await hub.llm.limits(person.id)).plan).toBe('free');
+
+      // Pro now comes only from an admin.
+      await hub.billing.setPlan(person.id, { plan: 'pro' });
       expect(await hub.llm.limits(person.id)).toMatchObject({ plan: 'pro', monthlyMicros: 15_000_000, maxWorkspaces: 10, maxParticipants: 50 });
       await hub.createCloudAgent(person, { name: 'D' });
 
@@ -80,10 +84,6 @@ describe('plans', () => {
       expect(await hub.llm.used(person.id)).toBeCloseTo(19 / 25);
       expect(await hub.llm.balance(person.id)).toEqual({ spentMicros: 19_000_000, capMicros: 25_000_000 }); // 600 credits left
 
-      // Cancelled: back to Free, the top-up balance stays.
-      await post({ event_id: 'evt_3', event_type: 'subscription.canceled', data: { id: 'sub_1', status: 'canceled', customer_id: 'ctm_1' } });
-      expect(await hub.llm.limits(person.id)).toMatchObject({ plan: 'free', extraMicros: 6_000_000 });
-
       // Malformed JSON with a valid signature returns 400 (not 500).
       const badJson = '{not-json';
       const badRes = await fetch(url, {
@@ -99,7 +99,7 @@ describe('plans', () => {
 });
 
 describe('Paddle webhook edge cases', () => {
-  it('a late cancel of an old subscription, an admin override, a lapsed period and a retried top-up are all handled', async () => {
+  it('a retried top-up is credited once', async () => {
     const { app, hub } = createApp({ db: testDb(), config: testConfig({ paddle: PADDLE, cloudAgents: CLOUD, llmMonthlyAllowanceUsd: 2 }) });
     const server = app.listen(0);
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/billing/paddle`;
@@ -109,43 +109,11 @@ describe('Paddle webhook edge cases', () => {
     };
     try {
       const person = await testPerson(hub.registry, 'Resubscriber');
-      const sub = (id: string, eventId: string, status: string) => ({ event_id: eventId, event_type: status === 'active' ? 'subscription.created' : 'subscription.canceled', data: { id, status, customer_id: 'ctm_9', custom_data: { ownerId: person.id } } });
-      await post(sub('sub_old', 'e1', 'active'));
-      await post(sub('sub_new', 'e2', 'active')); // subscribed again
-      // The old subscription's cancel arrives late: they stay Pro on the new one.
-      expect(await (await post(sub('sub_old', 'e3', 'canceled'))).json()).toMatchObject({ outcome: 'ignored' });
-      expect((await hub.llm.limits(person.id)).plan).toBe('pro');
-
-      // An admin's allowance bump while Pro doesn't survive Paddle moving them back to Free.
-      await hub.billing.setPlan(person.id, { plan: 'pro', allowanceUsd: 100 });
-      await post(sub('sub_new', 'e4', 'canceled'));
-      expect(await hub.llm.limits(person.id)).toMatchObject({ plan: 'free', monthlyMicros: 2_000_000 });
-
       // The same top-up delivered three times at once is credited exactly once.
       const topup = { event_id: 'e5', event_type: 'transaction.completed', data: { id: 'txn_9', customer_id: 'ctm_9', custom_data: { ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] } };
       const outcomes = await Promise.all([post(topup), post(topup), post(topup)].map(async (r) => ((await (await r).json()) as { outcome: string }).outcome));
       expect(outcomes.filter((o) => o === 'done')).toHaveLength(1);
       expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
-    } finally {
-      server.close();
-    }
-  });
-
-  it('a stale subscription event delivered after a newer one is ignored', async () => {
-    const { app, hub } = createApp({ db: testDb(), config: testConfig({ paddle: PADDLE, cloudAgents: CLOUD, llmMonthlyAllowanceUsd: 2 }) });
-    const server = app.listen(0);
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/billing/paddle`;
-    const post = (event: object) => {
-      const body = JSON.stringify(event);
-      return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'paddle-signature': sign(body) }, body });
-    };
-    try {
-      const person = await testPerson(hub.registry, 'Reorderer');
-      const data = (status: string) => ({ id: 'sub_r', status, customer_id: 'ctm_r', custom_data: { ownerId: person.id } });
-      await post({ event_id: 'r2', event_type: 'subscription.updated', occurred_at: '2026-11-02T00:00:00.000000Z', data: data('active') });
-      // The earlier cancel, retried by Paddle, arrives after the newer `active`: they stay Pro.
-      expect(await (await post({ event_id: 'r1', event_type: 'subscription.updated', occurred_at: '2026-11-01T00:00:00.000000Z', data: data('canceled') })).json()).toMatchObject({ outcome: 'ignored' });
-      expect((await hub.llm.limits(person.id)).plan).toBe('pro');
     } finally {
       server.close();
     }

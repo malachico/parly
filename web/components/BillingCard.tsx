@@ -3,9 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { credits, meterColor, packPrice } from '@/lib/labels';
 import { useEffect, useState } from 'react';
-import { openBillingPortal } from '@/lib/actions';
 import type { BillingView } from '@/lib/hub';
-import { PendingButton } from '@/components/PendingButton';
 
 type PaddleJs = {
   Environment: { set: (env: string) => void };
@@ -131,16 +129,6 @@ export function BillingCard({
           </div>
         </div>
       )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3 text-[13px]">
-        {billing.canManage ? (
-          <form action={openBillingPortal}>
-            <PendingButton className="btn-ghost min-h-8 px-2.5">Manage subscription and invoices</PendingButton>
-          </form>
-        ) : (
-          <span className="muted">No payment details on file.</span>
-        )}
-      </div>
 
     </section>
   );

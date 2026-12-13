@@ -188,11 +188,6 @@ export class BillingStore {
     return snap.docs[0]?.id;
   }
 
-  async ownerOfCustomer(customerId: string): Promise<string | undefined> {
-    const snap = await this.col().where('paddleCustomerId', '==', customerId).limit(1).get();
-    return snap.docs[0]?.id;
-  }
-
   // ---- vouchers ---------------------------------------------------------------------------------
 
   async createVoucher(voucher: CreditVoucher): Promise<boolean> {
@@ -270,46 +265,6 @@ export class BillingStore {
         tx.create(seen, { type: eventType, at: now });
         return outcome;
       });
-    });
-  }
-
-  async handleSubscriptionEvent(
-    eventId: string,
-    eventType: string,
-    ownerId: string | undefined,
-    data: {
-      status?: string;
-      customer_id?: string;
-      id?: string;
-      current_billing_period?: { ends_at?: string };
-      scheduled_change?: { action?: string };
-    },
-    occurredAt: string | undefined,
-    now: string,
-  ): Promise<'done' | 'seen' | 'ignored'> {
-    return this.onEvent(eventId, eventType, now, async (tx, done) => {
-      if (!ownerId) return done('ignored');
-      const ref = this.col().doc(ownerId);
-      const current = (await tx.get(ref)).data() as BillingRecord | undefined;
-      const paying = ['active', 'trialing', 'past_due'].includes(data.status ?? '');
-      if (!paying && current?.paddleSubscriptionId && current.paddleSubscriptionId !== data.id) return done('ignored');
-      if (occurredAt && current?.subscriptionEventAt && Date.parse(occurredAt) < Date.parse(current.subscriptionEventAt)) return done('ignored');
-      tx.set(
-        ref,
-        {
-          ownerId,
-          plan: paying ? 'pro' : 'free',
-          paddleCustomerId: data.customer_id,
-          paddleSubscriptionId: data.id,
-          ...(data.current_billing_period?.ends_at ? { periodEnd: data.current_billing_period.ends_at } : {}),
-          cancelAtPeriodEnd: data.scheduled_change?.action === 'cancel',
-          ...(paying ? {} : { allowanceUsd: FieldValue.delete() }),
-          ...(occurredAt ? { subscriptionEventAt: occurredAt } : {}),
-          updatedAt: now,
-        },
-        { merge: true },
-      );
-      return done('done');
     });
   }
 

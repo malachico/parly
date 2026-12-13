@@ -39,11 +39,11 @@ describe('review #73', () => {
       process.env.LLM_PRICE_OUTPUT_PER_MTOK = '9';
       process.env.PADDLE_API_KEY = 'key';
       process.env.PADDLE_WEBHOOK_SECRET = 'sec';
-      process.env.PADDLE_PRICES = '{"pro":"pri_ok"}';
+      process.env.PADDLE_PRICES = '{"topups":{"10":"pri_ok"}}';
       const cfg = loadConfig();
       expect(cfg.vertex?.prices).toEqual({ input: 3, output: 9 });
       expect(cfg.cloudAgents?.prices).toBe(cfg.vertex?.prices);
-      expect(cfg.paddle?.prices).toEqual({ pro: 'pri_ok' });
+      expect(cfg.paddle?.prices).toEqual({ topups: { '10': 'pri_ok' } });
 
       process.env.PADDLE_PRICES = '{not-json';
       expect(() => loadConfig()).toThrow(/PADDLE_PRICES must be valid JSON/);

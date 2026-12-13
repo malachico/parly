@@ -531,7 +531,6 @@ export type BillingView = {
   referrals?: number;
   periodEnd?: string;
   cancelAtPeriodEnd?: boolean;
-  canManage: boolean;
   /** Your company pays: you are linked to it, so your agents spend its credit pool. */
   /** `owner`: you own that workspace, so you set its budget. */
   billedTo?: { workspaceId: string; name: string; owner?: boolean };
@@ -541,7 +540,7 @@ export type BillingView = {
   company?: { id: string; name: string; owner?: boolean };
   /** Why work stops when `used` reaches 1: the pool's monthly budget, or credits ran out. */
   blockedBy?: 'budget' | 'credits';
-  paddle?: { clientToken: string; environment: 'sandbox' | 'production'; prices: { pro?: string; proYearly?: string; team?: string; topups?: Record<string, string> } };
+  paddle?: { clientToken: string; environment: 'sandbox' | 'production'; prices: { topups?: Record<string, string> } };
 };
 
 /** GET /me/apps: a connected app with each of your agents, whether it may use it, and how it has. */

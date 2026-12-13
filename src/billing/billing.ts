@@ -39,8 +39,8 @@ export interface PaddleOptions {
   webhookSecret: string;
   clientToken?: string;
   environment: 'sandbox' | 'production';
-  /** Price ids: Pro monthly (and yearly), Team per seat, and one-time top-ups by their dollar value. */
-  prices: { pro?: string; proYearly?: string; team?: string; wsYearly?: { person: string; agent: string }; topups?: Record<string, string> };
+  /** Price ids: a workspace's yearly seats, and one-time top-ups by their dollar value. */
+  prices: { wsYearly?: { person: string; agent: string }; topups?: Record<string, string> };
   fetchImpl?: typeof fetch;
 }
 
@@ -194,7 +194,7 @@ export class Billing {
     return this.store.setPlan(ownerId, change);
   }
 
-  /** Paddle's customer portal for this person: cards, invoices, cancelling. */
+  /** Paddle's customer portal for a workspace's billing record: cards, invoices, cancelling. */
   async portalUrl(ownerId: string): Promise<string> {
     const rec = await this.get(ownerId);
     if (!this.paddle || !rec?.paddleCustomerId) throw new HubError('not_found', 'No Paddle subscription to manage');
@@ -205,34 +205,6 @@ export class Billing {
     });
     if (!res.ok) throw new HubError('unavailable', `Paddle answered HTTP ${res.status}`);
     return ((await res.json()) as { data: { urls: { general: { overview: string } } } }).data.urls.general.overview;
-  }
-
-  /**
-   * Pro ends at its period's end (Paddle then sends the update). No-op without Paddle or a
-   * subscription; `force` sends it even if a webhook already marked it cancelled (an undo since may not have reached us yet).
-   */
-  async cancelAtPeriodEnd(ownerId: string, force = false): Promise<boolean> {
-    const rec = await this.get(ownerId);
-    if (!this.paddle || rec?.plan !== 'pro' || !rec.paddleSubscriptionId || (rec.cancelAtPeriodEnd && !force)) return false;
-    const res = await this.fetchImpl(`${this.apiBase()}/subscriptions/${encodeURIComponent(rec.paddleSubscriptionId)}/cancel`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${this.paddle.apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ effective_from: 'next_billing_period' }),
-    });
-    if (!res.ok) throw new HubError('unavailable', `Paddle answered HTTP ${res.status}`);
-    return true;
-  }
-
-  /** Undoes cancelAtPeriodEnd (the join it was for failed): Paddle drops the scheduled cancel. */
-  async resumePro(ownerId: string): Promise<void> {
-    const rec = await this.get(ownerId);
-    if (!this.paddle || !rec?.paddleSubscriptionId) return;
-    const res = await this.fetchImpl(`${this.apiBase()}/subscriptions/${encodeURIComponent(rec.paddleSubscriptionId)}`, {
-      method: 'PATCH',
-      headers: { authorization: `Bearer ${this.paddle.apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ scheduled_change: null }),
-    });
-    if (!res.ok) throw new HubError('unavailable', `Paddle answered HTTP ${res.status}`);
   }
 
   /**
@@ -345,15 +317,13 @@ export class Billing {
   }
 
   /**
-   * One webhook event, at most once (Paddle retries): a subscription sets the person's plan; a completed
-   * transaction for a top-up adds to their balance. Who it is comes from the checkout's `custom_data`:
+   * One webhook event, at most once (Paddle retries): a workspace's subscription sets its seats; a completed
+   * transaction for a top-up adds to a balance. A person's (legacy Pro) subscription event is marked seen and ignored. Who it is comes from the checkout's `custom_data`:
    * `billingAccountId` (a top-up for a workspace) or `ownerId`.
    */
   async handle(event: PaddleEvent): Promise<'done' | 'seen' | 'ignored'> {
     const d = event.data;
     const isSub = event.event_type.startsWith('subscription.');
-    const teamPrice = this.paddle?.prices.team;
-    const teamItem = isSub && teamPrice ? (d.items ?? []).find((i: { price?: { id?: string } }) => i.price?.id === teamPrice) : undefined;
     // custom_data comes from the client, so a pool id (billingAccountId) counts only on a top-up that names a real workspace.
     const poolId: string | undefined = d.custom_data?.billingAccountId;
     const pool = poolId && event.event_type === 'transaction.completed' && (await this.store.isWorkspace(poolId)) ? poolId : undefined;
@@ -379,10 +349,7 @@ export class Billing {
       const known = d.id ? await this.store.ownerOfSubscription(d.id) : undefined;
       if (known && ((await this.store.getBilling(known)) as { kind?: string } | undefined)?.kind === 'workspace')
         return this.store.handleWsSubscriptionEvent(event.event_id, event.event_type, known, d, now, this.prepaidSeats(d.items), event.occurred_at);
-      // ponytail: a legacy Team-price subscription never lands on a person's doc.
-      const person = teamItem ? undefined : (d.custom_data?.ownerId ?? known);
-      if (person && (await this.store.isWorkspace(person))) return this.store.markEventSeen(event.event_id, event.event_type, now);
-      return this.store.handleSubscriptionEvent(event.event_id, event.event_type, person, d, event.occurred_at, now);
+      return this.store.markEventSeen(event.event_id, event.event_type, now);
     }
     // A seat batch's charge (chargeSeats): only its workspace's own subscription counts, whatever the custom_data says.
     const seats = (d.items ?? []).map((i: { price?: { custom_data?: Record<string, string> } }) => i.price?.custom_data).find((c: { kind?: string } | undefined) => c?.kind === 'seats');
@@ -394,11 +361,7 @@ export class Billing {
     const ownerId: string | undefined =
       pool ??
       d.custom_data?.ownerId ??
-      (d.subscription_id
-        ? await this.store.ownerOfSubscription(d.subscription_id)
-        : d.customer_id
-          ? await this.store.ownerOfCustomer(d.customer_id)
-          : undefined);
+      (d.subscription_id ? await this.store.ownerOfSubscription(d.subscription_id) : undefined);
     if (event.event_type === 'transaction.completed') {
       const topups = this.paddle?.prices.topups ?? {};
       const usd = (d.items ?? []).reduce((sum: number, i: { price?: { id?: string }; quantity?: number }) => {
