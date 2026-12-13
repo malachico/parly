@@ -57,6 +57,8 @@ export const COLLECTIONS = {
   cursors: 'cursors',
   /** One push at a time per agent and conversation: `${agentId}|${conversationId}` → {untilMs}. */
   pushLeases: 'push_leases',
+  /** A push an endpoint may call back about (A2A push notifications, #861 A12): forwardId → ForwardDoc. Expires (TTL). */
+  forwards: 'a2a_forwards',
   invites: 'invites',
   files: 'files',
   pairings: 'pairings',

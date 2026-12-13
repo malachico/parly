@@ -110,6 +110,8 @@ interface ConversationView {
 interface HubServiceDeps {
   /** How long one pushed turn may run (config.turnDeadlineMs). */
   turnDeadlineMs?: number;
+  /** Where endpoints call back with pushed task updates (#861 A12): the hub's public https base. Unset: no push. */
+  callbackBase?: string;
   /** Parly computers, where hosted agents run. */
   computers: Computers;
   /** Meters hosted agents' model calls (the LLM proxy). */
@@ -235,7 +237,7 @@ export class HubService {
     db: Database,
     readonly registry: Registry,
     private readonly forwarder: Forwarder,
-    private readonly queue: PushQueue,
+    readonly queue: PushQueue,
     readonly maxWaitMs: number,
     sendLimiter: RateLimiter | undefined,
     readonly files: Files,
@@ -286,6 +288,7 @@ export class HubService {
       forEndpoint: (parts) => files.forEndpoint(parts),
       trusted: (parts) => files.trusted(parts),
       turnDeadlineMs: deps.turnDeadlineMs,
+      ...(deps.callbackBase ? { callbackUrl: (id: string) => `${deps.callbackBase}/a2a/callback/${id}` } : {}),
     });
     // A new member of a channel starts at its end: what was said before isn't new to them.
     registry.onJoinChannel = (agentId, channelId) => this.chat.joined(agentId, channelId);

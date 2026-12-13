@@ -18,11 +18,20 @@ export type ForwardResult =
 /** Talks A2A to endpoint agents. An interface so tests can stub it. */
 export interface Forwarder {
   /** `signal`: the turn's deadline (and shutdown); a forwarder that can stop early does, the rest may ignore it. */
-  send(agent: AgentRecord, message: WireMessage, signal?: AbortSignal): Promise<ForwardResult>;
+  /** `push`: where the endpoint may POST the task's updates, and the token it sends back (A2A push notifications, #861 A12). */
+  send(agent: AgentRecord, message: WireMessage, signal?: AbortSignal, push?: PushTarget): Promise<ForwardResult>;
+  /** Whether the agent's card says it sends push notifications. Optional so stubs can skip it (never push). */
+  pushes?(agent: AgentRecord): Promise<boolean>;
   getTask(agent: AgentRecord, taskId: string): Promise<ForwardResult & { kind: 'task' }>;
   cancel(agent: AgentRecord, taskId: string): Promise<void>;
   /** Calls the agent once with its credential and says whether it got through. Optional so stubs can skip it. */
   check?(agent: AgentRecord): Promise<EndpointCheck>;
+}
+
+/** A per-forward callback: the hub's URL for it and the token the endpoint must send back. */
+export interface PushTarget {
+  url: string;
+  token: string;
 }
 
 /** A check's outcome; `auth` when the agent refused the hub's credential (an authProblem), not when it was just unreachable. */
@@ -222,7 +231,13 @@ export class A2AForwarder implements Forwarder {
     });
   }
 
-  async send(agent: AgentRecord, message: WireMessage): Promise<ForwardResult> {
+  async pushes(agent: AgentRecord): Promise<boolean> {
+    const client = await this.client(agent);
+    const card = await client.getAgentCard();
+    return card.capabilities?.pushNotifications === true;
+  }
+
+  async send(agent: AgentRecord, message: WireMessage, _signal?: AbortSignal, push?: PushTarget): Promise<ForwardResult> {
     const client = await this.client(agent);
     // returnImmediately (A2A 1.0): an agent that supports it answers with its task right away, and the hub
     // fetches the result with GetTask, so slow work (an agent messaging others first) never times out the send.
@@ -231,7 +246,11 @@ export class A2AForwarder implements Forwarder {
       {
         tenant: '',
         message: Message.fromJSON(message),
-        configuration: { acceptedOutputModes: [], taskPushNotificationConfig: undefined, returnImmediately: true },
+        configuration: {
+          acceptedOutputModes: [],
+          taskPushNotificationConfig: push ? { tenant: '', id: '', taskId: '', url: push.url, token: push.token, authentication: undefined } : undefined,
+          returnImmediately: true,
+        },
         metadata: undefined,
       },
       callOptions(this.timeoutMs),

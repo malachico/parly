@@ -621,6 +621,7 @@ export const MONGO_INDEXES: { collection: string; keys: Record<string, 1 | -1> }
   { collection: 'invites', keys: { workspaceId: 1 } },
 ];
 const MONGO_TTL_COLLECTIONS = [
+  'a2a_forwards',
   'invites',
   'files',
   'oauth_clients',

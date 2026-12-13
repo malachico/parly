@@ -7,6 +7,7 @@ import { SlackOAuth } from './slack/oauth.js';
 import { SlackStore } from './slack/store.js';
 import { TelegramBridge } from './telegram/bridge.js';
 import { telegramRouter } from './telegram/routes.js';
+import { a2aCallbackRouter } from './hub/a2aCallback.js';
 import { TelegramStore } from './telegram/store.js';
 import { LlmMeter } from './llm/llm.js';
 import { graphExtractor } from './graph/extract.js';
@@ -240,6 +241,8 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
       githubAppSlug: config.githubAppSlug,
       mcpEvents,
       turnDeadlineMs: config.turnDeadlineMs,
+      // An endpoint can only call back to a public https hub.
+      ...(config.publicUrl.startsWith('https://') ? { callbackBase: config.publicUrl } : {}),
     },
     wake,
     { staleMs: config.wakeStaleMs, retryMs: config.wakeRetryMs },
@@ -406,6 +409,8 @@ export function createApp(deps: AppDeps): { app: express.Express; hub: HubServic
   app.use(githubWebhookRouter(hub.triggerService, deps.config));
   if (hub.slack) app.use(slackRouter(hub.slack));
   if (hub.telegram) app.use(telegramRouter(hub.telegram));
+  // Endpoints' pushed task updates (#861 A12): a per-forward token, not an agent's, so before sign-in.
+  app.use(a2aCallbackRouter(hub.chat, hub.queue));
   app.use('/mcp', express.json({ limit: '8mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(resolveClientIp(deps.config.proxySecret));

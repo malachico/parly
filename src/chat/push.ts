@@ -1,4 +1,5 @@
-import type { Forwarder, ForwardResult } from '../hub/forward.js';
+import { createHash, randomBytes } from 'node:crypto';
+import type { Forwarder, ForwardResult, PushTarget } from '../hub/forward.js';
 import { newId, textOf, type WireMessage, type WirePart } from '../lib/wire.js';
 import type { Registry } from '../registry/registry.js';
 import { PRECEDENCE_NOTE, PROCESS_NOTE, PUBLIC_NOTE, SKILLS_NOTE } from '../lib/present.js';
@@ -53,6 +54,13 @@ interface PusherOptions {
   busyRetryMs?: number;
   /** How long one turn may run before the forwarder is told to stop (config.turnDeadlineMs). Unset: no deadline. */
   turnDeadlineMs?: number;
+  /** The hub's public URL an endpoint calls back with a forward's updates (A2A push, #861 A12). Unset (no https publicUrl): never push. */
+  callbackUrl?: (forwardId: string) => string;
+}
+
+/** A push token's stored form: only its hash is kept (#861 A12). */
+export function tokenHash(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
 }
 
 /**
@@ -209,15 +217,18 @@ export class Pusher {
     // Throws when the agent can't be reached: the queue tries again later, from the same cursor.
     // It's working on an answer from here until it posts one (or passes). A cloud agent's run starts "Thinking" (#861 A6).
     const activity = this.chat.activity;
+    const runUntilMs = Date.now() + (this.opts.turnDeadlineMs ?? 0) + POLL_FOR_MS;
     if (activity) {
       const text = agent.cloud && (await activity.on().catch(() => false)) ? 'Thinking' : undefined;
       await activity
-        .set(agent.id, conversation.id, 'working', { source: 'push', ...(text ? { text } : {}), run: { runId: newest.id, runUntilMs: Date.now() + (this.opts.turnDeadlineMs ?? 0) + POLL_FOR_MS } })
+        .set(agent.id, conversation.id, 'working', { source: 'push', ...(text ? { text } : {}), run: { runId: newest.id, runUntilMs } })
         .catch((err) => console.error('activity not recorded', err));
     }
     await this.chat.store.sending(agent.id, conversation.id, newest.seq);
     const signal = AbortSignal.any([this.stopping.signal, ...(this.opts.turnDeadlineMs ? [AbortSignal.timeout(this.opts.turnDeadlineMs)] : [])]);
-    const result = await this.forwarder.send(agent, outgoing, signal).catch(async (err) => {
+    const forward = await this.forward(agent, conversation.id, newest.id, runUntilMs);
+    const result = await this.forwarder.send(agent, outgoing, signal, forward?.target).catch(async (err) => {
+      if (forward) await this.chat.store.endForward(forward.id);
       await this.chat.activity?.clear(agent.id, conversation.id, newest.id).catch(() => {});
       // It answered on its own (over MCP) before the push failed: the retry mustn't ask it again.
       if ((await this.chat.store.since(conversation.id, newest.seq, 20)).some((m) => m.fromId === agent.id)) {
@@ -232,14 +243,47 @@ export class Pusher {
     // ponytail: if the post lands but the see() below throws, the retry re-asks and the agent mints a fresh messageId,
     // so the a2a_<messageId> dedupe misses and the asker gets the answer twice. A duplicate reply beats a dropped one;
     // gate the re-ask on a since()-answered-already check (as the forwarder.send catch above does) if dupes ever bite.
-    await this.answered(agent, newest, result);
+    // Pushed updates come as they happen; polling stays on as a backstop, once a minute (A12).
+    if (forward && result.kind === 'task') await this.chat.store.bindForwardTask(forward.id, result.task.id).catch(() => {});
+    await this.answered(agent, newest, result, undefined, forward ? POLL_EVERY_MAX_MS : undefined, forward?.id);
     await this.chat.store.see(agent.id, conversation.id, newest.seq, downKey === conversation.id ? next : undefined);
     if (downKey !== conversation.id) await this.chat.store.see(agent.id, downKey, 0, next);
     return newest.seq;
   }
 
+  /**
+   * A callback for this push, when the agent's card says it pushes and the activity flag is on: a forward with a fresh
+   * token, of which only the hash is stored (#861 A12). Any failure: no push, polling as before.
+   */
+  private async forward(agent: AgentRecord, conversationId: string, messageId: string, untilMs: number): Promise<{ id: string; target: PushTarget } | undefined> {
+    const url = this.opts.callbackUrl;
+    const activity = this.chat.activity;
+    if (!url || !activity || !this.forwarder.pushes) return;
+    try {
+      if (!(await activity.on()) || !(await this.forwarder.pushes(agent))) return;
+      const id = randomBytes(16).toString('hex');
+      const token = randomBytes(32).toString('base64url');
+      await this.chat.store.createForward(id, {
+        agentId: agent.id,
+        conversationId,
+        messageId,
+        tokenHash: tokenHash(token),
+        state: 'running',
+        untilMs,
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(untilMs + 60 * 60_000),
+      });
+      return { id, target: { url: url(id), token } };
+    } catch (err) {
+      console.error('push callback not set up', err);
+      return;
+    }
+  }
+
   /** An answer the agent was still working on: ask again, until it's there or it's been too long. */
   private async poll(agent: AgentRecord, poll: NonNullable<PushJob['poll']>): Promise<void> {
+    // Already answered through its callback's poll: this backstop has nothing left to do.
+    if (poll.forwardId && (await this.chat.store.forward(poll.forwardId))?.state === 'done') return;
     const asked = await this.chat.store.message(poll.messageId);
     if (!asked) return;
     if (asked.channelId) {
@@ -247,6 +291,7 @@ export class Pusher {
       const postId = asked.kind === 'channel' ? asked.id : asked.post;
       if (ch && isDoneThread(ch, postId)) {
         await this.chat.activity?.clear(agent.id, asked.conversationId).catch(() => {});
+        if (poll.forwardId) await this.chat.store.endForward(poll.forwardId);
         return;
       }
     }
@@ -255,20 +300,29 @@ export class Pusher {
     // Still at it; a running task's status message is what it says it's doing (#861 A6). Only this run's.
     const running = isRunning(result) ? textOf(result.task.status?.message).trim() || undefined : undefined;
     await this.chat.activity?.renew(agent.id, asked.conversationId, { text: running, runId: asked.id }).catch(() => {});
-    await this.answered(agent, asked, result, poll.until, poll.every);
+    await this.answered(agent, asked, result, poll.until, poll.every, poll.forwardId);
   }
 
   /** Posts the agent's answer to `asked`, or follows a task it's still working on. */
-  private async answered(agent: AgentRecord, asked: MessageDoc, result: ForwardResult, until = Date.now() + POLL_FOR_MS, every?: number): Promise<void> {
+  /** `forwardId`: this push's callback (A12), carried by its polls and closed once it's answered. */
+  private async answered(agent: AgentRecord, asked: MessageDoc, result: ForwardResult, until = Date.now() + POLL_FOR_MS, every?: number, forwardId?: string): Promise<void> {
     if (result.kind === 'task') {
       if (isRunning(result)) {
         const next = every === undefined ? (this.opts.pollEveryMs ?? POLL_EVERY_MS) : Math.min(every * 2, POLL_EVERY_MAX_MS);
-        if (Date.now() < until) return void (await this.queue.enqueue({ agentId: agent.id, conversationId: asked.conversationId, poll: { taskId: result.task.id, messageId: asked.id, until, every: next } }, next));
+        const poll = { taskId: result.task.id, messageId: asked.id, until, every: next, ...(forwardId ? { forwardId } : {}) };
+        if (Date.now() < until) return void (await this.queue.enqueue({ agentId: agent.id, conversationId: asked.conversationId, poll }, next));
       }
     }
     // No answer coming (failed, empty, gave up waiting) or it passed: it's no longer working on it.
-    // Only this run's: a late end of this ask leaves a newer handover alone.
-    const stop = () => this.chat.activity?.clear(agent.id, asked.conversationId, asked.id).catch(() => {});
+    // Only this run's: a late end of this ask leaves a newer handover alone. Its callback is done too (after a
+    // post that throws, it stays open so the retried poll still runs).
+    const end = async () => {
+      if (forwardId) await this.chat.store.endForward(forwardId);
+    };
+    const stop = async () => {
+      await this.chat.activity?.clear(agent.id, asked.conversationId, asked.id).catch(() => {});
+      await end();
+    };
     const answer = answerOf(result);
     if (!answer || !answer.parts.some((p) => (p.text ?? '').trim() || p.data !== undefined || p.url)) return void (await stop());
     if (PASSES.has(textOf(answer).trim())) return void (await stop()); // it passed
@@ -280,6 +334,7 @@ export class Pusher {
         // An agent's parts can't grant access to the hub's files.
         parts: this.opts.trusted ? this.opts.trusted(answer.parts) : answer.parts,
       });
+      await end();
     } catch (err) {
       if (err instanceof HubError && err.code === 'invalid' && err.message.includes('marked as done')) {
         await stop();

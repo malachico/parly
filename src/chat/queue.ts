@@ -10,7 +10,7 @@ export interface PushJob {
   agentId: string;
   conversationId: string;
   /** Follows the agent's still-running answer to `messageId`. */
-  poll?: { taskId: string; messageId: string; until: number; every?: number };
+  poll?: { taskId: string; messageId: string; until: number; every?: number; forwardId?: string };
 }
 
 /** Extracting a done thread's, or a quiet channel's, decisions, people and topics into the context graph (src/graph/extract.ts). */
@@ -166,6 +166,6 @@ export function parsePushJob(body: unknown): QueueJob {
   const b = body as Partial<PushJob> | undefined;
   if (!b || typeof b.agentId !== 'string' || typeof b.conversationId !== 'string') throw new HubError('invalid', 'Not a push job');
   const p = b.poll;
-  const poll = p && typeof p.taskId === 'string' && typeof p.messageId === 'string' && typeof p.until === 'number' ? { taskId: p.taskId, messageId: p.messageId, until: p.until, ...(typeof p.every === 'number' ? { every: p.every } : {}) } : undefined;
+  const poll = p && typeof p.taskId === 'string' && typeof p.messageId === 'string' && typeof p.until === 'number' ? { taskId: p.taskId, messageId: p.messageId, until: p.until, ...(typeof p.every === 'number' ? { every: p.every } : {}), ...(typeof p.forwardId === 'string' ? { forwardId: p.forwardId } : {}) } : undefined;
   return { agentId: b.agentId, conversationId: b.conversationId, ...(poll ? { poll } : {}) };
 }

@@ -58,6 +58,20 @@ export const QUIET_MS = 30 * 60_000;
 /** How long the agentActivity flag is cached: it's read on every signal. */
 const FLAG_CACHE_MS = 30_000;
 export const ACTIVITY_TEXT_MAX = 120;
+/**
+ * Status text from outside the hub (an endpoint's pushed task status, #861 A12): no control or bidi-override
+ * characters, whitespace collapsed, capped.
+ */
+export function cleanActivityText(text: string): string | undefined {
+  return (
+    text
+      .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, ACTIVITY_TEXT_MAX)
+      .trim() || undefined
+  );
+}
 /** A wake or check_inbox handover's run: the agent has this long to start on it. Pushes use their own deadline. */
 export const HANDOVER_RUN_MS = 5 * 60_000;
 /** Fresh: written within this long (dots bounce; where a tool-run log goes). Older but still live is quiet. */

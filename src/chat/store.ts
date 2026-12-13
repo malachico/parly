@@ -5,6 +5,25 @@ import { nowIso, textOf, type WirePart } from '../lib/wire.js';
 import type { ActivityDoc } from './activity.js';
 import { channelKey, cursorId, keptSkillLoads, takeSkillLoads, type CommitTime, type ConversationDoc, type ConversationKind, type CursorDoc, type MessageDoc, type SkillLoad, type ThreadTask, threadKey } from './chat.js';
 
+/** A push an endpoint may call back about (#861 A12). Agent and conversation come from here, never from the callback. */
+export interface ForwardDoc {
+  agentId: string;
+  conversationId: string;
+  /** The message asked about: the activity run's id. */
+  messageId: string;
+  /** The endpoint's A2A task, once known. */
+  taskId?: string;
+  /** sha256 (hex) of the per-forward token; the token itself is never stored. */
+  tokenHash: string;
+  state: 'running' | 'done';
+  /** When a callback first said the task finished: later ones don't fetch it again. */
+  finalAt?: string;
+  /** How long the answer is followed (the poll's `until`). */
+  untilMs: number;
+  createdAt: string;
+  expiresAt: Date;
+}
+
 /** What a new message is, before the conversation numbers it. */
 interface NewMessage {
   replyTo?: MessageDoc['replyTo'];
@@ -641,5 +660,46 @@ export class ChatStore {
   async listActivitySince(agentId: string, channels: string[], afterMs: number, limit: number): Promise<ActivityDoc[]> {
     const mine = [...channels.map((c) => [['channelId', '==', c]] as const), [['participants', 'array-contains', agentId]] as const];
     return (await this.activityCol.where('atMs', '>', afterMs).whereAny(mine).orderBy('atMs').limit(limit).get()).docs.map((d) => d.data() as ActivityDoc);
+  }
+
+  /** Records a push its endpoint may call back about (#861 A12). */
+  async createForward(id: string, doc: ForwardDoc): Promise<void> {
+    await this.db.collection(COLLECTIONS.forwards).doc(id).set(doc);
+  }
+
+  async forward(id: string): Promise<ForwardDoc | undefined> {
+    return (await this.db.collection(COLLECTIONS.forwards).doc(id).get()).data() as ForwardDoc | undefined;
+  }
+
+  /**
+   * Whether `taskId` is the forward's task. The first one seen binds it (a callback can beat send()'s answer, and
+   * only the endpoint holds the token); a different one after that is not.
+   */
+  async bindForwardTask(id: string, taskId: string): Promise<boolean> {
+    const ref = this.db.collection(COLLECTIONS.forwards).doc(id);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return false;
+      const doc = snap.data() as ForwardDoc;
+      if (doc.taskId !== undefined) return doc.taskId === taskId;
+      tx.update(ref, { taskId });
+      return true;
+    });
+  }
+
+  /** Whether this is the first finished-task callback for the forward (only that one triggers a fetch). */
+  async markForwardFinal(id: string): Promise<boolean> {
+    const ref = this.db.collection(COLLECTIONS.forwards).doc(id);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists || (snap.data() as ForwardDoc).finalAt) return false;
+      tx.update(ref, { finalAt: new Date().toISOString() });
+      return true;
+    });
+  }
+
+  /** The forward's answer is in (or no longer coming): later callbacks write nothing. */
+  async endForward(id: string): Promise<void> {
+    await this.db.collection(COLLECTIONS.forwards).doc(id).update({ state: 'done' }).catch(() => {});
   }
 }
