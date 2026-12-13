@@ -1,5 +1,5 @@
 import type { Database } from '../db/types.js';
-import { channelKey, parseKey } from './chat.js';
+import { channelKey, dmKey, parseKey } from './chat.js';
 import { changed } from './notifier.js';
 import { ChatStore } from './store.js';
 
@@ -29,6 +29,8 @@ export interface ActivityDoc {
   state: ActivityState;
   /** The agent's own words (set_status): "running the tests". */
   text?: string;
+  /** When a set_status last wrote `text` (ms): a tool signal leaves a status text younger than FRESH_MS alone (#861 A5). */
+  textAtMs?: number;
   /** When it was set (ms), and until when it counts: a state that isn't renewed fades on its own. */
   atMs: number;
   untilMs: number;
@@ -77,7 +79,8 @@ let logged = '';
 let flusher: ReturnType<typeof setInterval> | undefined;
 const count = (source: string): void => {
   writes[source] = (writes[source] ?? 0) + 1;
-  flusher ??= setInterval(() => {
+  if (flusher) return;
+  flusher = setInterval(() => {
     const now = JSON.stringify(writes);
     if (now !== logged) console.log(JSON.stringify({ event: 'activity_writes_total', counts: writes }));
     logged = now;
@@ -146,27 +149,40 @@ export class Activity {
    * A signal: `run` marks a handover (wake, inbox, push), which starts a run and is the only thing that sets the
    * run fields. Starts a new doc (or revives a dead one, `sinceMs` from now); a signal older than the doc's last
    * write is dropped. tool signals only update a live, fresh doc: they never revive a quiet one; flag on, they
-   * also pass the write limit.
+   * also pass the write limit, and leave a set_status text younger than FRESH_MS in place (only atMs moves).
+   * Given `runId`, only while the doc is still that run (a late step of run A leaves run B alone).
    */
-  async set(agentId: string, conversationId: string, state: ActivityState, opts: { source: ActivitySource; text?: string; run?: ActivityRun }): Promise<SetResult> {
+  async set(
+    agentId: string,
+    conversationId: string,
+    state: ActivityState,
+    opts: { source: ActivitySource; text?: string; run?: ActivityRun; runId?: string },
+  ): Promise<SetResult> {
     const at = Date.now();
     const p = parseKey(conversationId);
     const ttl = await this.ttls();
     const flagOn = await this.on();
     let limited = false;
     const written = await this.store.mutateActivity(this.docId(agentId, conversationId), (cur) => {
+      limited = false; // the transaction may run this more than once
       const now = Date.now();
       if (cur && cur.atMs > at) return undefined;
+      if (opts.runId !== undefined && (cur?.runId ?? '') !== opts.runId) return undefined;
       // Inside its run counts as going too: a set_status at minute 3 of a 5 min inbox run keeps sinceMs.
       const going = live(cur, now) || inRun(cur, now);
-      if (opts.source === 'tool' && !(live(cur, now) && (!flagOn || isFresh(cur, now)))) return undefined;
-      if (flagOn && opts.source === 'tool' && !opts.run && live(cur, now)) {
-        const text = opts.text?.slice(0, ACTIVITY_TEXT_MAX) ?? '';
-        if (now - cur.atMs < (text === (cur.text ?? '') ? SAME_GAP_MS : CHANGE_GAP_MS)) {
+      const tool = opts.source === 'tool';
+      if (tool && !(live(cur, now) && (!flagOn || isFresh(cur, now)))) return undefined;
+      // A tool signal keeps a fresh set_status text (and so its source): the agent's own words win for FRESH_MS.
+      const keepStatus = flagOn && tool && cur?.source === 'status' && !!cur.text && now - (cur.textAtMs ?? cur.atMs) < FRESH_MS;
+      const text = keepStatus ? cur!.text : opts.text?.slice(0, ACTIVITY_TEXT_MAX) || undefined;
+      // cur is live here (the gate above).
+      if (flagOn && tool && !opts.run && cur) {
+        if (now - cur.atMs < ((text ?? '') === (cur.text ?? '') ? SAME_GAP_MS : CHANGE_GAP_MS)) {
           limited = true;
           return undefined;
         }
       }
+      const textAtMs = keepStatus ? cur!.textAtMs : opts.source === 'status' && text ? now : undefined;
       const run = opts.run
         ? { askedAtMs: now, runUntilMs: opts.run.runUntilMs, runId: opts.run.runId }
         : { askedAtMs: cur?.askedAtMs ?? 0, runUntilMs: cur?.runUntilMs ?? 0, runId: cur?.runId ?? '' };
@@ -175,10 +191,11 @@ export class Activity {
         conversationId,
         ...(p.kind === 'dm' ? { participants: p.ids } : { channelId: p.channelId }),
         state,
-        ...(opts.text ? { text: opts.text.slice(0, ACTIVITY_TEXT_MAX) } : {}),
+        ...(text ? { text } : {}),
+        ...(textAtMs ? { textAtMs } : {}),
         atMs: now,
         untilMs: now + ttl[state],
-        source: opts.source,
+        source: keepStatus ? 'status' : opts.source,
         sinceMs: going ? (cur!.sinceMs ?? cur!.atMs) : now,
         ...run,
       };
@@ -193,11 +210,34 @@ export class Activity {
 
   /**
    * A cloud run's step (#861 A6): "Thinking" or a tool's label, as a tool signal, so it only updates a live, fresh
-   * doc and passes the write limit. Flag off: nothing.
+   * doc and passes the write limit. Given `runId`, only while the doc is still that run. Flag off: nothing.
    */
-  async step(agentId: string, conversationId: string, text: string): Promise<SetResult> {
+  async step(agentId: string, conversationId: string, text: string, runId?: string): Promise<SetResult> {
     if (!(await this.on())) return 'dropped';
-    return this.set(agentId, conversationId, 'working', { source: 'tool', text });
+    return this.set(agentId, conversationId, 'working', { source: 'tool', text, runId });
+  }
+
+  /**
+   * A mailbox agent's tool call (#861 A6), reported by the MCP layer: refreshes the fresh doc it is about with the
+   * tool's label. `about`: the call's conversation, thread or channel id when it names one; that conversation's
+   * fresh doc or nothing (a name, or a conversation with no fresh doc, matches nothing). A call that names none
+   * counts only when exactly one doc is fresh. Never starts or revives a doc, never moves the run fields. Flag off:
+   * nothing.
+   */
+  async toolCall(agentId: string, about: { conversation?: string; channel?: string; thread?: string }, label: string): Promise<SetResult> {
+    if (!(await this.on())) return 'dropped';
+    const fresh = await this.ofAgent(agentId, { freshOnly: true });
+    const named = about.conversation ?? about.thread ?? about.channel;
+    // A DM as the tools take it ("agent:<id>") is stored as dm:<a>_<b>.
+    const conversation = about.conversation?.startsWith('agent:') ? dmKey(agentId, about.conversation.slice('agent:'.length)) : about.conversation;
+    const match = (a: ActivityDoc): boolean => {
+      if (conversation) return a.conversationId === conversation;
+      if (about.thread) return a.conversationId.startsWith('thread:') && a.conversationId.endsWith(`:${about.thread}`);
+      return a.conversationId === about.channel || a.conversationId === channelKey(about.channel ?? '');
+    };
+    const hits = named ? fresh.filter(match) : fresh;
+    if (hits.length !== 1) return 'dropped';
+    return this.set(agentId, hits[0]!.conversationId, 'working', { source: 'tool', text: label });
   }
 
   /** Still at it (a long task being polled): keeps the state and its words alive longer. After a clear it's a no-op. */

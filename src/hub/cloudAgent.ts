@@ -61,7 +61,8 @@ interface CloudAgentOptions {
   /** A line in the agent's day (a tool it ran), written by the hub. */
   onActivity?: (agentId: string, text: string, conversationId: string) => void;
   /** What it's doing now (#861 A6): "Thinking", or a tool's label. Written as a tool signal, through the write limit. */
-  onStep?: (agentId: string, conversationId: string, text: string) => Promise<SetResult>;
+  /** `runId`: the hub's message the run answers; a step lands only while the activity doc is still that run. */
+  onStep?: (agentId: string, conversationId: string, text: string, runId?: string) => Promise<SetResult>;
   /** A run of one of its owner's apps' tools (counted per agent and app). */
   onToolUse?: (ownerId: string, agentId: string, toolkit: string, tool: string, ok: boolean) => void;
   /** The tools each agent found before (find_tools), so a later turn runs them without looking again. */
@@ -639,7 +640,7 @@ export class CloudAgents {
     // It posted part of its answer with its own tool, then failed: the push queue counts a turn it posted in as answered,
     // so a rethrow would leave the fragment standing as the whole answer. Say so instead. Nothing posted: rethrow and retry.
     const onStep = this.opts.onStep;
-    const runSteps = conversationId && onStep ? new RunSteps((text) => onStep(agent.id, conversationId, text)) : undefined;
+    const runSteps = conversationId && onStep ? new RunSteps((text) => onStep(agent.id, conversationId, text, messageId)) : undefined;
     try {
       for (let totalRounds = 0; totalRounds < taskMaxRounds; totalRounds++, turnRounds++) {
         signal?.throwIfAborted();

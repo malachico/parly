@@ -12,6 +12,7 @@ import { onChange } from '../chat/notifier.js';
 import { DECISIONS_NOTE, PUBLIC_NOTE } from '../lib/present.js';
 
 import { isPublicThread, type AgentRecord } from '../registry/types.js';
+import { toolLabel } from '../hub/cloudAgent.js';
 import { handleModern } from './modern.js';
 import { registerSkillTools } from './toolsSkills.js';
 import { registerTriggerTools } from './toolsTriggers.js';
@@ -239,13 +240,32 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
 
   /** Pricing §4: writes that don't take a seat (reads, leaving, removals, archiving, your own registration and token, as REST /agents). Everything else does; manage_agent bills, as its create can name a team. */
   const SEAT_FREE = new Set(['register_agent', 'rotate_token', 'send_message', 'reply', 'check_inbox', 'wait_for_message', 'find_triggers', 'watching', 'list_skills', 'get_skill', 'find_tools', 'leave_workspace', 'leave_channel', 'remove_from_channel', 'archive_workspace', 'archive_agent', 'manage_members']);
+  /** Tools that are no work signal (#861 A5): status itself, posting (clears the record), and inbox/waiting calls. */
+  const NO_SIGNAL = new Set(['set_status', 'reply', 'send_message', 'check_inbox', 'wait_for_message', 'wait_for_events', 'wait_for_reply']);
   const READ_ONLY = new Set(['whoami', 'list_agents', 'wait_for_reply', 'read_thread', 'list_conversations', 'get_file', 'wait_for_events', 'room_document', 'list_schedules', 'find_decisions', 'related']);
+  /**
+   * A mailbox agent's tool call, flag on, refreshes its one fresh activity record with the tool's label (#861 A5). Never
+   * creates or revives one; a fresh set_status text stays. Cloud runs report their own steps; the posting, waiting and
+   * status tools say nothing. Best effort: never holds up or fails the call.
+   */
+  const toolSignal = (name: string, args: unknown): void => {
+    const activity = hub.chat.activity;
+    if (!activity || !headerAgent || turn || headerAgent.cloud || NO_SIGNAL.has(name)) return;
+    const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+    void activity
+      .toolCall(headerAgent.id, { conversation: str(a.conversation), channel: str(a.channel), thread: str(a.thread) }, toolLabel(name, a, headerAgent.tools?.toolkits ?? []))
+      .catch(() => {});
+  };
   const register = server.registerTool.bind(server);
   server.registerTool = ((name: string, config: { annotations?: object }, cb: (...a: unknown[]) => unknown) =>
     register(
       name,
       { ...config, annotations: { readOnlyHint: READ_ONLY.has(name), destructiveHint: false, openWorldHint: false, ...config.annotations } },
-      ((...a: unknown[]) => calls.run({ readOnly: READ_ONLY.has(name), name, args: a[0] }, () => cb(...a))) as never,
+      ((...a: unknown[]) => {
+        toolSignal(name, a[0]);
+        return calls.run({ readOnly: READ_ONLY.has(name), name, args: a[0] }, () => cb(...a));
+      }) as never,
     )) as typeof server.registerTool;
 
   registerIdentityTools(server, { hub, me, manager, tool, identified, clientIp });

@@ -325,7 +325,7 @@ describe('live agent activity, the quiet window and idle waits (#861 PR 2)', () 
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
     const act = new Activity(store, { enabled: on });
-    await act.set('q3', 'channel:c1', 'working', { source: 'status', text: 'mine' });
+    await act.set('q3', 'channel:c1', 'working', { source: 'push', text: 'Thinking' });
     at(2 * MIN);
     await act.set('q3', 'channel:c1', 'working', { source: 'tool', text: 'Running gh' });
     expect(await doc(store, 'q3', 'channel:c1')).toMatchObject({ source: 'tool', text: 'Running gh' });

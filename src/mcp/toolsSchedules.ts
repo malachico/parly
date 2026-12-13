@@ -92,8 +92,8 @@ export function registerScheduleTools(server: McpServer, { hub, me, tool }: Sche
     {
       title: 'Say what you are doing',
       description:
-        'Shows live under a conversation what you are working on, until you post there; call it when an answer will take more than a few seconds. ' +
-        'done: true clears it if you decide not to answer. The latest text also shows on your team-canvas card until you post there or set another.',
+        "Tell people what you are doing. Call it when you start work that takes more than a few seconds, and again when the step changes (for example 'Running the tests'). " +
+        'People see it live with its time. done: true clears it.',
       inputSchema: {
         conversation: z.string().describe('The message\'s conversation from check_inbox: "channel:<id>", "thread:<channelId>:<postId>" or "agent:<id>".'),
         text: z.string().optional().describe('What you are doing, briefly (up to 120 characters).'),
