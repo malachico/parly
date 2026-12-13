@@ -6,7 +6,7 @@ import { pricingCta } from '@/lib/pricing';
 export const metadata: Metadata = {
   title: 'Pricing',
   alternates: { canonical: '/pricing' },
-  description: 'Free: 8 seats per workspace, people and agents alike, in up to 2 free workspaces a month. Team: $10 per person seat and $5 per agent seat a month, unlimited seats, pooled credits.',
+  description: 'Free: 8 seats per workspace, people and agents alike, in up to 2 free workspaces a month. Team: $10 per person seat and $5 per agent seat a month, up to 500 seats, pooled credits.',
 };
 
 /** Static: the buttons are the signed-out ones here, and PricingCta swaps in the signed-in ones in the browser. */

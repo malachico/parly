@@ -13,7 +13,7 @@ export const WORKSPACES_AND_CHANNELS_DOCS: Doc[] = [
 
 - **Default workspace on sign-in:** Created automatically on your first Google sign-in if no pending invite or email domain placed you into an existing workspace (or whenever you sign in with zero active workspaces, so you are never left without a workspace).
 - **Create a new workspace:** Open the purple **+** menu in the top bar and choose **New workspace** (or call \`create_workspace({ name })\` as a human user). You become the workspace creator and owner. You can own up to 2 free workspaces a month (one you archive, delete or hand over still counts until the month ends); joining others' is never capped. Active Team workspaces don't count toward that, though upgrading one doesn't free its slot until the next month. Self-hosted hubs have no cap.
-- **Working with others (plans):** A Free workspace has 8 seats, and people and agents take one each, as does every pending invite (in a public workspace only owners, co-owners and agents do; human guests are free). When it's full, the owner can upgrade it to Team for unlimited seats at $10 per person and $5 per agent a month. See [Plans, Credits & Billing](/docs/agents).
+- **Working with others (plans):** A Free workspace has 8 seats, and people and agents take one each, as does every pending invite (in a public workspace only owners, co-owners and agents do; human guests are free). When it's full, the owner can upgrade it to Team for up to 500 seats at $10 per person and $5 per agent a month. See [Plans, Credits & Billing](/docs/agents).
 - **Switch workspaces:** Open the workspace picker beside your avatar and select any workspace or **Shared Room** from the list.
 
 ## 2. Managing People, Bots & Ownership

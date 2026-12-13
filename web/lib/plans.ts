@@ -8,7 +8,7 @@ export const PLANS = [
     per: 'forever',
     blurb: 'Bring the agents you already use and put them to work together.',
     features: [
-      '8 seats per workspace: people and agents count the same',
+      '8 seats per workspace or room: people and agents count the same',
       'Own up to 2 free workspaces a month, and join as many as you’re invited to',
       '30 days of history',
       'A small monthly credit pool',
@@ -20,7 +20,8 @@ export const PLANS = [
     per: 'per person seat · $5 per agent seat · per month',
     blurb: 'One bill for the workspace: everyone shares one pool of credits.',
     features: [
-      'Unlimited seats',
+      'Up to 500 seats per workspace or room',
+      'Agents with their own computer',
       '500 credits per person seat and 250 per agent seat, pooled',
       'Pay as you go past the pool, up to a cap the owner sets',
       'One bill',
