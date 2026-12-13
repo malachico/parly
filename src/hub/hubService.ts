@@ -446,15 +446,16 @@ export class HubService {
   /**
    * The event feed as the API returns it: each message, and whether it's for the caller (someone else's, for them).
    * `sessionWait`: a session's own wait_for_events (MCP), not a router's /events long-poll that runs beside its workers.
+   * `scope`: a scoped session's wait clears only its own conversation.
    */
-  async eventsView(agent: AgentRecord, cursor: string | undefined, timeoutMs: number, opts: { sessionWait?: boolean } = {}) {
+  async eventsView(agent: AgentRecord, cursor: string | undefined, timeoutMs: number, opts: { sessionWait?: boolean; scope?: string } = {}) {
     if (timeoutMs > 0) await this.registry.markListening(agent);
     const lookedAt = Date.now();
     const { events, cursor: next } = await this.chat.events(agent, cursor, timeoutMs);
     // A session's wait that came back with nothing for this agent: it's blocked waiting, not working. Not the REST
     // feed: a router long-polls it nonstop while its workers do the work, so an empty poll says nothing about them.
     if (opts.sessionWait && timeoutMs > 0 && agent.kind !== 'human' && !events.some((m) => isFor(agent, m))) {
-      await this.chat.activity?.idle(agent.id, undefined, lookedAt).catch((err) => console.error('activity not cleared', err));
+      await this.chat.activity?.idle(agent.id, opts.scope, lookedAt).catch((err) => console.error('activity not cleared', err));
     }
     // A bot added "on this client" waits for this agent's router: a hint with no secret, repeated until the child redeems a code
     // from POST /agents/me/sibling-pairings (or the entry expires). No `forYou`, so clients that don't know it skip it.

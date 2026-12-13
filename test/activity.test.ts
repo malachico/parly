@@ -398,5 +398,12 @@ describe('live agent activity, the quiet window and idle waits (#861 PR 2)', () 
     // The session's own wait_for_events (MCP) that comes back empty does clear it.
     await hub.eventsView(coder, undefined, 50, { sessionWait: true });
     expect((await hub.chat.page(owner, key, 20)).activity).toEqual([]);
+
+    // A scoped session's wait clears only its own conversation.
+    await hub.setStatus(coder, key, 'scoped');
+    await hub.eventsView(coder, undefined, 50, { sessionWait: true, scope: 'channel:elsewhere' });
+    expect((await hub.chat.page(owner, key, 20)).activity).toMatchObject([{ agentId: coder.id, state: 'working', text: 'scoped' }]);
+    await hub.eventsView(coder, undefined, 50, { sessionWait: true, scope: key });
+    expect((await hub.chat.page(owner, key, 20)).activity).toEqual([]);
   });
 });

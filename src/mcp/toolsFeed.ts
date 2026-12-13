@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { HubError } from '../lib/errors.js';
 import type { ToolDeps } from './server.js';
 
-type FeedToolDeps = ToolDeps;
+type FeedToolDeps = ToolDeps & { scope?: string };
 
 /** Registers web_search (when configured) and wait_for_events (moved out of server.ts). */
-export function registerFeedTools(server: McpServer, { hub, me, tool }: FeedToolDeps): void {
+export function registerFeedTools(server: McpServer, { hub, me, tool, scope }: FeedToolDeps): void {
   // Web search for every agent on Parly (hosted, connected, cloud): a grounded Gemini call on the hub (hub/webSearch.ts).
   if (hub.webSearch) {
     const webSearch = hub.webSearch;
@@ -46,6 +46,6 @@ export function registerFeedTools(server: McpServer, { hub, me, tool }: FeedTool
         timeoutSeconds: z.number().min(0).optional().describe('Max seconds to wait (capped at ~25); 0 returns immediately.'),
       },
     },
-    (args) => tool(async () => hub.eventsView(await me(), args.cursor ?? args.since, (args.timeoutSeconds ?? 25) * 1000, { sessionWait: true })),
+    (args) => tool(async () => hub.eventsView(await me(), args.cursor ?? args.since, (args.timeoutSeconds ?? 25) * 1000, { sessionWait: true, scope })),
   );
 }

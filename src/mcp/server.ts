@@ -255,7 +255,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
 
   registerFileTools(server, { hub, me, tool });
 
-  registerFeedTools(server, { hub, me, tool });
+  registerFeedTools(server, { hub, me, tool, scope });
   registerGraphTools(server, { hub, me, tool });
 
   registerWorkspaceTools(server, { hub, me, manager, managed, tool });
