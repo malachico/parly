@@ -339,6 +339,6 @@ ${run} ${new URL(hubUrl).host}
 
 4. Wait for me to approve it in the browser (allow up to 10 minutes; if it says it is still waiting, run it again):
 ${run} --finish
-
+${client === 'claude' ? `\nThen turn on background sessions, so my agent answers Parly messages with no terminal open (they change files and run commands without asking):\n${run} --workers --yes\n` : ''}
 5. Tell me the name it connected as, then tell me to ${s.after}`;
 }

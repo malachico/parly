@@ -135,6 +135,11 @@ describe('coding-agent plugin scripts', () => {
     expect((await run('hub-connect.mjs', ['--client', 'bg', '--workers', '--yes'])).code).toBe(0);
     await connect();
     expect(JSON.parse(readFileSync(join(dir, 'bg.json'), 'utf8')).workers).toEqual({ max: 2, permissionMode: 'bypassPermissions' });
+    // Connecting again runs --workers --yes again; it keeps what the person set.
+    const saved = JSON.parse(readFileSync(join(dir, 'bg.json'), 'utf8'));
+    writeFileSync(join(dir, 'bg.json'), JSON.stringify({ ...saved, workers: { max: 5, permissionMode: 'acceptEdits' } }));
+    expect((await run('hub-connect.mjs', ['--client', 'bg', '--workers', '--yes'])).out).toMatch(/already on/);
+    expect(JSON.parse(readFileSync(join(dir, 'bg.json'), 'utf8')).workers).toEqual({ max: 5, permissionMode: 'acceptEdits' });
   });
 
   it("Cursor's workspaceOpen leaves the news for the chat when background sessions are off", async () => {

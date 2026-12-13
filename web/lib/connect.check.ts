@@ -18,6 +18,7 @@ for (const [client, [id, install, restart]] of Object.entries(ids) as [PluginCli
   assert.match(p, new RegExp(`--client ${id} --finish`), client);
   assert.match(p, install, client);
   assert.match(p, restart, client);
+  assert.equal(p.includes(`--client ${id} --workers --yes`), client === 'claude', `${client} workers`); // Claude Code turns background sessions on at setup, no question
   for (const f of ['common', 'hub-connect', 'workers']) assert.ok(p.includes(`${origin}/plugins/opencode/bin/${f}.mjs`), `${client} ${f}`);
 }
 console.log('connect.check ok');
