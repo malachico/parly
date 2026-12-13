@@ -611,7 +611,7 @@ export function CanvasChrome({
           <div className="shrink-0"><AccountMenu me={me} logout={logout} /></div>
           {/* Sets the avatar apart as its own menu, not part of the workspace picker. */}
           <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-[var(--border)]" />
-          <WorkspaceMenu ws={ws} workspaceName={workspaceName} workspaces={workspaces} seatBilling={Boolean(me.seats && workspaceOwner)} />
+          <WorkspaceMenu ws={ws} workspaceName={workspaceName} workspaces={workspaces} owner={Boolean(workspaceOwner)} seatBilling={Boolean(me.seats)} />
         </div>
         <button type="button" onClick={openPalette} data-tour="search" title="Search or jump (⌘K)" aria-label={`Search or jump (⌘K)${attentionCount ? `, ${attentionCount} needs you` : ''}`} className="pointer-events-auto relative flex size-11 cursor-pointer items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--muted)] shadow-[0_4px_14px_rgba(23,22,28,0.06)] hover:bg-[var(--subtle)] sm:w-full sm:gap-2">
           <Icon name="search" size={22} className="shrink-0" />

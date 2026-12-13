@@ -101,10 +101,13 @@ assert.doesNotMatch(readFileSync(path.resolve(import.meta.dirname, '../../compon
 const navSpaces = [{ id: 'ws1', name: 'Workspace one' }, { id: 'ws2', name: 'Workspace two' }, { id: 'room', name: 'Shared room', room: { others: ['Partner'], needsSetup: true } }];
 const workspaceMenuHtml = renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: navSpaces }));
 assert.match(workspaceMenuHtml, /aria-label="Workspace: Workspace one"/);
-for (const url of ['/w/ws2', '/w/ws1?panel=workspace', '/billing']) assert.ok(workspaceMenuHtml.includes(`href="${url}"`), url);
+for (const url of ['/w/ws2', '/w/ws1?panel=workspace']) assert.ok(workspaceMenuHtml.includes(`href="${url}"`), url);
 assert.doesNotMatch(workspaceMenuHtml, /href="\/account"|Connected apps|Skills &amp; processes|Triggers/);
-// Plan & billing lives only in the workspace menu: a seat-billed workspace I own opens its own billing section.
-assert.ok(renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: navSpaces, seatBilling: true })).includes('href="/w/ws1?panel=workspace#workspace-billing"'));
+// Plan & billing lives only in the workspace menu, and only owners see it: a seat-billed workspace opens its own billing section.
+assert.doesNotMatch(workspaceMenuHtml, /Plan &amp; billing|data-tour="billing"|href="\/billing"/, 'Non-owners never see Plan & billing');
+assert.ok(renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: navSpaces, owner: true })).includes('href="/billing"'));
+assert.ok(renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: navSpaces, owner: true, seatBilling: true })).includes('href="/w/ws1?panel=workspace#workspace-billing"'));
+assert.doesNotMatch(renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: navSpaces, seatBilling: true })), /data-tour="billing"/, 'Seat billing alone does not show it to non-owners');
 
 // An app's rooms: one row per app (to its rooms in Developers), never one row each, and never "Set up your side".
 const appRoom = (id: string) => menuWorkspace({ id, name: `Evaluate fit ${id}`, room: { goal: 'g', shared: 's', sides: [{ id: 'a', name: 'Company' }, { id: 'b', name: 'Candidate' }], appId: 'app1', app: { id: 'app1', name: 'Hireroom', workspaceId: 'hq' } } } as never);
@@ -143,7 +146,7 @@ const recentOnly = attentionGroups([], [{ ...convOne, key: 'agent:read', unread:
 assert.equal(recentOnly.recent.length, 1, 'Recent contains only read conversations');
 
 const navElement = createElement(CanvasChrome, {
-  ws: 'ws1', workspaceName: 'Workspace one', me: { id: 'me', name: 'Dana' }, workspaces: navSpaces, logout: async () => {},
+  ws: 'ws1', workspaceName: 'Workspace one', me: { id: 'me', name: 'Dana' }, workspaces: navSpaces, logout: async () => {}, workspaceOwner: true,
   billing: { plan: 'free', leftUsd: 5, used: 0.1 },
   botAgentsCount: 3, attentionCount: 1, showNewTeam: false, cards: true, showBench: false, overview: true, s: 1,
   onFitAll: noop, onSwitchLayout: noop, onToggleBench: noop, onNewTeam: noop, onTidyUp: noop, onZoomIn: noop, onZoomOut: noop,
