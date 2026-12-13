@@ -340,7 +340,7 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
    * The graph explorer's list: entries of every kind (or `kind`) in conversations you can read (or one `channel` or `workspace` of yours),
    * newest first (`sort=linked`: most links you can see first), or best match first for `q` (2+ characters); `since` (a date) keeps entries created from then on.
    * `limit` ≤ 100; `cursor` is the last page's `nextCursor`. Entries carry `createdAt`, and `replacedBy` when an entry you can read replaced them.
-   * `counts` is entries per kind in the same scope, ignoring `kind` and `q`, on the first page only (`{}` with a `cursor`); `edges` are those between the entries returned. Empty when the graph is off.
+   * `counts` is entries per kind in the same scope, ignoring `kind` and `q`, on the first page only (`{}` with a `cursor`); `edges` are those between the entries returned. `ids` (comma-separated, ≤300) returns just those entries, to fetch the links among entries loaded over several pages. Empty when the graph is off.
    */
   router.get(
     '/graph/entries',
@@ -357,7 +357,10 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
       const since = sinceArg === undefined ? undefined : new Date(sinceArg).toISOString();
       const sort = str(req.query.sort) ?? 'recent';
       if (sort !== 'recent' && sort !== 'linked') throw new HubError('invalid', 'sort must be recent or linked.');
-      return listEntries(hub, agentOf(req)!, { channel: str(req.query.channel), thread: str(req.query.thread), workspace: str(req.query.workspace), kind: kind as GraphNodeKind | undefined, q: q.length >= 2 ? q : undefined, limit, cursor: cursor ? Number(cursor) : undefined, since, sort });
+      // ponytail: ids ride the query string, so at most 300 (~11KB, under Node's 16KB header cap); a POST body if clients need more.
+      const ids = str(req.query.ids)?.split(',').filter(Boolean);
+      if (ids && ids.length > 300) throw new HubError('invalid', 'At most 300 ids.');
+      return listEntries(hub, agentOf(req)!, { channel: str(req.query.channel), thread: str(req.query.thread), workspace: str(req.query.workspace), kind: kind as GraphNodeKind | undefined, q: q.length >= 2 ? q : undefined, limit, cursor: cursor ? Number(cursor) : undefined, since, sort, ids });
     }),
   );
 

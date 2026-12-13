@@ -7,10 +7,11 @@ const NOW = Date.parse('2026-12-12T00:00:00.000Z');
 describe('knowledge list', () => {
   it('parseKnowledgeParams reads valid values and drops unknown ones', () => {
     expect(parseKnowledgeParams(new URLSearchParams('entry=e1&q=hi&kind=person&time=30d&sort=linked'))).toEqual({
-      entry: 'e1', q: 'hi', kind: 'person', time: '30d', sort: 'linked',
+      entry: 'e1', q: 'hi', kind: 'person', time: '30d', sort: 'linked', view: 'graph',
     });
+    expect(parseKnowledgeParams(new URLSearchParams('view=list')).view).toBe('list');
     expect(parseKnowledgeParams(new URLSearchParams('entry=&kind=skill&time=1y&sort=x'))).toEqual({
-      entry: undefined, q: '', kind: undefined, time: undefined, sort: 'recent',
+      entry: undefined, q: '', kind: undefined, time: undefined, sort: 'recent', view: 'graph',
     });
   });
 
@@ -22,8 +23,9 @@ describe('knowledge list', () => {
 
   it('listOpts trims short searches and only sends sort=linked', () => {
     expect(listOpts({ kind: 'doc', q: ' a ', time: '30d', sort: 'recent' }, NOW)).toEqual({
-      kind: 'doc', q: undefined, since: '2026-11-12T00:00:00.000Z', sort: undefined,
+      kind: 'doc', q: undefined, since: '2026-11-12T00:00:00.000Z', sort: undefined, limit: 100,
     });
+    expect(listOpts({ kind: undefined, q: '', time: undefined, sort: 'recent', view: 'list' }, NOW).limit).toBeUndefined();
     expect(listOpts({ kind: undefined, q: ' plan ', time: undefined, sort: 'linked' }, NOW).sort).toBe('linked');
     expect(listOpts({ kind: undefined, q: ' plan ', time: undefined, sort: 'linked' }, NOW).q).toBe('plan');
   });

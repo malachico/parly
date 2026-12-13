@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
+import { WorkspaceGraph } from '@/components/graph/WorkspaceGraph';
 import { type EntryCache, KnowledgeDetail } from '@/components/KnowledgeDetail';
 import { type GraphEntries, listGraphEntries } from '@/lib/actions/graph';
 import { appendPage, dedupe, isFillingIn, KIND_LABEL, KNOWLEDGE_KINDS, knowledgeUrl, listOpts, parseKnowledgeParams, searchQuery, styleOf, TIMES } from '@/lib/knowledge';
@@ -25,7 +26,7 @@ const TIME_LABEL = { '7d': '7 days', '30d': '30 days', '90d': '90 days' } as con
  */
 export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphEntries }) {
   const state = parseKnowledgeParams(useSearchParams());
-  const { entry, kind, time, sort } = state;
+  const { entry, kind, time, sort, view } = state;
   const [text, setText] = useState(state.q);
   const [data, setData] = useState(initial);
   const [loading, setLoading] = useState(false);
@@ -66,7 +67,7 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
       query ? 250 : 0,
     );
     return () => clearTimeout(t);
-  }, [ws, kind, query, time, sort, retry]);
+  }, [ws, kind, query, time, sort, view, retry]);
 
   // Back from an entry returns focus to its row.
   useEffect(() => {
@@ -81,7 +82,16 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
     setLoading(true);
     const d = await listGraphEntries(ws, { ...listOpts(state), cursor: data.nextCursor });
     if (n !== latest.current) return;
-    setData((prev) => (d.error ? { ...prev, error: d.error } : { ...d, counts: prev.counts, entries: appendPage(prev.entries, d.entries) }));
+    if (d.error) {
+      setData((prev) => ({ ...prev, error: d.error }));
+      return setLoading(false);
+    }
+    const entries = appendPage(data.entries, d.entries);
+    // The hub only links entries on the same page; re-fetch the links among everything loaded so pages connect.
+    // ponytail: past 300 loaded entries (the hub's ids cap) the new page's links are only appended; batch the ids if graphs get that big.
+    const linked = entries.length <= 300 ? await listGraphEntries(ws, { ids: entries.map((e) => e.id).join(',') }) : null;
+    if (n !== latest.current) return;
+    setData((prev) => ({ ...d, counts: prev.counts, entries, edges: linked && !linked.error ? linked.edges : [...prev.edges, ...d.edges] }));
     setLoading(false);
   };
 
@@ -165,6 +175,14 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
               </button>
             ))}
           </div>
+          <div role="group" aria-label="View" className="inline-flex w-full max-w-60 rounded-[11px] bg-[var(--subtle)] p-0.5">
+            <button type="button" aria-pressed={view === 'graph'} className={seg(view === 'graph')} onClick={() => push({ view: undefined })}>
+              Graph
+            </button>
+            <button type="button" aria-pressed={view === 'list'} className={seg(view === 'list')} onClick={() => push({ view: 'list' })}>
+              List
+            </button>
+          </div>
           <div role="group" aria-label="Sort" className="inline-flex w-full max-w-60 rounded-[11px] bg-[var(--subtle)] p-0.5">
             <button type="button" aria-pressed={sort === 'recent'} className={seg(sort === 'recent')} onClick={() => push({ sort: undefined })}>
               Recent
@@ -176,7 +194,7 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
         </div>
       </div>
 
-      <section aria-label="Knowledge entries" className={`min-w-0 space-y-3 ${entry ? 'max-md:hidden' : ''}`}>
+      <section aria-label="Knowledge entries" className={`min-w-0 space-y-3 ${entry ? 'max-md:hidden' : view === 'graph' ? 'md:col-span-2 lg:col-span-2' : ''}`}>
         <p aria-live="polite" className="sr-only">
           {loading ? 'Loading' : data.error ? 'Couldn’t load knowledge' : plural(entries.length, 'entry', 'entries')}
         </p>
@@ -210,6 +228,8 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
                 <IconButton icon="close" label="Clear search and filters" className="btn min-h-10" onClick={clear} />
               </div>
             )
+          ) : view === 'graph' ? (
+            <WorkspaceGraph entries={entries} edges={data.edges} selected={entry ?? null} onOpen={(e) => push({ entry: e.id })} />
           ) : (
             <ul className="space-y-0.5" onKeyDown={onListKey}>
               {entries.map((e) => (
@@ -239,7 +259,7 @@ export function KnowledgeExplorer({ ws, initial }: { ws: string; initial: GraphE
         )}
       </section>
 
-      <div className={`min-w-0 md:sticky md:top-4 md:self-start ${entry ? '' : 'max-md:hidden'}`}>{detail}</div>
+      <div className={`min-w-0 md:sticky md:top-4 md:self-start ${entry ? '' : view === 'graph' ? 'hidden' : 'max-md:hidden'}`}>{detail}</div>
     </div>
   );
 }

@@ -97,7 +97,7 @@ async function edgesAmong(hub: HubService, caller: AgentRecord, entries: MergedN
   const readable = readableFilter(caller);
   const [docs, edges] = await Promise.all([
     hub.graph.nodes(caller.workspaces, { _id: { $in: ids } }, ids.length),
-    // ponytail: capped at EDGE_MAX; page by _id if a page of 100 entries ever has more lines than that.
+    // ponytail: capped at EDGE_MAX; a Load-more refetch covers up to 300 entries, so links past the cap drop silently; page by _id if that shows.
     hub.graph.edgesOf(caller.workspaces, ids, EDGE_MAX, { from: { $in: ids }, to: { $in: ids }, fromConversationId: readable, toConversationId: readable }),
   ]);
   const kept = new Set(entries.map((n) => n.id));
@@ -147,7 +147,7 @@ export async function quotesOf(hub: HubService, caller: AgentRecord, n: MergedNo
  * The caller's readable entries (of `kind`, in `channel` or one `workspace` of theirs, created since `since`: the newest copy counts, while `createdAt` shows the earliest readable one), newest first (most linked first with sort=linked), or best match first with `q`, and how many of each kind there are, with the edges between the entries returned.
  * `cursor` is an offset; search has no next page.
  */
-export async function listEntries(hub: HubService, caller: AgentRecord, args: { channel?: string; thread?: string; workspace?: string; kind?: GraphNodeKind; q?: string; limit: number; cursor?: number; since?: string; sort?: 'recent' | 'linked' }) {
+export async function listEntries(hub: HubService, caller: AgentRecord, args: { channel?: string; thread?: string; workspace?: string; kind?: GraphNodeKind; q?: string; limit: number; cursor?: number; since?: string; sort?: 'recent' | 'linked'; ids?: string[] }) {
   if (args.thread && !args.channel) throw new HubError('invalid', 'A thread needs a channel.');
   const graph = hub.graph;
   if (!graph) return { entries: [], edges: [], counts: {}, nextCursor: null };
@@ -158,10 +158,18 @@ export async function listEntries(hub: HubService, caller: AgentRecord, args: { 
   // Channel and thread conversations of the caller's channels: what the ACL lets them read, minus DMs and skills.
   const scope = { conversationId: ch ? args.thread ? threadKey(ch.id, args.thread) : conversationFilter({ workspaceId: ch.workspaceId, channelId: ch.id }) : readableFilter(caller) };
   // Counts come with the first page only; later pages keep the first page's.
-  const counts = args.cursor ? {} : await graph.countByKind(workspaces, scope);
+  const counts = args.cursor || args.ids ? {} : await graph.countByKind(workspaces, scope);
   if (args.q) {
     const found = await searchEntries(hub, caller, args.q, { channel: args.channel, thread: args.thread, workspaceId: ws, kind: args.kind, limit: args.limit, since: args.since });
     return { entries: found.map(explorerNodeView), edges: await edgesAmong(hub, caller, found), counts, nextCursor: null };
+  }
+  if (args.ids) {
+    // Just these entries (the ones a client already has), so it can draw the links between pages.
+    const page = await graph.nodes(workspaces, { ...scope, _id: { $in: args.ids } }, args.ids.length);
+    const { nodes } = await visible(hub, caller, await withReadableDupes(hub, caller, page));
+    const asked = new Set(args.ids);
+    const shown = nodes.filter((n) => n.sources.some((s) => asked.has(s.nodeId)));
+    return { entries: shown.map(explorerNodeView), edges: await edgesAmong(hub, caller, shown), counts, nextCursor: null };
   }
   const skip = args.cursor ?? 0;
   // ponytail: offset paging, so a node updated between pages can repeat or be skipped; keyset on (updatedAt, _id) if that shows.

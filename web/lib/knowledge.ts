@@ -36,6 +36,7 @@ export function parseKnowledgeParams(p: URLSearchParams) {
     kind: (KNOWLEDGE_KINDS as readonly string[]).includes(kind ?? '') ? (kind as KnowledgeKind) : undefined,
     time: (TIMES as readonly string[]).includes(time ?? '') ? (time as KnowledgeTime) : undefined,
     sort: (p.get('sort') === 'linked' ? 'linked' : 'recent') as KnowledgeSort,
+    view: (p.get('view') === 'list' ? 'list' : 'graph') as 'graph' | 'list',
   };
 }
 export type KnowledgeState = ReturnType<typeof parseKnowledgeParams>;
@@ -45,11 +46,13 @@ export const sinceOf = (time: KnowledgeTime | undefined, now = Date.now()) =>
   time ? new Date(now - Number.parseInt(time, 10) * 86_400_000).toISOString() : undefined;
 
 /** What to ask the hub for the list in `s` (Load more adds its cursor). */
-export const listOpts = (s: Pick<KnowledgeState, 'kind' | 'q' | 'time' | 'sort'>, now = Date.now()) => ({
+export const listOpts = (s: Pick<KnowledgeState, 'kind' | 'q' | 'time' | 'sort'> & { view?: KnowledgeState['view'] }, now = Date.now()) => ({
   kind: s.kind,
   q: searchQuery(s.q),
   since: sinceOf(s.time, now),
   sort: s.sort === 'linked' ? ('linked' as const) : undefined,
+  // The graph asks for the hub's max page so more of it connects; the list pages by the default.
+  limit: s.view === 'list' ? undefined : 100,
 });
 
 /** The Knowledge page URL with `changes` applied to the params in `search` (an empty value removes it). */

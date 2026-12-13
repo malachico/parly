@@ -158,7 +158,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ## `src/graph/queries.ts`
 
-- capped at EDGE_MAX; page by _id if a page of 100 entries ever has more lines than that.
+- capped at EDGE_MAX; a Load-more refetch covers up to 300 entries, so links past the cap drop silently; page by _id if that shows.
 - offset paging, so a node updated between pages can repeat or be skipped; keyset on (updatedAt, _id) if that shows.
 
 ## `src/graph/search.ts`
@@ -372,6 +372,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `src/rest/conversations.ts`
 
 - each stream polls the store like /events does; a pub/sub fan-out when many tabs are open at once
+- ids ride the query string, so at most 300 (~11KB, under Node's 16KB header cap); a POST body if clients need more.
 
 ## `src/rest/helpers.ts`
 
@@ -476,6 +477,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 - unbounded per-tab caches, first page / summary only; refreshed on every open.
 
+## `web/components/Knowledge.tsx`
+
+- past 300 loaded entries (the hub's ids cap) the new page's links are only appended; batch the ids if graphs get that big.
+
 ## `web/components/Markdown.tsx`
 
 - `no-trigger` letter count, not a bidi algorithm; per-block auto still handles English messages
@@ -517,6 +522,10 @@ checks that every marker in the tree appears here (and nothing stale remains).
 ## `web/lib/agentNames.ts`
 
 - copy of nextFreeName in src/registry/fields.ts (web can't import hub code); keep the two in step.
+
+## `web/components/graph/WorkspaceGraph.tsx`
+
+- colours read once per load; a theme switch keeps the old ones until the data changes. Watch the theme if that bites.
 
 ## `web/lib/clientIp.ts`
 
@@ -568,7 +577,7 @@ checks that every marker in the tree appears here (and nothing stale remains).
 
 ---
 
-**222 markers, 36 with no trigger.**
+**225 markers, 36 with no trigger.**
 
 ## `web/components/NeighbourGraph.tsx`
 

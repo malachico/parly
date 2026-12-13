@@ -153,6 +153,17 @@ describe('graph explorer routes', () => {
     expect((await app.get(tokens.outsider, '/graph/entries?kind=decision')).body.edges).toEqual([]);
   });
 
+  it('entries: ids returns just those entries and the links among them, read-checked; more than 300 is 400', async () => {
+    const got = (await app.get(tokens.member, `/graph/entries?ids=${ids.pub},${ids.dana},${ids.priv}`)).body;
+    expect(titlesOf(got.entries)).toEqual(['Dana', 'Mongo secret migration plan', 'Use Mongo for storage']);
+    expect(got.edges).toEqual(expect.arrayContaining([{ kind: 'supersedes', from: ids.priv, to: ids.pub }, { kind: 'involves', from: ids.pub, to: ids.dana }]));
+    expect(got.edges).toHaveLength(2);
+    const out = (await app.get(tokens.outsider, `/graph/entries?ids=${ids.pub},${ids.dana},${ids.priv}`)).body;
+    expect(titlesOf(out.entries)).toEqual(['Dana', 'Use Mongo for storage']);
+    expect(JSON.stringify(out)).not.toContain(ids.priv);
+    expect((await app.get(tokens.member, `/graph/entries?ids=${Array.from({ length: 301 }, (_, i) => i).join(',')}`)).status).toBe(400);
+  });
+
   it('entries: replacedBy only from a readable entry, since and sort=linked, bad values are 400', async () => {
     const pub = (body: any) => body.entries.find((e: any) => e.id === ids.pub);
     expect(pub((await app.get(tokens.member, '/graph/entries?kind=decision')).body).replacedBy).toBe(ids.priv);

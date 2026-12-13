@@ -39,7 +39,7 @@ export type GraphNodeDetails = {
 };
 
 /** The explorer's list in workspace `ws`: newest first, or matching `q`; failed loads carry `error`. */
-export async function listGraphEntries(ws: string, opts: { channel?: string; thread?: string; kind?: GraphKind; q?: string; limit?: number; cursor?: string; since?: string; sort?: 'recent' | 'linked' } = {}): Promise<GraphEntries> {
+export async function listGraphEntries(ws: string, opts: { channel?: string; thread?: string; kind?: GraphKind; q?: string; limit?: number; cursor?: string; since?: string; sort?: 'recent' | 'linked'; ids?: string } = {}): Promise<GraphEntries> {
   const params = new URLSearchParams({ workspace: ws });
   for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== '') params.set(k, String(v));
   return hub<GraphEntries>(`/graph/entries?${params}`).catch(() => ({ entries: [], edges: [], counts: {}, nextCursor: null, error: true }));
