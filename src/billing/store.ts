@@ -58,9 +58,11 @@ export type WorkspaceBilling = {
   subscriptionEventAt?: string;
   /** Set by an owner starting checkout; the linking webhook's `custom_data.checkoutNonce` must match (custom_data is client-forgeable). */
   checkoutNonce?: string;
+  /** Comped by a super admin (POST /admin/workspaces/:id/billing): plan 'paid' for seats and limits, with no Paddle subscription, no seats billed and no AI credit. A real subscription linking replaces it. */
+  comp?: boolean;
 };
 /** A seat charge's outcome sets the workspace's standing, except once it lapsed (a late event) or after a Paddle-side cancel (the final charge can't un-cancel it). */
-const standingFollows = (b: WorkspaceBilling) => b.plan === 'paid' && !paddleCancelled(b);
+const standingFollows = (b: WorkspaceBilling) => b.plan === 'paid' && !b.comp && !paddleCancelled(b);
 /** Paddle-side cancel (card gone): blocked now, its final charge tried once at cancelAt. */
 const paddleCancelled = (b: WorkspaceBilling) => !!b.cancelAt && b.canceledBy === 'paddle';
 /** When the period holding `now` ends. A period starts within 31 days, so 32 days past its start falls in the next one. */
@@ -553,7 +555,7 @@ export class BillingStore {
       const ref = this.col().doc(wsId);
       const b = (await tx.get(ref)).data() as WorkspaceBilling | undefined;
       if (b?.kind !== 'workspace') throw new HubError('invalid', 'Not a workspace billing account');
-      if (b.plan === 'paid') throw new HubError('conflict', 'This workspace already has a subscription');
+      if (b.plan === 'paid' && !b.comp) throw new HubError('conflict', 'This workspace already has a subscription');
       if (b.checkoutNonce) return b.checkoutNonce;
       const nonce = randomBytes(16).toString('hex');
       tx.set(ref, { checkoutNonce: nonce }, { merge: true });
@@ -584,7 +586,7 @@ export class BillingStore {
         b?.kind !== 'workspace' ? 'no workspace billing' :
         !nonce || nonce !== b.checkoutNonce ? 'checkout nonce mismatch' :
         other && other.id !== wsId ? 'subscription linked to another workspace' :
-        b.plan === 'paid' && b.paddleSubscriptionId !== link.subscriptionId ? 'workspace has another subscription' : undefined;
+        b.plan === 'paid' && !b.comp && b.paddleSubscriptionId !== link.subscriptionId ? 'workspace has another subscription' : undefined;
       if (reject) {
         console.warn('paddle link rejected', eventId, wsId, link.subscriptionId, reject);
         return done('ignored');
@@ -600,7 +602,9 @@ export class BillingStore {
         plan: 'paid',
         status: 'active',
         goodStanding: true,
-        anchorAt: b!.anchorAt ?? now.slice(0, 10),
+        // A comp's anchor was never billed: the subscription's periods start today.
+        anchorAt: b!.comp ? now.slice(0, 10) : (b!.anchorAt ?? now.slice(0, 10)),
+        comp: FieldValue.delete(),
         checkoutNonce: FieldValue.delete(),
         lapsedAt: FieldValue.delete(),
         graceUntil: FieldValue.delete(),
@@ -750,7 +754,7 @@ export class BillingStore {
       payg: (u.paygMicros as number | undefined) ?? 0,
       // Cancelling or past_due workspaces aren't sent seat batches (seatBatchesDue), so PAYG there would never be charged.
       // ponytail: PAYG run up before a cancel is scheduled is never billed (≤ the owner's cap); bill it in the final period if that loss matters.
-      paygCap: billing?.plan === 'paid' && !billing.cancelAt && billing.status !== 'past_due' ? (billing.paygCapMicros ?? 0) : 0,
+      paygCap: billing?.plan === 'paid' && !billing.comp && !billing.cancelAt && billing.status !== 'past_due' ? (billing.paygCapMicros ?? 0) : 0,
     };
   }
 
@@ -764,6 +768,7 @@ export class BillingStore {
       goodStanding: b?.goodStanding !== false,
       cancelAt: b?.cancelAt ?? null,
       managed: !!b?.paddleSubscriptionId,
+      comp: !!b?.comp,
       period: s.period,
       capMicros: s.cap,
       usedMicros: s.used,
@@ -808,7 +813,7 @@ export class BillingStore {
    */
   async activateSeat(wsId: string, memberId: string, kind: SeatKind, at = new Date()): Promise<void> {
     const billing = (await this.col().doc(wsId).get()).data() as WorkspaceBilling | undefined;
-    if (billing?.kind !== 'workspace' || billing.plan !== 'paid') return;
+    if (billing?.kind !== 'workspace' || billing.plan !== 'paid' || billing.comp) return;
     if (kind === 'agent' && (await this.seatExempt?.(memberId))) return;
     const period = periodOfWs(billing, at);
     const seatRef = this.db.collection(SEATS).doc(`${wsId}|${period}|${memberId}`);
@@ -905,10 +910,29 @@ export class BillingStore {
     const ref = this.col().doc(wsId);
     return this.db.runTransaction(async (tx) => {
       const b = (await tx.get(ref)).data() as WorkspaceBilling | undefined;
-      if (b?.kind !== 'workspace' || b.plan !== 'paid' || b.cancelAt) return undefined;
+      if (b?.kind !== 'workspace' || b.plan !== 'paid' || b.comp || b.cancelAt) return undefined;
       const cancelAt = periodEnd(b, now.toISOString());
       tx.set(ref, { status: 'cancelling', cancelAt }, { merge: true });
       return cancelAt;
+    });
+  }
+
+  /**
+   * Super admin, under COLLAB_GATE: comp a workspace (paid seats and limits, nothing billed) or set it free, optionally with a
+   * grace end (`graceUntil`; unset keeps the current one). A workspace with a real Paddle subscription is refused: cancel that in Paddle.
+   */
+  async adminSetWsPlan(wsId: string, change: { plan: 'comp' | 'free'; graceUntil?: string }, now = new Date()): Promise<void> {
+    const ref = this.col().doc(wsId);
+    await this.db.runTransaction(async (tx) => {
+      const b = (await tx.get(ref)).data() as WorkspaceBilling | BillingRecord | undefined;
+      if (b && (b as WorkspaceBilling).kind !== 'workspace') throw new HubError('invalid', 'Not a workspace billing account');
+      const ws = b as WorkspaceBilling | undefined;
+      if (ws?.plan === 'paid' && !ws.comp && ws.paddleSubscriptionId) throw new HubError('conflict', 'This workspace has a Paddle subscription; change it in Paddle');
+      const patch: Record<string, unknown> =
+        change.plan === 'comp'
+          ? { kind: 'workspace', plan: 'paid', comp: true, status: 'active', goodStanding: true, anchorAt: ws?.anchorAt ?? now.toISOString().slice(0, 10), lapsedAt: FieldValue.delete(), graceUntil: FieldValue.delete(), failedAt: FieldValue.delete(), cancelAt: FieldValue.delete(), canceledBy: FieldValue.delete() }
+          : { kind: 'workspace', plan: 'free', comp: FieldValue.delete(), status: FieldValue.delete(), goodStanding: FieldValue.delete(), ...(change.graceUntil ? { graceUntil: change.graceUntil, lapsedAt: FieldValue.delete() } : {}) };
+      tx.set(ref, patch, { merge: true });
     });
   }
 
@@ -917,7 +941,7 @@ export class BillingStore {
     const due = [];
     for (const d of (await this.col().where('kind', '==', 'workspace').where('plan', '==', 'paid').get()).docs) {
       const b = d.data() as WorkspaceBilling;
-      if (b.status === 'past_due' || !b.paddleSubscriptionId || !b.anchorAt) continue;
+      if (b.comp || b.status === 'past_due' || !b.paddleSubscriptionId || !b.anchorAt) continue;
       const ended = !!b.cancelAt && Date.parse(b.cancelAt) <= now.getTime();
       if (paddleCancelled(b) && !ended) continue; // pending decision (b): tried once, at cancelAt
       // ponytail: only the last period is billed; a sweep down for a whole period skips one. Walk back to the last sent batch if that happens.

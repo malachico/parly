@@ -155,6 +155,20 @@ export async function adminSetPlan(id: string, form: FormData) {
   redirect(`${back}?done=${encodeURIComponent('Plan saved.')}`);
 }
 
+/** Comps a workspace (paid limits and seats, nothing billed) or sets it back to free, optionally with a grace date (COLLAB_GATE, super admins). */
+export async function adminSetWorkspacePlan(agentId: string, wsId: string, form: FormData) {
+  const back = adminAgentHref(agentId);
+  const grace = field(form, 'now') ? 'now' : field(form, 'graceUntil');
+  await attempt(back, () =>
+    hub(`/admin/workspaces/${encodeURIComponent(wsId)}/billing`, {
+      method: 'POST',
+      body: { plan: grace === 'now' ? 'free' : field(form, 'plan'), graceUntil: grace ? (grace === 'now' ? 'now' : `${grace}T23:59:59.999Z`) : null },
+    }),
+  );
+  revalidatePath('/admin', 'layout');
+  redirect(`${back}?done=${encodeURIComponent('Workspace plan saved.')}`);
+}
+
 /** Opens Paddle's customer portal for your subscription: cards, invoices, cancelling. */
 export async function openBillingPortal() {
   const { url } = await attempt('/billing', () => hub<{ url: string }>('/me/billing/portal', { method: 'POST' }));

@@ -114,6 +114,17 @@ export function adminRouter(admin: Admin, billing: Billing): Router {
     }),
   );
 
+  router.post(
+    '/admin/workspaces/:id/billing',
+    json(async (req) => {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const plan = String(body.plan ?? '');
+      if (plan !== 'comp' && plan !== 'free') throw new HubError('invalid', 'plan must be comp or free');
+      const graceUntil = body.graceUntil == null || body.graceUntil === '' ? undefined : String(body.graceUntil);
+      return admin.setWorkspacePlan(agentOf(req)!, String(req.params.id), { plan, ...(graceUntil ? { graceUntil } : {}) });
+    }),
+  );
+
   router.get('/admin/leads', json(async (req) => admin.leads(num(req.query.limit))));
 
   router.get('/admin/client-requests', json(async (req) => admin.clientRequests(num(req.query.limit))));

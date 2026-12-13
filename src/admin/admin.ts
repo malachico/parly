@@ -17,7 +17,7 @@ import { AdminStore } from './store.js';
 // ponytail: reads raw docs and counts in memory; switch to count() aggregations or a rollup doc if a day holds more than this
 const SCAN_LIMIT = 10_000;
 
-export type AdminAction = 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan';
+export type AdminAction = 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan';
 
 /** A person asking for a client the Connect page doesn't offer yet (POST /client-requests). */
 export interface ClientRequest {
@@ -91,7 +91,7 @@ const FLAG_DEFAULTS: HubFlags = { threadTasks: false, channelTemplates: false };
 
 export class Admin {
   constructor(
-    db: Database,
+    private readonly db: Database,
     private readonly hub: HubService,
     /** Emails the super admins (plan leads); unset, nothing is emailed. */
     private readonly notify?: NoticeMailer,
@@ -150,6 +150,37 @@ export class Admin {
     return billing;
   }
 
+  /**
+   * Comps a workspace (paid limits and seats with no Paddle subscription, and no AI credit) or puts it back on free,
+   * optionally with a grace date for read-only ('now' ends any grace). Collaboration billing only: refused while the gate is off.
+   * A real Paddle subscription is refused (change it in Paddle); a later checkout on a comped workspace replaces the comp.
+   */
+  private async wsPlan(wsId: string) {
+    const v = await this.hub.billing.store.wsView(wsId);
+    const graceUntil = (await this.db.collection('billing').doc(wsId).get()).data()?.graceUntil as string | undefined;
+    return { plan: v.plan, comp: v.comp, managed: v.managed, ...(graceUntil ? { graceUntil } : {}) };
+  }
+
+  async setWorkspacePlan(actor: AgentRecord, wsId: string, change: { plan: 'comp' | 'free'; graceUntil?: string }) {
+    if (!(this.hub.registry.collabGate && this.hub.registry.plans)) throw new HubError('invalid', 'Workspace billing is not available on this hub');
+    const ws = await this.hub.registry.workspaceById(wsId);
+    if (!ws) throw new HubError('not_found', `No workspace ${wsId}`);
+    const now = new Date();
+    let graceUntil: string | undefined;
+    if (change.graceUntil !== undefined) {
+      if (change.plan !== 'free') throw new HubError('invalid', 'A grace date goes with plan free');
+      if (change.graceUntil === 'now') graceUntil = now.toISOString();
+      else {
+        const t = Date.parse(change.graceUntil);
+        if (!Number.isFinite(t) || t <= now.getTime()) throw new HubError('invalid', "graceUntil must be a future date or 'now'");
+        graceUntil = new Date(t).toISOString();
+      }
+    }
+    await this.hub.billing.store.adminSetWsPlan(wsId, { plan: change.plan, ...(graceUntil ? { graceUntil } : {}) }, now);
+    await this.log(actor, 'workspace-plan', ws, `${change.plan}${graceUntil ? ` (grace until ${graceUntil})` : ''}`);
+    return { workspaceId: wsId, ...(graceUntil ? { graceUntil } : {}), ...(await this.hub.billing.store.wsView(wsId, now)) };
+  }
+
   /** This month's model use by agent (the costliest 200), most tokens first: who it is, whose it is, tokens, calls and cost. */
   async usage() {
     const rows = await this.hub.llm.topAgents();
@@ -199,7 +230,17 @@ export class Admin {
       skills: a.skills.map((s) => s.name || s.id),
       ...(a.auth ? { auth: a.auth } : {}),
       ...(owner ? { owner: { id: owner.id, name: owner.name, ...(owner.email ? { email: owner.email } : {}) } } : {}),
-      workspaceList: workspaces.filter((w): w is NonNullable<typeof w> => !!w).map((w) => ({ id: w.id, name: w.name, ...(w.archived ? { archived: true } : {}) })),
+      workspaceList: await Promise.all(
+        workspaces
+          .filter((w): w is NonNullable<typeof w> => !!w)
+          .map(async (w) => ({
+            id: w.id,
+            name: w.name,
+            ...(w.archived ? { archived: true } : {}),
+            // COLLAB_GATE only: the workspace's own plan, so the admin can comp it or set grace (owned, non-room workspaces).
+            ...(this.hub.registry.collabGate && this.hub.registry.plans && !w.room && w.ownerId === a.id ? { billing: await this.wsPlan(w.id) } : {}),
+          })),
+      ),
       bots: bots.map((b) => adminRow(b)),
       conversations: conversations.map((c) => ({ id: c.id, kind: c.kind, messages: c.seq, lastAt: c.lastAt })),
       ...(billing
@@ -247,7 +288,7 @@ export class Admin {
     return { ok: true, ...(check ? { check } : {}), agent: adminRow((await this.hub.registry.get(id)) ?? target) };
   }
 
-  private async log(admin: AgentRecord, action: AdminAction, target: AgentRecord, detail?: string): Promise<void> {
+  private async log(admin: AgentRecord, action: AdminAction, target: { id: string; name: string }, detail?: string): Promise<void> {
     const entry: AdminLogEntry = { at: new Date().toISOString(), adminId: admin.id, adminEmail: admin.email ?? '', action, targetId: target.id, targetName: target.name, ...(detail ? { detail } : {}) };
     await this.store.addLog(entry);
   }

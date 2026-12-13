@@ -3,7 +3,7 @@ import { AdminNav } from '@/components/Admin';
 import { Avatar } from '@/components/Avatar';
 import { LocalTime } from '@/components/LocalTime';
 import { Empty, ErrorNote, KindBadge, PageHeader } from '@/components/ui';
-import { adminAct, adminSetPlan } from '@/lib/actions';
+import { adminAct, adminSetPlan, adminSetWorkspacePlan } from '@/lib/actions';
 import { adminAgentHref, adminGet, type AdminAgent, type AdminRow } from '@/lib/admin';
 import { me } from '@/lib/hub-auth';
 import { ago } from '@/lib/labels';
@@ -150,6 +150,44 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
             ))}
           </ul>
           <p className="muted">In {plural(a.channels, 'channel', 'channels')}.</p>
+          {a.workspaceList.some((w) => w.billing) && (
+            <ul className="space-y-2">
+              {a.workspaceList.map((w) =>
+                w.billing ? (
+                  <li key={w.id} className="card space-y-2 text-sm">
+                    <p>
+                      <span className="font-medium">{w.name}</span>{' '}
+                      <span className="text-[var(--muted)]">
+                        {w.billing.comp ? 'comped' : w.billing.plan}
+                        {w.billing.managed ? ' · pays through Paddle' : ''}
+                        {w.billing.graceUntil ? <> · grace until <LocalTime iso={w.billing.graceUntil} date /></> : null}
+                      </span>
+                    </p>
+                    {w.billing.managed ? (
+                      <p className="text-xs text-[var(--muted)]">Has a Paddle subscription; change it there.</p>
+                    ) : (
+                      <form action={adminSetWorkspacePlan.bind(null, a.id, w.id)} className="flex flex-wrap items-center gap-2">
+                        <select name="plan" defaultValue={w.billing.comp ? 'comp' : 'free'} className="input w-auto" aria-label={`Plan for ${w.name}`}>
+                          <option value="comp">Comp (paid limits, nothing billed)</option>
+                          <option value="free">Free</option>
+                        </select>
+                        <input name="graceUntil" type="date" className="input w-auto" aria-label={`Grace until (free only) for ${w.name}`} title="Free only: grace runs to the end of this day (UTC). Free with no date leaves a big workspace writable; use end grace now to cap it." />
+                        <PendingButton className="btn">Save</PendingButton>
+                        <PendingButton name="now" value="1" confirm="Yes, end grace now" className="btn text-[var(--bad-fg)]">
+                          Free, end grace now
+                        </PendingButton>
+                      </form>
+                    )}
+                  </li>
+                ) : null,
+              )}
+            </ul>
+          )}
+          {a.workspaceList.some((w) => w.billing && !w.billing.managed) && (
+            <p className="text-xs text-[var(--muted)]">
+              Comp gives seats and paid limits, not AI credit; a real subscription replaces it. Grace applies to free only; once it passes, a workspace over 6 members turns read-only. Nobody is emailed. Logged with your name.
+            </p>
+          )}
         </section>
       )}
 

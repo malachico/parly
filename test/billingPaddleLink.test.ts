@@ -102,6 +102,18 @@ describe('workspace subscription linking', () => {
     expect(d.lapsedAt).toBeUndefined();
   });
 
+  it('a real subscription replaces an admin comp: comp cleared, billing anchored at the link', async () => {
+    const s = await setup();
+    await s.billing.store.adminSetWsPlan(s.ws, { plan: 'comp' }, new Date('2026-06-01T00:00:00Z'));
+    const { checkoutNonce } = await s.billing.store.startWsCheckout(s.ws);
+    expect(await s.billing.handle(subCreated('e1', s.ws, checkoutNonce))).toBe('done');
+    const d = (await s.doc())!;
+    expect(d).toMatchObject(linked);
+    expect(d.comp).toBeUndefined();
+    expect(d.anchorAt).not.toBe('2026-06-01');
+    await expect(s.billing.store.adminSetWsPlan(s.ws, { plan: 'comp' })).rejects.toMatchObject({ code: 'conflict' });
+  });
+
   it('clears graceUntil when a subscription links', async () => {
     const s = await setup();
     await s.db.collection('billing').doc(s.ws).set({ graceUntil: '2027-01-01T00:00:00.000Z' }, { merge: true });

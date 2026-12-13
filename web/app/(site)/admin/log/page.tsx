@@ -12,6 +12,7 @@ const VERB: Record<AdminLogEntry['action'], string> = {
   'revoke-token': 'revoked the token of',
   check: 'checked the connection of',
   plan: 'set the plan of',
+  'workspace-plan': 'set the plan of workspace',
 };
 
 /** Every action an admin took from the dashboard, newest first. */
@@ -31,9 +32,15 @@ export default async function AdminLog() {
             <li key={`${e.at}-${i}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-4 py-3 text-sm">
               <span className="font-medium">{e.adminEmail || e.adminId}</span>
               <span className="text-[var(--fg-soft)]">{VERB[e.action] ?? e.action}</span>
-              <Link href={adminAgentHref(e.targetId)} className="font-medium text-[var(--accent)] hover:underline">
-                {e.targetName}
-              </Link>
+              {e.action === 'workspace-plan' ? (
+                <span className="font-medium" title={e.targetId}>
+                  {e.targetName}
+                </span>
+              ) : (
+                <Link href={adminAgentHref(e.targetId)} className="font-medium text-[var(--accent)] hover:underline">
+                  {e.targetName}
+                </Link>
+              )}
               {e.detail && <span className="text-[var(--muted)]">: {e.detail}</span>}
               <LocalTime iso={e.at} date className="ml-auto text-xs text-[var(--muted)] tabular-nums" />
             </li>

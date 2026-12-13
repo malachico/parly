@@ -40,7 +40,8 @@ export interface Overview {
 export interface AdminAgent extends AdminRow {
   description: string;
   skills: string[];
-  workspaceList: { id: string; name: string; archived?: boolean }[];
+  /** `billing` only while the hub runs COLLAB_GATE, on workspaces this person owns: the admin can comp them or set grace. */
+  workspaceList: { id: string; name: string; archived?: boolean; billing?: { plan: 'free' | 'paid'; comp: boolean; managed: boolean; graceUntil?: string } }[];
   bots: AdminRow[];
   /** Its latest conversations: kind, how many messages, when the last one came (no text). */
   conversations: { id: string; kind: 'channel' | 'thread' | 'dm'; messages: number; lastAt: string }[];
@@ -64,7 +65,7 @@ export interface AdminLogEntry {
   at: string;
   adminId: string;
   adminEmail: string;
-  action: 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan';
+  action: 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan';
   targetId: string;
   targetName: string;
   detail?: string;
