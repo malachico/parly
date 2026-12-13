@@ -10,7 +10,7 @@ it('finds the card among a message data parts, and ignores other data', () => {
 });
 
 it('gives only the payer the button; others in the thread see whose credits ran out', () => {
-  expect(creditsOutView(card, 'eli')).toEqual({ title: 'Your credits ran out this month', detail: 'Cloud agents paused until next month.', button: { href: '/billing', label: 'Upgrade to Pro' } });
+  expect(creditsOutView(card, 'eli')).toEqual({ title: 'Your credits ran out this month', detail: 'Cloud agents paused until next month.', button: { href: '/billing', label: 'Get more credits' } });
   expect(creditsOutView({ ...card, action: 'topup' }, 'eli').button?.label).toBe('Add credits');
   expect(creditsOutView(card, 'dana')).toEqual({ title: "Eli's credits ran out this month", detail: 'Cloud agents paused until next month · Only Eli can add credits.' });
 });

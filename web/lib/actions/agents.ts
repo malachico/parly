@@ -269,7 +269,7 @@ export async function hireAgent(ws: string, back: string, form: FormData) {
   redirect(dmHref(ws, agent.id));
 }
 
-/** Hire an agent (Connect → Hire): a name and a type, a cloud agent or (Pro) one with its own computer. */
+/** Hire an agent (Connect → Hire): a name and a type, a cloud agent or (paid workspace) one with its own computer. */
 export async function hireByType(ws: string, form: FormData) {
   const back = `${wsHref(ws)}/connect?client=cloud`;
   return form.get('type') === 'computer' ? hireAgent(ws, back, form) : createCloudAgent(ws, form);

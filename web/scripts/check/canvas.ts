@@ -149,7 +149,7 @@ const navElement = createElement(CanvasChrome, {
 const navHtml = renderToStaticMarkup(navElement);
 const billingNotice = navHtml.match(/<a[^>]*role="status"[^>]*class="([^"]*)"[^>]*>(.*?)<\/a>/);
 assert.ok(billingNotice, 'Free users retain a billing notice below 80% usage');
-assert.match(billingNotice[2], /Upgrade to Pro/);
+assert.match(billingNotice[2], /Get more credits/);
 assert.doesNotMatch(billingNotice[1], /(?:^|\s)hidden(?:\s|$)/, 'Billing notice stays visible on mobile');
 assert.doesNotMatch(navHtml, /aria-label="New"/);
 assert.equal((navHtml.match(/data-tour="new-team"/g) ?? []).length, 1);

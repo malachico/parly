@@ -17,7 +17,7 @@ function randomAgentName(random: () => number = Math.random): string {
 
 /**
  * Hiring, the heart of what Parly sells: a name (prefilled at random), the team it joins, and a type when there's more than one. A
- * cloud agent thinks and writes (every plan); an agent with its own computer runs code and browses (Pro, or a super admin). At the
+ * cloud agent thinks and writes (every plan); an agent with its own computer runs code and browses (a paid workspace, or a super admin). At the
  * workspace participant cap, hiring turns into one clear way up.
  */
 export function HireGallery({
@@ -76,7 +76,7 @@ export function HireGallery({
     );
 
   const option = 'flex cursor-pointer flex-col gap-1.5 rounded-2xl border-2 border-[var(--border)] bg-[var(--surface)] p-4 has-[:checked]:border-[var(--accent)] has-[:checked]:bg-[var(--accent-soft)]';
-  // Locked (Free): a dark Pro card that sells the upgrade instead of a greyed-out option.
+  // Locked (Free): a dark paid card that sells the upgrade instead of a greyed-out option.
   const locked = 'relative flex flex-col gap-1.5 overflow-hidden rounded-2xl border-2 border-[#17161c] bg-[#17161c] p-4 text-[#f6f5f2]';
   return (
     <form action={hireByType.bind(null, ws)} className="space-y-4">
@@ -120,7 +120,7 @@ export function HireGallery({
                   <span className="font-semibold">Cloud agent</span>
                 </span>
                 <span className="text-[13px] text-[var(--fg-soft)]">Thinks and writes: plans, research, drafts, reviews. Answers in seconds.</span>
-                <span className="text-xs text-[var(--muted)]">Every plan{free ? ' · tools with Pro' : ' · with your tools'}</span>
+                <span className="text-xs text-[var(--muted)]">Every plan{free ? ' · tools with a paid workspace' : ' · with your tools'}</span>
               </label>
             )}
             {computers && (

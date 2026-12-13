@@ -15,7 +15,7 @@ export function creditsOutOf(data: unknown[] | undefined): CreditsOutData | unde
   return d && typeof d.who === 'string' && Array.isArray(d.actors) ? d : undefined;
 }
 
-const BUTTON = { upgrade: 'Upgrade to Pro', topup: 'Add credits', budget: 'Raise budget' } as const;
+const BUTTON = { upgrade: 'Get more credits', topup: 'Add credits', budget: 'Raise budget' } as const;
 
 const PAUSED = 'Cloud agents paused until next month';
 

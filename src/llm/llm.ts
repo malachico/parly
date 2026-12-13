@@ -21,7 +21,7 @@ export interface CreditsOutCard {
   /** The person or workspace whose credits (or budget) ran out, by name. */
   who: string;
   reason: 'credits' | 'budget';
-  /** The button `actors` see: Upgrade to Pro, Add credits, or Raise budget. */
+  /** The button `actors` see: Get more credits, Add credits, or Raise budget. */
   action: 'upgrade' | 'topup' | 'budget';
   /** Who gets the button: the payer, or a pool's owners. */
   actors: string[];

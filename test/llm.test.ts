@@ -807,8 +807,8 @@ describe('hiring an agent', () => {
     const key = Buffer.alloc(32, 7);
     const hub = createHub({ db: testDb(), config: testConfig({ vertex: VERTEX, credentialsKey: key }) });
     const { owner, workspace } = await crew(hub.registry, 'hire', []);
-    // An agent with its own computer is Pro.
-    await expect(hub.hire(owner, 'Atlas', workspace.id)).rejects.toThrow(/part of Pro/);
+    // An agent with its own computer needs a paid plan.
+    await expect(hub.hire(owner, 'Atlas', workspace.id)).rejects.toThrow(/need a paid plan on this hub/);
     await hub.billing.setPlan(owner.id, { plan: 'pro' });
     const agent = await hub.hire(owner, '  Atlas ', workspace.id);
     expect((await hub.registry.get(agent.id))!.workspaces).toContain(workspace.id);

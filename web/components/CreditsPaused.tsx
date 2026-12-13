@@ -28,7 +28,7 @@ export async function CreditsPaused({ what }: { what: string }) {
     <p role="status" className="flex flex-wrap items-center gap-x-2 rounded-xl bg-[var(--bad-bg)] px-3 py-2 text-sm text-[var(--bad-fg)]">
       <span>⏸ {what} paused: out of credits this month.</span>
       <Link href="/billing" className="font-semibold underline">
-        {billing.plan === 'free' ? 'Upgrade to Pro' : 'Top up'}
+        {billing.plan === 'free' ? 'Get more credits' : 'Top up'}
       </Link>
       {(billing.referrals ?? 0) < 10 && (
         <Link href="/billing#invite" className="font-semibold underline">

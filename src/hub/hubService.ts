@@ -731,7 +731,7 @@ export class HubService {
         if (!(await isPaidWorkspace(this.registry, workspaceId)))
           throw new HubError('forbidden', 'Agents with their own computer need a paid workspace. Upgrade this workspace in its Billing settings.');
       } else if ((await this.llm.limits(person.id)).plan === 'free') {
-        throw new HubError('forbidden', 'Agents with their own computer are part of Pro. Upgrade in Account → Billing.');
+        throw new HubError('forbidden', 'Agents with their own computer need a paid plan on this hub. Ask a hub admin.');
       }
     }
 

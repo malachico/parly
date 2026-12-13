@@ -200,10 +200,3 @@ export async function openPoolPortal(form: FormData) {
   redirect(url);
 }
 
-/** Joins the Pro waitlist from Plan & billing: the Parly team gets an email, and it's stored by the hub (no admin page). */
-export async function joinProWaitlist(form: FormData) {
-  const plan = field(form, 'plan');
-  await attempt('/billing', () => hub('/leads', { method: 'POST', body: { plan } }));
-  redirect(`/billing?asked=${encodeURIComponent(plan)}`);
-}
-
