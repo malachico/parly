@@ -3,11 +3,10 @@ import { ANNUAL_SEAT_PRICE_CENTS, SEAT_PRICE_CENTS } from '../src/billing/store.
 import { FREE_MEMBERS } from '../src/registry/workspaces.js';
 import { PLANS, SEAT_PLAN } from '../web/lib/plans.js';
 
-it('the pricing page keeps the legacy plans until the seat gate opens', () => {
+it('the pricing page shows the seat plans (Free and per-seat Team)', () => {
   expect(PLANS.map((p) => [p.name, p.price])).toEqual([
     ['Free', '$0'],
-    ['Pro', '$20'],
-    ['Team', '$25'],
+    ['Team', '$10'],
   ]);
 });
 

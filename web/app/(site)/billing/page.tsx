@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { currentWorkspace, hub, hubOrLogin, myBilling, type CompanyInviteView, type CompanyView, type Me, type UsageAllowance } from '@/lib/hub';
 import { wsHref } from '@/lib/routes';
 
-type Props = { searchParams: Promise<{ error?: string; asked?: string; paid?: string; had?: string; pool?: string }> };
+type Props = { searchParams: Promise<{ error?: string; paid?: string; had?: string; pool?: string }> };
 
 /** Credits for bringing people in: invite them to your workspace; once their agent answers them, you both get 100. */
 function InviteCard({ referrals, ws }: { referrals: number; ws?: string }) {
@@ -52,7 +52,7 @@ function SpendCard({ agents }: { agents: AgentSpend[] }) {
 }
 
 export default async function Billing({ searchParams }: Props) {
-  const [user, { error, asked, paid, had, pool: paidPool }, usage, billing, company, invites, spend] = await Promise.all([
+  const [user, { error, paid, had, pool: paidPool }, usage, billing, company, invites, spend] = await Promise.all([
     hubOrLogin<Me>('/me', { next: '/billing' }),
     searchParams,
     hub<UsageAllowance>('/me/usage').catch(() => undefined),
@@ -77,13 +77,14 @@ export default async function Billing({ searchParams }: Props) {
       )}
       {billing &&
         company?.owned.map((c) => (
-          <CompanyPool key={c.id} company={c} billing={billing} me={{ id: user.id, email: user.email }} had={paid === 'pool' && paidPool === c.id ? had : undefined} team={paid === 'team' && paidPool === c.id} />
+          <CompanyPool key={c.id} company={c} billing={billing} me={{ id: user.id, email: user.email }} had={paid === 'pool' && paidPool === c.id ? had : undefined} team={paid === 'team' && paidPool === c.id} sellTeam={!user.seats} />
         ))}
-      {billing && !billing.company && !company?.member && !company?.owned.length && (
+      {/* Seat plans replace the legacy company Team; don't sell both. */}
+      {billing && !user.seats && !billing.company && !company?.member && !company?.owned.length && (
         <StartTeam billing={billing} me={{ id: user.id, email: user.email, name: user.name }} />
       )}
       {billing ? (
-        <BillingCard billing={billing} me={{ id: user.id, email: user.email }} asked={asked} paid={paid === 'pool' || paid === 'team' ? undefined : paid} had={had} />
+        <BillingCard billing={billing} me={{ id: user.id, email: user.email }} paid={paid === 'pool' || paid === 'team' ? undefined : paid} had={had} />
       ) : (
         usage && <UsageCard usage={usage} />
       )}

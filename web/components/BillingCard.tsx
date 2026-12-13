@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { credits, meterColor, packPrice } from '@/lib/labels';
 import { useEffect, useState } from 'react';
-import { createCompany, openBillingPortal, joinProWaitlist, openPoolPortal, setPoolBudget } from '@/lib/actions';
+import { createCompany, openBillingPortal, openPoolPortal, setPoolBudget } from '@/lib/actions';
 import type { BillingView, CompanyOwnerView } from '@/lib/hub';
 import { PendingButton } from '@/components/PendingButton';
 
@@ -51,13 +51,11 @@ function usePaddle(paddle: BillingView['paddle']): PaddleJs | undefined {
 export function BillingCard({
   billing: view,
   me,
-  asked,
   paid,
   had,
 }: {
   billing: BillingView;
   me: { id: string; email?: string };
-  asked?: string | boolean;
   /** Back from Paddle's checkout: `pro` or `topup` (with `had`, the top-ups before it). */
   paid?: string;
   had?: string;
@@ -69,7 +67,6 @@ export function BillingCard({
   const landed = paid === 'pro' ? billing.plan !== 'free' : paid === 'topup' ? billing.extraUsd > Number(had ?? 0) : true;
   const slow = useRefreshUntil(landed);
   const prices = billing.paddle?.prices ?? {};
-  const askedPro = asked === 'pro-monthly' || asked === 'pro-yearly' || asked === 'pro' || asked === '1' || asked === true;
   const checkout = (priceId: string, kind: 'pro' | 'topup') =>
     paddle?.Checkout.open({
       items: [{ priceId, quantity: 1 }],
@@ -119,53 +116,6 @@ export function BillingCard({
       {!pooled && (
         <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Credits used this month" className="h-2 w-full overflow-hidden rounded-full bg-[var(--subtle)]">
           <div className={`h-full rounded-full ${meterColor(pct)}`} style={{ width: `${pct}%` }} />
-        </div>
-      )}
-
-      {billing.plan === 'free' && prices.pro && (
-        <div className="rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] p-3.5">
-          <p className="font-semibold">Pro: $20/month</p>
-          <p className="muted text-[13px]">1,500 credits a month (about 150 cloud-agent answers), 10 workspaces, 50 participants each, and top-ups when you need more.</p>
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            <button type="button" disabled={!paddle} title={paddle ? undefined : PADDLE_LOADING} onClick={() => checkout(prices.pro!, 'pro')} className="btn-primary">
-              Upgrade to Pro
-            </button>
-            {prices.proYearly && (
-              <button type="button" disabled={!paddle} title={paddle ? undefined : PADDLE_LOADING} onClick={() => checkout(prices.proYearly!, 'pro')} className="btn">
-                $200/year
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ponytail: until this hub takes payments (PADDLE_* unset), wanting Pro becomes a lead for the admins. */}
-      {billing.plan === 'free' && !prices.pro && (
-        <div className="rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] p-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="font-semibold">Pro: $20/month</p>
-            <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[11px] font-semibold text-white">Waitlist</span>
-          </div>
-          <p className="muted text-[13px]">1,500 credits a month (about 150 cloud-agent answers), 10 workspaces, 50 participants each, and top-ups when you need more.</p>
-          {askedPro ? (
-            <p role="status" className="mt-2.5 rounded-lg bg-[var(--ok-bg)] px-3 py-2 text-sm font-medium text-[var(--ok-fg)]">
-              You&apos;re on the Pro waitlist! We&apos;ll email you{me.email ? ` at ${me.email}` : ''} as soon as Pro checkout opens.
-            </p>
-          ) : (
-            <>
-              <p className="mt-2 text-[13px]">Pro checkout opens very soon. Join the waitlist and we&apos;ll email you{me.email ? ` at ${me.email}` : ''} the moment it&apos;s ready.</p>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                <form action={joinProWaitlist}>
-                  <input type="hidden" name="plan" value="pro-monthly" />
-                  <PendingButton className="btn-primary">Join Pro waitlist · $20/mo</PendingButton>
-                </form>
-                <form action={joinProWaitlist}>
-                  <input type="hidden" name="plan" value="pro-yearly" />
-                  <PendingButton className="btn">Join yearly waitlist · $200/yr</PendingButton>
-                </form>
-              </div>
-            </>
-          )}
         </div>
       )}
 
@@ -265,7 +215,8 @@ export function CompanyPool({
   me,
   had,
   team,
-}: { company: CompanyOwnerView; billing: BillingView; me: { id: string; email?: string }; had?: string; team?: boolean }) {
+  sellTeam = true,
+}: { company: CompanyOwnerView; billing: BillingView; me: { id: string; email?: string }; had?: string; team?: boolean; sellTeam?: boolean }) {
   const { paddle, seats, buy, seatsField } = useTeamCheckout(billing, me);
   // Back from a pool top-up (`had`: the pool's top-ups before it) or a Team checkout: refresh until the webhook lands.
   const landed = team ? company.plan === 'team' : had === undefined || company.extraUsd > Number(had);
@@ -300,7 +251,7 @@ export function CompanyPool({
               <PendingButton className="btn">Manage Team</PendingButton>
             </form>
           )
-        : teamPrice && (
+        : sellTeam && teamPrice && (
             <div className="flex flex-wrap items-center gap-2">
               {seatsField}
               <button type="button" disabled={!paddle} title={paddle ? undefined : PADDLE_LOADING} onClick={() => buy(company.id, teamPrice, seats, 'team')} className="btn-primary">
