@@ -156,7 +156,7 @@ export class Billing {
       case 'overflow':
         throw new HubError('invalid', 'Credit balance would exceed its supported limit');
       case 'workspace_only':
-        throw new HubError('invalid', "This voucher gives a workspace free months. Redeem it from the workspace's billing page.");
+        throw new HubError('invalid', "This voucher gives a workspace free months; it can't be added to a personal balance.");
       case 'ok':
         return { creditsAdded: res.creditsAdded, extraCredits: res.extraCredits };
     }
