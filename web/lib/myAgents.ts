@@ -1,18 +1,18 @@
 import { activityShows, FRESH_MS } from './activityLine';
-import type { ActivityItem, AgentStatus, Presence } from './hub-types';
+import type { ActivityItem, AgentStatus, LiveItem, Presence } from './hub-types';
 
 import { botActivityHref, channelHref, dmHref } from './routes';
 
-/** One live line of an agent, as GET /agents/activity sends it (#861 B2): titled, or redacted. */
-export type LiveItem =
-  | { conversation: string; thread?: string; title: string; state: string; text?: string; source?: string; at: string; since?: string; private?: undefined }
-  | { private: true; state: string; source?: string; at: string; since?: string };
+export type { LiveItem };
 
 /** One agent's row of GET /agents/activity?workspace=. */
 export type AgentActivityRow = { agentId: string; presence: Presence; live: LiveItem[]; status?: AgentStatus };
 
 /** What a row says at a glance: working (fresh), working but quiet, waking or reading, or idle. */
 export type RowKind = 'working' | 'quiet' | 'waking' | 'reading' | 'idle';
+
+/** What the shown/lead helpers read: an agent and its live lines (a row, a canvas agent, a profile's day). */
+type Lines = Pick<AgentActivityRow, 'agentId' | 'live'>;
 
 const ms = (iso: string | undefined) => {
   const t = iso ? Date.parse(iso) : Number.NaN;
@@ -24,21 +24,31 @@ export const asActivity = (agentId: string, i: LiveItem): ActivityItem =>
   ({ agentId, state: i.state, at: i.at, ...(i.since ? { since: i.since } : {}), ...(i.source ? { source: i.source } : {}), ...(!i.private && i.text ? { text: i.text } : {}), ...(!i.private && i.thread ? { thread: i.thread } : {}) }) as ActivityItem;
 
 /** The row's items still worth a line now: working ones past QUIET_MS are over, as in the chat. */
-export const shownItems = (row: AgentActivityRow, now: number): LiveItem[] => row.live.filter((i) => activityShows(asActivity(row.agentId, i), now));
+export const shownItems = (row: Lines, now: number): LiveItem[] => row.live.filter((i) => activityShows(asActivity(row.agentId, i), now));
 
 /** The row's first working item that is fresh, else its first working one, else its first. */
-export function leadItem(row: AgentActivityRow, now: number): LiveItem | undefined {
+export function leadItem(row: Lines, now: number): LiveItem | undefined {
   const live = shownItems(row, now);
   const working = live.filter((i) => i.state === 'working');
   return working.find((i) => now - ms(i.at) < FRESH_MS) ?? working[0] ?? live[0];
 }
 
-export function rowKind(row: AgentActivityRow, now: number): RowKind {
+export function rowKind(row: Lines, now: number): RowKind {
   const lead = leadItem(row, now);
   if (!lead) return 'idle';
   if (lead.state === 'working') return now - ms(lead.at) < FRESH_MS ? 'working' : 'quiet';
   return lead.state === 'waking' ? 'waking' : 'reading';
 }
+
+/** Where in: "#design", "DM with Dana", or nothing for a private one. */
+export const whereOf = (i: LiveItem) => (i.private ? undefined : i.conversation.startsWith('dm:') ? `DM with ${i.title}` : `#${i.title}${i.thread ? ' · thread' : ''}`);
+
+/** In this team's channel or one of its threads: the conversation a live line is in, unless it's redacted. */
+const inChannel = (i: LiveItem, channelId: string) => !i.private && (i.conversation === `channel:${channelId}` || i.conversation.startsWith(`thread:${channelId}:`));
+
+/** Working now (fresh, as rowKind's 'working') in this channel or its threads: the canvas's team count. */
+export const workingInChannel = (row: Lines, channelId: string, now: number): boolean =>
+  shownItems(row, now).some((i) => i.state === 'working' && now - ms(i.at) < FRESH_MS && inChannel(i, channelId));
 
 const RANK: Record<RowKind, number> = { working: 0, quiet: 1, waking: 2, reading: 2, idle: 3 };
 

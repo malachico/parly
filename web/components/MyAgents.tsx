@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
+import { ActivityDots } from '@/components/ActivityBar';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
 import { activityAge, formatActivityLine, nextActivityTick } from '@/lib/activityLine';
 import { subscribeLive, useLiveDownSince } from '@/lib/live';
-import { type AgentActivityRow, asActivity, leadItem, liveHref, type LiveItem, rowKind, shownItems, sortRows, summarize } from '@/lib/myAgents';
+import { type AgentActivityRow, asActivity, leadItem, liveHref, rowKind, shownItems, sortRows, summarize, whereOf } from '@/lib/myAgents';
 import { presenceLabel } from '@/lib/presence';
 import { agentHref } from '@/lib/routes';
 
@@ -106,23 +107,7 @@ export function MyAgents({ ws, meId, rows, people, now: initialNow }: Props) {
   );
 }
 
-const DOT: Record<string, string> = { live: 'activity-dot bg-[var(--ok-fg)]', stuck: 'bg-[var(--warn-fg)]', quiet: 'border border-[var(--muted)]' };
-
-function Dots({ tone }: { tone: string }) {
-  const cls = `size-1 rounded-full ${DOT[tone] ?? DOT.quiet}`;
-  return (
-    <span aria-hidden data-tone={tone} className="inline-flex shrink-0 items-center gap-0.5 px-0.5">
-      <span className={cls} />
-      <span className={`${cls} [animation-delay:400ms]`} />
-      <span className={`${cls} [animation-delay:800ms]`} />
-    </span>
-  );
-}
-
 const ROW = 'flex min-h-12 min-w-0 items-center gap-3 px-3 py-2 hover:bg-[var(--subtle)] focus-visible:bg-[var(--subtle)] sm:px-4';
-
-/** Where in: "#design", "DM with Dana", or nothing for a private one. */
-const whereOf = (i: LiveItem) => (i.private ? undefined : i.conversation.startsWith('dm:') ? `DM with ${i.title}` : `#${i.title}${i.thread ? ' · thread' : ''}`);
 
 export function AgentRow({ ws, meId, row, who, now, stale }: { ws: string; meId: string; row: AgentActivityRow; who: AvatarOf & { name?: string }; now: number; stale: boolean }) {
   const name = who.name ?? 'Agent';
@@ -161,7 +146,7 @@ export function AgentRow({ ws, meId, row, who, now, stale }: { ws: string; meId:
         </span>
         {where && <span className="truncate text-xs text-[var(--muted)]">{where}</span>}
       </span>
-      <Dots tone={tone} />
+      <ActivityDots tone={tone} />
     </>
   );
 

@@ -1074,6 +1074,7 @@ export function CrewCanvas({
           ws={ws}
           agent={openDayAgent}
           guest={guest}
+          meId={me.id}
           channelNames={channelNames}
           onClose={() => setOpenDayAgentId(null)}
         />

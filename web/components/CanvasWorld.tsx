@@ -18,6 +18,9 @@ import type { CanvasAgent, CanvasBox, CanvasTeam, WaitingItem } from '@/lib/hub'
 import { credits, shortTime, workingIn } from '@/lib/labels';
 import { appsHref, channelHref, devAppsHref, knowledgeHref, skillsHref, triggersHref, wsHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
+import { LiveBubble } from '@/components/LiveBubble';
+import { formatActivityLine } from '@/lib/activityLine';
+import { asActivity, leadItem, workingInChannel } from '@/lib/myAgents';
 
 export type PlacedCreature = {
   pid: string;
@@ -156,8 +159,11 @@ export const CanvasWorld = memo(function CanvasWorld({
         const botMembers = memberObjs.filter((a) => a.kind !== 'human');
         const peopleCount = memberObjs.length - botMembers.length;
         const displayMembers = [...memberObjs].sort((a, b) => Number(a.kind === 'human') - Number(b.kind === 'human'));
-        const busy = botMembers.filter((a) => workingIn(a.status, t.channelId));
-        const idle = botMembers.filter((a) => !workingIn(a.status, t.channelId));
+        // Fresh live lines in this team first (#861, the agentActivity flag), then the posted status.
+        const now = Date.now();
+        const isBusy = (a: CanvasAgent) => (a.live ? workingInChannel({ agentId: a.id, live: a.live }, t.channelId, now) : false) || workingIn(a.status, t.channelId);
+        const busy = botMembers.filter(isBusy);
+        const idle = botMembers.filter((a) => !isBusy(a));
         const workingCount = busy.length;
         const readyCount = idle.filter((a) => a.presence.state === 'listening').length;
         const asleepCount = idle.filter((a) => a.presence.state === 'wakes').length;
@@ -423,9 +429,12 @@ export const CanvasWorld = memo(function CanvasWorld({
           const badgeText = p.role ?? '';
 
           const statusIsStale = !workingIn(a.status, p.team.channelId);
+          // A live line the viewer can read (#861): the bubble says it as the chat does; a quiet run is still and gray.
+          const lead = a.live ? leadItem({ agentId: a.id, live: a.live }, Date.now()) : undefined;
+          const liveLine = lead && !lead.private ? formatActivityLine(asActivity(a.id, lead), a.name, { max: 70 }) : undefined;
           const isAskingHere = Boolean(p.waitingItem);
           const ariaDesc = `${a.name}, in ${p.team.name}, ${pres.text}${
-            isAskingHere ? `, asks you: ${p.waitingItem!.text}` : a.status && !statusIsStale ? `, working on: ${a.status.text}` : a.status ? ', idle' : ''
+            isAskingHere ? `, asks you: ${p.waitingItem!.text}` : liveLine ? `, ${liveLine.label}` : a.status && !statusIsStale ? `, working on: ${a.status.text}` : a.status ? ', idle' : ''
           }`;
 
           return (
@@ -491,6 +500,8 @@ export const CanvasWorld = memo(function CanvasWorld({
                   <span className="line-clamp-2 font-medium">Asks you: {p.waitingItem!.text}</span>
                   <span className="block text-[11px] opacity-80">{shortTime(p.waitingItem!.at)} · click to answer</span>
                 </button>
+              ) : liveLine ? (
+                <LiveBubble line={liveLine} />
               ) : a.status ? (
                 <div
                   style={{ opacity: statusIsStale ? 0.72 : 1 }}

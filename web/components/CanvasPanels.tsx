@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, useTransition } from 'react';
+import { AgentNow } from '@/components/AgentNow';
 import { Avatar } from '@/components/Avatar';
 import { Icon } from '@/components/Icon';
 import { Markdown } from '@/components/Markdown';
@@ -150,11 +151,14 @@ export function AgentDayDrawer({
   ws,
   agent,
   guest = false,
+  meId,
   channelNames,
   onClose,
 }: {
   ws: string;
   guest?: boolean;
+  /** The viewer: their DM with the agent links to their chat (the Now lines). */
+  meId?: string;
   agent: CanvasAgent;
   channelNames: Map<string, string>;
   onClose: () => void;
@@ -257,6 +261,12 @@ export function AgentDayDrawer({
         />
       </div>
 
+      {day?.live !== undefined && meId && (
+        <div className="flex flex-col gap-3 border-b border-[var(--subtle)] px-5 py-3">
+          <AgentNow ws={ws} meId={meId} agentId={agent.id} name={agent.name} live={day.live} />
+        </div>
+      )}
+      {day?.live !== undefined && meId && <h3 className="label m-0 px-5 pt-3">Recent</h3>}
       <ol className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto px-5 py-4">
         {loading ? (
           <li>

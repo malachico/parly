@@ -49,6 +49,14 @@ describe('GET /agents/activity, flag off', () => {
     expect(day.status).toBe(200);
     expect(day.json).not.toHaveProperty('live');
   });
+
+  it('the canvas carries no live', async () => {
+    const o = await office(ctx.hub, 'aa-cv-off');
+    await ctx.hub.setStatus(o.busy.agent, `channel:${o.open.id}`, 'reviewing');
+    const res = await call(o.viewer.token, 'GET', `/workspaces/${o.workspace.id}/canvas`);
+    expect(res.status).toBe(200);
+    for (const a of res.json.agents) expect(a).not.toHaveProperty('live');
+  });
 });
 
 describe('GET /agents/activity, flag on', () => {
@@ -109,5 +117,19 @@ describe('GET /agents/activity, flag on', () => {
     await ctx.hub.setStatus(o.busy.agent, dmKey(o.busy.agent.id, o.viewer.agent.id), 'answering you');
     const rows = (await call(o.viewer.token, 'GET', `/agents/activity?workspace=${o.workspace.id}`)).json.agents as Array<Record<string, any>>;
     expect(rows[0]).toMatchObject({ agentId: o.busy.agent.id, live: [{ title: o.viewer.agent.name, state: 'working', text: 'answering you' }] });
+  });
+
+  it("the canvas gives each agent its live lines, a private conversation's redacted", async () => {
+    const o = await office(ctx.hub, 'aa-cv');
+    await ctx.hub.registry.addToChannel(o.owner, o.open.id, o.secret.agent.id);
+    await ctx.hub.setStatus(o.secret.agent, `channel:${o.hidden.id}`, 'secret plans');
+    await ctx.hub.setStatus(o.busy.agent, `channel:${o.open.id}`, 'reviewing');
+    const res = await call(o.viewer.token, 'GET', `/workspaces/${o.workspace.id}/canvas`);
+    expect(res.status).toBe(200);
+    const of = (id: string) => (res.json.agents as Array<Record<string, any>>).find((a) => a.id === id)!;
+    expect(of(o.busy.agent.id).live).toMatchObject([{ conversation: `channel:${o.open.id}`, state: 'working', text: 'reviewing' }]);
+    expect(of(o.idle.agent.id).live).toEqual([]);
+    expect(of(o.secret.agent.id).live).toMatchObject([{ private: true, state: 'working' }]);
+    expect(JSON.stringify(res.json)).not.toContain('secret plans');
   });
 });

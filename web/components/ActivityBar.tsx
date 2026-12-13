@@ -54,8 +54,10 @@ const ALL: ActivityItem['state'][] = ['waking', 'reading', 'working'];
  * The row under a post: who's seen it (`seen`, rendered by the caller) and the agents' activity. Callers pass every
  * other agent's activity, waking included; with the flag off, waking-only agents show nothing, as before.
  */
-export function ActivityRow({ seen, hasSeen, ...props }: Props & { seen?: React.ReactNode; hasSeen?: boolean }) {
+export function ActivityRow({ seen, hasSeen, rowThread, ...props }: Props & { seen?: React.ReactNode; hasSeen?: boolean; rowThread?: string }) {
   const on = useContext(AgentActivityFlag);
+  // With the flag on, a thread with replies shows its own agents in its row (ThreadRowActivity), not here too.
+  if (on && rowThread) props = { ...props, items: props.items?.filter((a) => a.thread !== rowThread) };
   if (!hasSeen && !perAgent(props.items, on ? ALL : LIVE).length) return null;
   return (
     <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
@@ -79,7 +81,7 @@ function ActivityPill({ items, people = {}, hrefBase, ws }: Props) {
   const summary = active.map((a) => formatActivity(a, people)).join(', ');
   return (
     <div role="status" aria-live="polite" aria-label={summary} title={summary} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--subtle)] px-2 py-0.5">
-      <Dots tone="live" />
+      <ActivityDots tone="live" />
       <span className="flex flex-wrap items-center gap-0.5">
         {active.map((a) => {
           const who = whoOf(people, a.agentId);
@@ -133,8 +135,8 @@ function useActivityClock(items: ActivityItem[], downSince: number | undefined):
   return now;
 }
 
-/** Three dots: bouncing while live, still when stuck or quiet. */
-function Dots({ tone }: { tone: ActivityTone }) {
+/** Three dots: bouncing while live, still when stuck or quiet. Shared by every surface that shows activity. */
+export function ActivityDots({ tone }: { tone: ActivityTone }) {
   const cls = `size-1 rounded-full ${DOT[tone]}`;
   return (
     <span aria-hidden data-tone={tone} className="inline-flex shrink-0 items-center gap-0.5 px-0.5">
@@ -169,7 +171,7 @@ function ActivityLines({ items, people = {}, hrefBase, ws }: Props) {
         const avatar = <Avatar who={who} className="size-4" />;
         return (
           <div key={`${a.agentId}:${a.thread ?? ''}`} data-activity-line data-tone={line.tone} suppressHydrationWarning className="flex min-w-0 items-center gap-1.5" title={title}>
-            <Dots tone={stale && line.tone === 'live' ? 'quiet' : line.tone} />
+            <ActivityDots tone={stale && line.tone === 'live' ? 'quiet' : line.tone} />
             {href ? (
               <Link href={href} scroll={false} prefetch={false} aria-label={name} className="flex shrink-0 rounded-full">
                 {avatar}
@@ -219,5 +221,39 @@ function ActivityLines({ items, people = {}, hrefBase, ws }: Props) {
         );
       })}
     </div>
+  );
+}
+
+/**
+ * #861 B2, the thread row: `●●● Compi`, or `●●● 2 agents` when several are at it; dots only on mobile. Only quiet
+ * runs: still gray dots and no name. Every line in full is in the tooltip and read out. Flag off: nothing.
+ * Rendered inside the row's link, so no links of its own.
+ */
+export function ThreadRowActivity({ items, people = {} }: Pick<Props, 'items' | 'people'>) {
+  const on = useContext(AgentActivityFlag);
+  const all = useMemo(() => perAgent(items, ALL), [items]);
+  const downSince = useLiveDownSince();
+  const now = useActivityClock(all, downSince);
+  if (!on) return null;
+  const stale = downSince !== undefined && now - downSince >= STALE_AFTER_MS;
+  const shown = all.filter((a) => activityShows(a, now));
+  if (!shown.length) return null;
+  const lines = shown.map((a) => ({ a, line: formatActivityLine(a, people[a.agentId]?.name ?? 'Agent', { now, stale }) }));
+  const awake = lines.filter(({ line }) => line.tone !== 'quiet');
+  const tone: ActivityTone = stale || !awake.length ? 'quiet' : awake.some(({ line }) => line.tone === 'live') ? 'live' : 'stuck';
+  const words = awake.length === 1 ? (people[awake[0].a.agentId]?.name ?? 'Agent') : awake.length > 1 ? `${awake.length} agents` : undefined;
+  const label = lines.map(({ line }) => line.label).join(' ');
+  return (
+    <span data-thread-activity data-tone={tone} title={lines.map(({ line }) => line.label).join('\n')} suppressHydrationWarning className="inline-flex items-center gap-1 text-xs font-normal text-[var(--muted)]">
+      <ActivityDots tone={tone} />
+      {words && (
+        <span aria-hidden className="hidden max-w-32 truncate sm:inline">
+          {words}
+        </span>
+      )}
+      <span className="sr-only" suppressHydrationWarning>
+        {label}
+      </span>
+    </span>
   );
 }

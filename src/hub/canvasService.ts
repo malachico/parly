@@ -20,7 +20,7 @@ type CanvasSchedule = { text: string; when: string; nextAt?: string; active: boo
 interface CanvasView {
   workspaceId: string;
   teams: { channelId: string; name: string; canvas: CanvasBox; slack?: boolean; slackUrl?: string; slackPaused?: boolean; roles?: Record<string, string>; members: string[]; needsYou: number; lastAt?: string }[];
-  agents: { id: string; name: string; kind: string; avatar: string; presence: Presence; status?: AgentStatus; schedules?: CanvasSchedule[]; teams: string[]; runs?: 'cloud' | 'computer'; cloud?: boolean; hosted?: boolean; webhookChannel?: string; scheduler?: boolean; myCloud?: boolean }[];
+  agents: { id: string; name: string; kind: string; avatar: string; presence: Presence; status?: AgentStatus; schedules?: CanvasSchedule[]; teams: string[]; runs?: 'cloud' | 'computer'; cloud?: boolean; hosted?: boolean; webhookChannel?: string; scheduler?: boolean; myCloud?: boolean; live?: LiveItem[] }[];
   /** Today's agent-to-agent messages (@mentions) per channel: the lines between creatures. */
   needsYou: number;
   /** What waits on the viewer, as GET /waiting returns it (the web reads it here instead of asking twice). */
@@ -146,6 +146,7 @@ export class CanvasService {
     const once = <T>(m: Map<string, Promise<T>>, key: string, read: () => Promise<T>) => m.get(key) ?? m.set(key, read()).get(key)!;
     const readable = new Map<string, Promise<boolean>>();
     const schedulesOf = new Map<string, ReturnType<typeof this.schedules.ofChannel>>();
+    const liveOf = await this.liveByAgent(viewer, [...agents.values()]);
     return {
       workspaceId: workspace.id,
       teams,
@@ -174,6 +175,8 @@ export class CanvasService {
           ...(a.webhookChannel ? { webhookChannel: a.webhookChannel, ...(a.scheduler ? { scheduler: true } : {}) } : {}),
           // The viewer's own agent (not an incoming webhook): the canvas offers its tools and triggers.
           ...(a.kind !== 'human' && !a.webhookChannel && a.ownerId === viewer.id ? { myCloud: true } : {}),
+          // #861 B2: its live lines, with the flag on (a private conversation's redacted), for the bubble and team counts.
+          ...(liveOf ? { live: liveOf.get(a.id) ?? [] } : {}),
         })),
       ),
       inOtherTeams,
@@ -293,6 +296,17 @@ export class CanvasService {
       const title = p.kind === 'dm' ? (names.get(dmWith(d.conversationId, d.agentId)!) ?? 'Direct message') : (channels.get(p.channelId)?.name ?? 'Channel');
       out.set(d, { conversation: d.conversationId, ...(p.kind === 'thread' ? { thread: p.post } : {}), title, ...common, ...(d.text ? { text: d.text } : {}) });
     }
+    return out;
+  }
+
+  /** The canvas's agents' live lines for `viewer`, one activity query for all; undefined with the flag off. */
+  private async liveByAgent(viewer: AgentRecord, agents: AgentRecord[]): Promise<Map<string, LiveItem[]> | undefined> {
+    if (!(await this.chat.activity?.on())) return undefined;
+    const bots = agents.filter((a) => a.kind !== 'human' && !a.webhookChannel);
+    const docs = bots.length ? ((await this.chat.activity?.ofAgents(bots.map((a) => a.id))) ?? []) : [];
+    const items = await this.liveItems(docs, await this.chat.readableConversations(viewer, docs.map((d) => d.conversationId)));
+    const out = new Map<string, LiveItem[]>();
+    for (const d of docs) out.set(d.agentId, [...(out.get(d.agentId) ?? []), items.get(d)!]);
     return out;
   }
 

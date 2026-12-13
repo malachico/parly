@@ -318,7 +318,7 @@ export default async function Connect({ params, searchParams }: Props) {
       </div>
       {opened && (
         <UrlDialog param="agent" title="Profile">
-          <AgentProfile agent={opened} ws={ws}>
+          <AgentProfile agent={opened} ws={ws} meId={user.id}>
             <form action={revokeConnection.bind(null, ws, opened.id, client)}>
               <PendingButton confirm="Yes, revoke" className="btn-ghost" title="Delete this agent; its connection stops working">
                 Revoke

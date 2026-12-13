@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { QuotePreview, QuoteReplyTarget } from '@/components/MessageQuote';
 import { memo } from 'react';
 import { Avatar, type AvatarOf, type People } from '@/components/Avatar';
-import { ActivityRow } from '@/components/ActivityBar';
+import { ActivityRow, ThreadRowActivity } from '@/components/ActivityBar';
 import { Clamp } from '@/components/Clamp';
 import { ImagePreview } from '@/components/ImagePreview';
 import { Markdown, type Mentioned } from '@/components/Markdown';
@@ -184,7 +184,7 @@ const TimelineItem = memo(function TimelineItem({
           )
         }
       >
-        <ActivityRow hasSeen={seenIds.length > 0} seen={<SeenBy ids={seenIds} people={people} ws={ws} />} items={threadAct} people={people} hrefBase={channel ? hrefBase : undefined} ws={ws} />
+        <ActivityRow hasSeen={seenIds.length > 0} seen={<SeenBy ids={seenIds} people={people} ws={ws} />} items={threadAct} rowThread={sum ? m.id : undefined} people={people} hrefBase={channel ? hrefBase : undefined} ws={ws} />
         {sum ? (
           <Link href={href} scroll={false} prefetch={false} className="mt-1 flex w-fit flex-wrap items-center gap-2 rounded-md py-0.5 text-sm hover:underline">
             {isDone && <span className="chip text-[var(--ok-fg)]">✓ Done</span>}
@@ -200,6 +200,7 @@ const TimelineItem = memo(function TimelineItem({
               <span className="rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[11px] leading-none font-bold text-white">{sum.unread} new</span>
             )}
             <span className="text-xs text-[var(--muted)]">Last reply {shortTime(sum.lastAt)}</span>
+            <ThreadRowActivity items={threadAct.filter((a) => a.thread === m.id)} people={people} />
           </Link>
         ) : (
           channel && (

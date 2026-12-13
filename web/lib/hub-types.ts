@@ -376,6 +376,8 @@ export interface CanvasAgent {
   scheduler?: boolean;
   /** The viewer's own cloud agent: it can be given tools. */
   myCloud?: boolean;
+  /** Its live lines, with the agentActivity flag; absent with it off or from an older hub. */
+  live?: LiveItem[];
   /** Not in any of the viewer's teams, but in a team they aren't in (the web sets it from `CanvasView.inOtherTeams`). */
   otherTeams?: boolean;
 }
@@ -407,12 +409,19 @@ export interface CanvasView {
   roster?: { id: string; name: string; kind: Agent['kind']; avatar: string; lastSeen: string }[];
 }
 
+/** One live line of an agent, as the hub sends it with the agentActivity flag (#861 B2): titled, or redacted. */
+export type LiveItem =
+  | { conversation: string; thread?: string; title: string; state: string; text?: string; source?: string; at: string; since?: string; private?: undefined }
+  | { private: true; state: string; source?: string; at: string; since?: string };
+
 export interface AgentDayView {
   agentId: string;
   status?: AgentStatus;
   updates: AgentStatus[];
   /** More, older updates: pass it as `before` for the next page. */
   next?: string;
+  /** What it's on now, with the agentActivity flag; absent with it off or from an older hub. */
+  live?: LiveItem[];
 }
 
 /** A sign-in waiting on the consent page (GET /oauth/requests/:id): an agent asking to act as one of your connections. */
