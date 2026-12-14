@@ -1,10 +1,12 @@
 import { ErrorNote, PageHeader } from '@/components/ui';
 import { BillingCard } from '@/components/BillingCard';
-import { RedeemVoucherForm } from '@/components/Vouchers';
-import { redeemCreditVoucher } from '@/lib/actions/vouchers';
+import { UseVoucherCard } from '@/components/Vouchers';
+import { redeemVoucher } from '@/lib/actions/vouchers';
 import { UsageCard } from '@/components/UsageCard';
 import Link from 'next/link';
-import { currentWorkspace, hub, hubOrLogin, myBilling, type Me, type UsageAllowance } from '@/lib/hub';
+import { cookies } from 'next/headers';
+import { WorkspaceBillingCard, WorkspaceTotals, type WorkspaceBillingRow } from '@/components/WorkspaceBillingCard';
+import { currentWorkspace, hub, hubOrLogin, myBilling, type Me, type UsageAllowance, type WorkspaceBillingView } from '@/lib/hub';
 import { wsHref } from '@/lib/routes';
 
 type Props = { searchParams: Promise<{ error?: string; paid?: string; had?: string }> };
@@ -59,6 +61,13 @@ export default async function Billing({ searchParams }: Props) {
     hub<{ agents: AgentSpend[] }>('/me/spend').catch(() => ({ agents: [] })),
   ]);
   const ws = await currentWorkspace(user);
+  const owned = user.seats ? user.workspaces.filter((w) => w.owner && !w.archived && !w.room) : [];
+  const [rows, jar] = await Promise.all([
+    Promise.all(owned.map(async (w): Promise<WorkspaceBillingRow> => ({ ws: w, view: await hub<WorkspaceBillingView>(`/workspaces/${encodeURIComponent(w.id)}/billing`).catch(() => undefined) }))),
+    cookies(),
+  ]);
+  // Flash from cancelWorkspacePlan: "<workspace>|<ends>".
+  const [cancelledWs, cancelAt] = (jar.get('flash_ws_cancel')?.value ?? '').split('|');
   return (
     <div className="mx-auto max-w-xl space-y-6">
       <PageHeader
@@ -66,13 +75,18 @@ export default async function Billing({ searchParams }: Props) {
         sub="Your monthly credits, cloud agent allowance, upgrades, and invoices."
       />
       <ErrorNote error={error} />
+      {rows.length > 0 && <WorkspaceTotals rows={rows} />}
+      <UseVoucherCard action={redeemVoucher} targets={[...owned.map((w) => ({ id: w.id, name: w.name })), { id: 'me', name: 'Your account' }]} />
+      {rows.map(({ ws: w, view }) => (
+        <WorkspaceBillingCard key={w.id} workspace={w} company={view} billing={billing} me={{ id: user.id, email: user.email }} people={0} agents={0} cancelAt={cancelledWs === w.id ? cancelAt : undefined} />
+      ))}
+      {rows.length > 0 && <h2 id="me" className="label scroll-mt-4 pt-2">Your account</h2>}
       {billing ? (
         <BillingCard billing={billing} me={{ id: user.id, email: user.email }} paid={paid === 'topup' ? paid : undefined} had={had} />
       ) : (
         usage && <UsageCard usage={usage} />
       )}
       <SpendCard agents={spend.agents} />
-      <RedeemVoucherForm action={redeemCreditVoucher} />
       {billing && <InviteCard referrals={billing.referrals ?? 0} ws={ws?.id} />}
     </div>
   );

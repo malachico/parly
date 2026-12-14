@@ -103,10 +103,10 @@ const workspaceMenuHtml = renderToStaticMarkup(createElement(WorkspaceMenu, { ws
 assert.match(workspaceMenuHtml, /aria-label="Workspace: Workspace one"/);
 for (const url of ['/w/ws2', '/w/ws1?panel=workspace']) assert.ok(workspaceMenuHtml.includes(`href="${url}"`), url);
 assert.doesNotMatch(workspaceMenuHtml, /href="\/account"|Connected apps|Skills &amp; processes|Triggers/);
-// Plan & billing lives only in the workspace menu, and only owners see it: a seat-billed workspace opens its own billing section.
+// Plan & billing lives only in the workspace menu, and only owners see it: a seat-billed workspace opens its section on /billing.
 assert.doesNotMatch(workspaceMenuHtml, /Plan &amp; billing|data-tour="billing"|href="\/billing"/, 'Non-owners never see Plan & billing');
 assert.ok(renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: navSpaces, owner: true })).includes('href="/billing"'));
-assert.ok(renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: navSpaces, owner: true, seatBilling: true })).includes('href="/w/ws1?panel=workspace#workspace-billing"'));
+assert.ok(renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: navSpaces, owner: true, seatBilling: true })).includes('href="/billing#ws1"'));
 assert.doesNotMatch(renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: navSpaces, seatBilling: true })), /data-tour="billing"/, 'Seat billing alone does not show it to non-owners');
 
 // An app's rooms: one row per app (to its rooms in Developers), never one row each, and never "Set up your side".

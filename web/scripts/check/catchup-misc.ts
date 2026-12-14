@@ -1,5 +1,5 @@
 import { tidyLayout, type Frame } from '../../lib/canvasLayout';
-import { CreateVoucherForm, RedeemVoucherForm } from '../../components/Vouchers';
+import { CreateVoucherForm, UseVoucherCard } from '../../components/Vouchers';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CanvasNoteCard, NoteContent, noteFileHref } from '../../components/CanvasNotes';
@@ -37,10 +37,18 @@ const voucherCreateHtml = renderToStaticMarkup(createElement(CreateVoucherForm, 
 assert.match(voucherCreateHtml, /Redeem by \(end of day UTC, optional\)/);
 assert.match(voucherCreateHtml, /100 credits = \$1 of usage/);
 assert.match(voucherCreateHtml, /Maximum uses/);
-const voucherRedeemHtml = renderToStaticMarkup(createElement(RedeemVoucherForm, { action: async () => ({ ok: true as const, message: 'Applied' }) }));
-assert.match(voucherRedeemHtml, /Redeem a voucher/);
+const applied = async () => ({ ok: true as const, message: 'Applied' });
+const voucherRedeemHtml = renderToStaticMarkup(createElement(UseVoucherCard, { action: applied, targets: [{ id: 'me', name: 'Your account' }] }));
+assert.match(voucherRedeemHtml, /Use a voucher/);
+assert.match(voucherRedeemHtml, /<details id="voucher"[^>]*><summary/); // collapsed by default
+assert.doesNotMatch(voucherRedeemHtml, /<details[^>]* open/);
 assert.match(voucherRedeemHtml, /name="code"/);
-assert.doesNotMatch(voucherRedeemHtml, /name="(?:credits|ownerId|maxUses)"/);
+assert.match(voucherRedeemHtml, /type="hidden" name="target" value="me"/); // one target: no picker
+assert.doesNotMatch(voucherRedeemHtml, /<select|name="(?:credits|ownerId|maxUses)"/);
+const voucherPickHtml = renderToStaticMarkup(createElement(UseVoucherCard, { action: applied, targets: [{ id: 'ws1', name: 'Acme' }, { id: 'me', name: 'Your account' }] }));
+assert.match(voucherPickHtml, /Apply to/);
+assert.match(voucherPickHtml, /<select[^>]*name="target"/);
+assert.match(voucherPickHtml, /<option value="ws1" selected="">Acme<\/option>/);
 
 // Empty workspaces offer the next step without duplicate hire/connect or Slack actions.
 for (const hasAgents of [false, true]) {

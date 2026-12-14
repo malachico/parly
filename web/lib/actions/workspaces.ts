@@ -3,6 +3,7 @@
 import { OWN_AGENT } from '@/lib/roomStatus';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { workspaceBillingHref } from '../workspaceBilling';
 import { revalidatePath } from 'next/cache';
 import { channelKey, hub, HubError, myBilling, type Agent, type BillingView, type CanvasBox, type Channel, type Workspace } from '../hub';
 import { writeApps } from '../appAccounts';
@@ -471,17 +472,20 @@ export async function reviewPendingAgent(ws: string, agent: string, approve: boo
 
 /** Seat billing, owner: the paid plan ends at the period's end; the date rides back in a flash, since /me can't say yet. */
 export async function cancelWorkspacePlan(ws: string) {
-  const back = workspaceDetails(ws);
+  const back = workspaceBillingHref(ws);
   const { cancelAt } = await attempt(back, () => hub<{ ok: true; cancelAt: number | string }>(`/workspaces/${encodeURIComponent(ws)}/cancel`, { method: 'POST' }));
-  await setFlash('flash_ws_cancel', String(cancelAt));
+  // Keyed by workspace: /billing lists every workspace I own.
+  await setFlash('flash_ws_cancel', `${ws}|${cancelAt}`);
+  revalidatePath(wsHref(ws), 'layout');
   redirect(back);
 }
 
 /** Seat billing, owner: caps pay-as-you-go spend for the month in dollars; 0 removes the cap. */
 export async function setWorkspacePaygCap(ws: string, form: FormData) {
-  const back = workspaceDetails(ws);
+  const back = workspaceBillingHref(ws);
   const dollars = Number(field(form, 'dollars'));
-  if (!Number.isFinite(dollars) || dollars < 0) redirect(`${back}&error=${encodeURIComponent('Enter a dollar amount, 0 for no cap.')}`);
+  if (!Number.isFinite(dollars) || dollars < 0) redirect(`/billing?error=${encodeURIComponent('Enter a dollar amount, 0 for no cap.')}#${encodeURIComponent(ws)}`);
   await attempt(back, () => hub(`/companies/${encodeURIComponent(ws)}/payg-cap`, { method: 'PUT', body: { dollars } }));
+  revalidatePath('/billing');
   revalidatePath(wsHref(ws), 'layout');
 }

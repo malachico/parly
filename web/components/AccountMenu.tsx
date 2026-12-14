@@ -8,7 +8,7 @@ import { Icon } from '@/components/Icon';
 import type { MenuWorkspace } from '@/lib/menuWorkspace';
 import { forgetLive } from '@/lib/live';
 import { devAppsHref, wsHref } from '@/lib/routes';
-import { WORKSPACE_BILLING_ANCHOR } from '@/lib/creditsOut';
+import { workspaceBillingHref } from '@/lib/workspaceBilling';
 import { plural } from '@/lib/plural';
 
 export type { MenuWorkspace };
@@ -55,7 +55,7 @@ export function CanvasMenu({ label, summary, children, end = false, tour, summar
 const row = 'flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm hover:bg-[var(--subtle)]';
 
 /** Workspace navigation and tools stay separate from the viewer's personal account. */
-export function WorkspaceMenu({ ws, workspaceName, workspaces, owner = false, seatBilling = false }: { ws: string; workspaceName: string; workspaces: MenuWorkspace[]; /** I own this workspace: only owners see Plan & billing. */ owner?: boolean; /** This workspace bills by seat: Plan & billing opens its billing section, else my /billing. */ seatBilling?: boolean }) {
+export function WorkspaceMenu({ ws, workspaceName, workspaces, owner = false, seatBilling = false }: { ws: string; workspaceName: string; workspaces: MenuWorkspace[]; /** I own this workspace: only owners see Plan & billing. */ owner?: boolean; /** This workspace bills by seat: Plan & billing opens its section on /billing, else my /billing. */ seatBilling?: boolean }) {
   const live = workspaces.filter((w) => !w.archived || w.id === ws);
   const spaces = live.filter((w) => !w.room);
   // ponytail: a deleted app's rooms (appId, no app) show nowhere in the menu; they stay reachable by link.
@@ -74,7 +74,7 @@ export function WorkspaceMenu({ ws, workspaceName, workspaces, owner = false, se
       {[...apps.values()].map(({ app, count }) => <Link key={app.id} href={`${devAppsHref(app.workspaceId)}#app-${app.id}`} className={row}><Icon name="plug" size={16} className="shrink-0 text-[var(--muted)]" /><span className="min-w-0 flex-1 truncate">{app.name}</span><span className="shrink-0 text-xs text-[var(--muted)]">{plural(count, 'room', 'rooms')}</span></Link>)}
       {/* Pinned: the list scrolls under it, settings stay one click away. */}
       <div className="sticky -bottom-1.5 -mx-1.5 mt-1.5 -mb-1.5 border-t border-[var(--border)] bg-[var(--surface)] p-1.5">
-        {owner && <Link href={seatBilling ? `${wsHref(ws, { panel: 'workspace' })}#${WORKSPACE_BILLING_ANCHOR}` : '/billing'} data-tour="billing" className={row}><Icon name="card" size={16} />Plan & billing</Link>}
+        {owner && <Link href={seatBilling ? workspaceBillingHref(ws) : '/billing'} data-tour="billing" className={row}><Icon name="card" size={16} />Plan & billing</Link>}
         <Link href={wsHref(ws, { panel: 'workspace' })} data-tour="workspace-settings" className={row}><Icon name="info" size={16} />Workspace settings & members</Link>
       </div>
     </CanvasMenu>

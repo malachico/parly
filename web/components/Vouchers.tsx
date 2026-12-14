@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useId, useState, useTransition } from 'react';
 import type { VoucherResult } from '@/lib/vouchers';
 
 function Result({ result }: { result?: VoucherResult }) {
@@ -41,17 +41,36 @@ export function DisableVoucherButton({ action }: { action: () => Promise<Voucher
   return <div className="space-y-2"><button type="button" className="btn-ghost" disabled={pending || result?.ok} onClick={() => start(async () => { try { setResult(await action()); } catch { setResult({ ok: false, error: 'Request interrupted. Please try again.' }); } })}>{pending ? 'Disabling…' : result?.ok ? 'Disabled' : 'Disable'}</button><Result result={result} /></div>;
 }
 
-export function RedeemVoucherForm({ action, hint = 'Each voucher can be used once per account. Added credits remain until used.' }: { action: (form: FormData) => Promise<VoucherResult>; hint?: string }) {
+export type VoucherTarget = { id: string; name: string };
+
+/** One voucher field for /billing. With several targets (your account plus owned workspaces) it asks where to apply; preselects the workspace in the URL hash. */
+export function UseVoucherCard({ action, targets }: { action: (form: FormData) => Promise<VoucherResult>; targets: VoucherTarget[] }) {
   const [pending, start] = useTransition();
   const [result, setResult] = useState<VoucherResult>();
-  return <form className="card space-y-3" onSubmit={(e) => {
+  const [target, setTarget] = useState(targets[0]?.id ?? 'me');
+  const inputId = useId();
+  const pickId = useId();
+  useEffect(() => {
+    const fromHash = decodeURIComponent(window.location.hash.slice(1));
+    if (targets.some((t) => t.id === fromHash)) setTarget(fromHash);
+  }, [targets]);
+  const many = targets.length > 1;
+  // Collapsed by default (most visits have no voucher); /billing#voucher opens it.
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (window.location.hash === '#voucher') setOpen(true); }, []);
+  return <details id="voucher" className="card scroll-mt-4" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer font-semibold">Use a voucher</summary>
+    <form className="mt-3 space-y-3" onSubmit={(e) => {
     e.preventDefault(); const form = e.currentTarget; const data = new FormData(form);
-    start(async () => { try { const res = await action(data); setResult(res); if (res.ok) form.reset(); } catch { setResult({ ok: false, error: 'Request interrupted. Please try again.' }); } });
+    start(async () => { try { const res = await action(data); setResult(res); if (res.ok) { form.reset(); document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } } catch { setResult({ ok: false, error: 'Request interrupted. Please try again.' }); } });
   }}>
-    <h2 className="font-semibold">Redeem a voucher</h2>
-    <label className="block text-sm" htmlFor="voucher-code">Voucher code</label>
-    <div className="flex gap-2"><input id="voucher-code" disabled={pending} className="input min-w-0 flex-1" name="code" required minLength={2} maxLength={40} placeholder="Enter code" autoCapitalize="none" spellCheck={false} autoComplete="off" /><button type="submit" disabled={pending} className="btn-primary shrink-0">{pending ? 'Applying…' : 'Apply'}</button></div>
+    {many
+      ? <label className="block space-y-1 text-sm" htmlFor={pickId}><span>Apply to</span><select id={pickId} disabled={pending} className="input w-full" name="target" value={target} onChange={(e) => { setTarget(e.target.value); setResult(undefined); }}>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+      : <input type="hidden" name="target" value={target} />}
+    <label className="block text-sm" htmlFor={inputId}>Voucher code</label>
+    <div className="flex gap-2"><input id={inputId} disabled={pending} className="input min-w-0 flex-1" name="code" required minLength={2} maxLength={40} placeholder="Enter code" autoCapitalize="none" spellCheck={false} autoComplete="off" /><button type="submit" disabled={pending} className="btn-primary shrink-0">{pending ? 'Applying…' : 'Apply'}</button></div>
     <Result result={result} />
-    <p className="text-xs text-[var(--muted)]">{hint}</p>
-  </form>;
+    <p className="text-xs text-[var(--muted)]">{target === 'me' ? 'Adds credits to your account.' : 'Adds credits or free months to the workspace.'} Each voucher works once per account or workspace.</p>
+    </form>
+  </details>;
 }

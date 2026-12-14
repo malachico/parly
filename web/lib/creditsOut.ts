@@ -1,3 +1,5 @@
+import { workspaceBillingHref } from './workspaceBilling';
+
 /** The card a cloud agent attaches when it stops for credits (the hub's `CreditsOutCard`, src/llm/llm.ts). */
 export interface CreditsOutData {
   cta: 'credits_out';
@@ -6,7 +8,7 @@ export interface CreditsOutData {
   action: 'upgrade' | 'topup' | 'budget';
   actors: string[];
   workspace?: true;
-  /** A seat-plan workspace's own credits: its owners buy them in that workspace's Billing panel. */
+  /** A seat-plan workspace's own credits: its owners buy them in that workspace's section on /billing. */
   workspaceId?: string;
 }
 
@@ -19,12 +21,9 @@ const BUTTON = { upgrade: 'Get more credits', topup: 'Add credits', budget: 'Rai
 
 const PAUSED = 'Cloud agents paused until next month';
 
-/** The anchor on WorkspaceBillingCard's section. */
-export const WORKSPACE_BILLING_ANCHOR = 'workspace-billing';
-
-/** Where the button goes: a workspace's own Billing panel, else the account's /billing (people and legacy company pools). */
+/** Where the button goes: the workspace's section on /billing, else the account's /billing (people and legacy company pools). */
 function billingHref(d: CreditsOutData): string {
-  return d.workspaceId ? `/w/${encodeURIComponent(d.workspaceId)}?panel=workspace#${WORKSPACE_BILLING_ANCHOR}` : '/billing';
+  return d.workspaceId ? workspaceBillingHref(d.workspaceId) : '/billing';
 }
 
 /**

@@ -50,6 +50,7 @@ export async function redeemWorkspaceVoucher(workspaceId: string, form: FormData
       body: { code: field(form, 'code') },
     });
     revalidatePath(wsHref(workspaceId), 'layout');
+    revalidatePath('/billing');
     return {
       ok: true,
       message:
@@ -60,4 +61,10 @@ export async function redeemWorkspaceVoucher(workspaceId: string, form: FormData
   } catch (err) {
     return { ok: false, error: err instanceof HubError ? err.message : 'Unable to apply the voucher. Please try again.' };
   }
+}
+
+/** The single /billing voucher field: target is "me" or an owned workspace id. */
+export async function redeemVoucher(form: FormData): Promise<VoucherResult> {
+  const target = field(form, 'target');
+  return !target || target === 'me' ? redeemCreditVoucher(form) : redeemWorkspaceVoucher(target, form);
 }

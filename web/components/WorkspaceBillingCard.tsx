@@ -6,9 +6,10 @@ import { PADDLE_LOADING, useTeamCheckout } from '@/components/BillingCard';
 import { PendingButton } from '@/components/PendingButton';
 import { cancelWorkspacePlan, openPoolPortal, reviewPendingAgent, setWorkspacePaygCap } from '@/lib/actions';
 import type { BillingView, Workspace, WorkspaceBillingView } from '@/lib/hub';
-import { WORKSPACE_BILLING_ANCHOR } from '@/lib/creditsOut';
 import { credits, meterColor, packPrice } from '@/lib/labels';
 import { SEAT_PLAN } from '@/lib/plans';
+import { plural } from '@/lib/plural';
+import { billingTotals } from '@/lib/workspaceBilling';
 
 /** Pack discount vs. face value, from the pack's price ("$40" for $50 → 20). */
 function savePct(usd: string): number {
@@ -56,8 +57,8 @@ export function WorkspaceBillingCard({
   const members = workspace.participants?.count ?? people + agents;
   const priceId = packs.find(([usd]) => usd === pack)?.[1];
   return (
-    <section id={WORKSPACE_BILLING_ANCHOR} className="flex flex-col gap-3 scroll-mt-4" aria-label="Workspace billing">
-      <h2 className="label">Billing</h2>
+    <section id={id} className="flex flex-col gap-3 scroll-mt-4" aria-label={`${workspace.name} billing`}>
+      <h2 className="label">{workspace.name}</h2>
       <div className="card space-y-5">
         {ends && <p role="status" className="rounded-lg bg-[var(--subtle)] px-3 py-2 text-sm">Cancelled: the plan stays on until {ends.toLocaleDateString()}.</p>}
         <div className="flex items-baseline justify-between gap-3">
@@ -213,5 +214,28 @@ export function ReadOnlyBanner({ workspace }: { workspace: Workspace }) {
     <p role="status" className="rounded-lg bg-[var(--warn-bg)] px-3 py-2 text-sm text-[var(--warn-fg)]">
       This workspace is read-only: it has more than {SEAT_PLAN.freeMembers} members without a paid plan. {workspace.owner ? 'Upgrade or remove members to post again.' : 'Ask an owner to upgrade.'}
     </p>
+  );
+}
+
+export type WorkspaceBillingRow = { ws: Workspace; view?: WorkspaceBillingView };
+
+/** Seat billing: the workspaces I own at a glance; each one's section below is where its plan, credits and card are edited. */
+export function WorkspaceTotals({ rows }: { rows: WorkspaceBillingRow[] }) {
+  const t = billingTotals(rows);
+  return (
+    <section className="card space-y-1" aria-label="Your workspaces">
+      <h2 className="font-semibold">Your workspaces</h2>
+      <p className="text-sm text-[var(--fg-soft)]">
+        {plural(t.workspaces, 'workspace', 'workspaces')} · {t.paid} on the paid plan · {plural(t.members, 'member', 'members')} · {credits(t.leftUsd)} credits left
+      </p>
+      {t.problems > 0 && <p role="status" className="text-sm font-medium text-[var(--bad-fg)]">{t.problems === 1 ? '1 workspace needs' : `${t.problems} workspaces need`} attention below.</p>}
+      {rows.length > 1 && (
+        <nav className="flex flex-wrap gap-x-3 gap-y-1 pt-1 text-[13px]" aria-label="Jump to a workspace">
+          {rows.map(({ ws }) => (
+            <a key={ws.id} href={`#${encodeURIComponent(ws.id)}`} className="link-quiet">{ws.name}</a>
+          ))}
+        </nav>
+      )}
+    </section>
   );
 }

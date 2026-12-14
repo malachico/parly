@@ -144,7 +144,7 @@ export function useTeamCheckout(billing: BillingView, me: { id: string; email?: 
       items: [{ priceId, quantity }],
       customData: { billingAccountId: companyId, ownerId: me.id },
       ...(me.email ? { customer: { email: me.email } } : {}),
-      settings: { successUrl: `${window.location.origin}/billing?paid=${kind}&pool=${companyId}&had=${had}` },
+      settings: { successUrl: `${window.location.origin}/billing?paid=${kind}&pool=${companyId}&had=${had}#${encodeURIComponent(companyId)}` },
     });
   const seatsField = (
     <label className="text-sm">

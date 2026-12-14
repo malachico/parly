@@ -20,14 +20,13 @@ import {
   setWorkspacePublic,
   unlinkWorkspaceChannelTelegram,
 } from '@/lib/actions';
-import type { Agent, BillingView, Invite, WorkspaceBillingView, Workspace, WorkspaceSlackStatus, WorkspaceTelegramStatus } from '@/lib/hub';
+import type { Agent, Invite, WorkspaceBillingView, Workspace, WorkspaceSlackStatus, WorkspaceTelegramStatus } from '@/lib/hub';
 import { plural } from '@/lib/plural';
 import { atPlanCap, isBillingOwner, planCapMessage, type PlanUsage } from '@/lib/plan-limits';
 import { agentHref, dmHref } from '@/lib/routes';
 import { PendingButton } from '@/components/PendingButton';
-import { PendingAgents, ReadOnlyBanner, WorkspaceBillingCard } from '@/components/WorkspaceBillingCard';
-import { RedeemVoucherForm } from '@/components/Vouchers';
-import { redeemWorkspaceVoucher } from '@/lib/actions/vouchers';
+import { PendingAgents, ReadOnlyBanner } from '@/components/WorkspaceBillingCard';
+import { billingLine, workspaceBillingHref } from '@/lib/workspaceBilling';
 
 type Props = {
   workspace: Workspace;
@@ -48,17 +47,31 @@ type Props = {
   /** Seat billing (the `seats` gate): owners get the billing and approval cards; off renders as before. */
   seats?: boolean;
   company?: WorkspaceBillingView;
-  billing?: BillingView;
-  meEmail?: string;
-  /** Flash: when a just-cancelled plan ends. */
-  cancelAt?: string;
 };
+
+const TONE = { ok: '', warn: 'bg-[var(--warn-bg)] text-[var(--warn-fg)] border-transparent', bad: 'text-[var(--bad-fg)]' } as const;
+
+/** The workspace's billing in one line, the first problem or else plan · members · credits, and Manage to edit it on /billing. */
+export function BillingSummary({ workspace, company }: { workspace: Workspace; company?: WorkspaceBillingView }) {
+  const line = billingLine(company, workspace);
+  return (
+    <section className="flex flex-col gap-3" aria-label="Billing">
+      <h2 className="label">Billing</h2>
+      <div role={line.tone === 'ok' ? undefined : 'status'} className={`card flex items-center justify-between gap-3 py-3 ${TONE[line.tone]}`}>
+        <p className={`min-w-0 text-sm ${line.tone === 'ok' ? '' : 'font-medium'}`}>{line.text}</p>
+        <Link href={workspaceBillingHref(workspace.id)} className="btn shrink-0">
+          Manage
+        </Link>
+      </div>
+    </section>
+  );
+}
 
 /**
  * Workspace details, filling the panel over the canvas (its close button is the panel's own): who's in it and adding
  * more at the top, then settings (email domains) and integrations (Slack, Telegram), then archiving and leaving.
  */
-export function WorkspacePanel({ workspace, meId, members, invites, candidates, hasOtherWorkspace, invited, slack, slackInstalled, telegram, error, closeHref, seats, company, billing, meEmail, cancelAt }: Props) {
+export function WorkspacePanel({ workspace, meId, members, invites, candidates, hasOtherWorkspace, invited, slack, slackInstalled, telegram, error, closeHref, seats, company }: Props) {
   const id = workspace.id;
   const isOwner = (agentId: string) => workspace.owners?.includes(agentId) ?? false;
   const people = members.filter((m) => m.kind === 'human');
@@ -168,14 +181,9 @@ export function WorkspacePanel({ workspace, meId, members, invites, candidates, 
 
           <ErrorNote error={error} />
 
-          {/* Plan and billing first: the workspace menu's "Plan & billing" lands here. */}
+          {/* Billing is edited on /billing; settings keep one line (the first problem, or a summary) and a way there. */}
           {seats && <ReadOnlyBanner workspace={workspace} />}
-          {seats && workspace.owner && (
-            <>
-              <WorkspaceBillingCard workspace={workspace} company={company} billing={billing} me={{ id: meId, email: meEmail }} people={people.length} agents={agents.filter((a) => !a.cloud).length} cancelAt={cancelAt} />
-              <RedeemVoucherForm action={redeemWorkspaceVoucher.bind(null, id)} hint="Adds credits or free months to this workspace. Each voucher works once per workspace." />
-            </>
-          )}
+          {seats && workspace.owner && <BillingSummary workspace={workspace} company={company} />}
 
           {canAddMembers && (
             <section className="flex flex-col gap-3">
@@ -194,7 +202,7 @@ export function WorkspacePanel({ workspace, meId, members, invites, candidates, 
                     </p>
                   </div>
                   {canUpgrade && (
-                    <Link href="/billing" className="btn-primary shrink-0 justify-center">
+                    <Link href={seats ? workspaceBillingHref(workspace.id) : "/billing"} className="btn-primary shrink-0 justify-center">
                       Upgrade
                     </Link>
                   )}
