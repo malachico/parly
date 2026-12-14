@@ -251,6 +251,15 @@ describe('seats', () => {
       expect(await grants(db, 'ws', P1)).toMatchObject({ seatMicros: 2 * SEAT_CREDIT_MICROS.person + SEAT_CREDIT_MICROS.agent });
     });
 
+    it('a retry after a re-subscribe charges the subscription the seats were claimed on', async () => {
+      const { db, billing, posts } = await setup();
+      await billing.store.claimSeatBatch('ws', P1, IN_P2); // the sweep crashes here
+      await db.collection('billing').doc('ws').update({ paddleSubscriptionId: 'sub_2' });
+      expect(await billing.chargeSeats(LATER)).toBe(1);
+      expect(posts[0].url).toMatch(/\/subscriptions\/sub_1\/charge$/);
+      expect(await seat(db, 'ws', P1, 'p1')).toMatchObject({ subId: 'sub_1' });
+    });
+
     it('PAYG with no seats still charges', async () => {
       const { db, billing, posts } = await setup();
       for (const m of ['p1', 'p2', 'b1']) await db.collection('seats').doc(`ws|${P1}|${m}`).update({ status: 'charged' });

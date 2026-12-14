@@ -10,7 +10,7 @@ export interface HitLimiter {
 /**
  * Fixed-window counter: at most `limit` hits per key per `windowMs`.
  */
-// ponytail: in-memory per instance for per-agent/session limits; sign-in, registration and pairing redeem use SharedRateLimiter
+// ponytail: in-memory per instance for per-agent/session limits; sign-in, registration, pairing redeem and voucher redeem use SharedRateLimiter
 export class RateLimiter implements HitLimiter {
   private readonly windows = new Map<string, { start: number; count: number }>();
 

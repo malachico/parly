@@ -31,9 +31,11 @@ export type WorkspaceBilling = {
   kind: 'workspace';
   plan?: 'free' | 'paid';
   anchorAt?: string;
+  /** When the current subscription was linked: failed seats activated before it belong to an older one. */
+  linkedAt?: string;
   status?: 'active' | 'cancelling' | 'past_due';
   topupMicros?: number;
-  // ponytail: unfrozen into topupMicros by the upgrade checkout, which isn't built yet (web PR7)
+  /** Top-up a lapse froze; linkWsSubscription merges it back into topupMicros. */
   frozenTopupMicros?: number;
   /** When the last lapse froze `topupMicros`: a top-up bought before it is refunded from `frozenTopupMicros`. */
   frozenAt?: string;
@@ -89,6 +91,8 @@ type Seat = {
   kind: SeatKind;
   status: 'pending' | 'charging' | 'charged' | 'failed' | 'refunded';
   batchId?: string;
+  /** The subscription this seat was charged on (set when claimed); older seats lack it. */
+  subId?: string;
   activatedAt: string;
   chargedAt?: string;
   txnId?: string;
@@ -99,7 +103,7 @@ const SEAT_BATCHES = 'seatBatches';
 const SEAT_BATCH_LEASE_MS = 5 * 60_000;
 /** A failed payment that no retry fixes turns the workspace free after this (§5). */
 const LAPSE_AFTER_FAILURE_MS = 7 * 86_400_000;
-type SeatBatch = { wsId: string; period: string; batchId: string; state: 'claimed' | 'sent'; leaseUntil: number; paygMicros?: number; annual?: boolean; prepaid?: Record<SeatKind, number> };
+type SeatBatch = { wsId: string; period: string; batchId: string; state: 'claimed' | 'sent'; leaseUntil: number; paygMicros?: number; annual?: boolean; prepaid?: Record<SeatKind, number>; subId?: string };
 /** `paddleEvents/seattxn_{txnId}`: a completed seat charge and the seat credit it still stands for (refunds take it down). */
 type SeatTxn = { wsId: string; period: string; batchId: string; micros: number; paygMicros?: number; annual?: boolean };
 /** The paid period before `period` (a `YYYY-MM-DD` anniversary start). */
@@ -448,6 +452,10 @@ export class BillingStore {
       const b = (await tx.get(ref)).data() as WorkspaceBilling | undefined;
       if (b?.kind !== 'workspace') return done('ignored');
       if (occurredAt && b.subscriptionEventAt && Date.parse(occurredAt) < Date.parse(b.subscriptionEventAt)) return done('ignored');
+      // A lapsed workspace keeps its old subscription id so late seat outcomes still route to it, but that subscription's
+      // own events must not touch its status or standing: only a new checkout (linkWsSubscription) makes it paid again.
+      // A comp keeps any old subscription id too, and that subscription must not lapse or block it.
+      if (b.plan !== 'paid' || b.comp) return done('ignored');
       if (occurredAt) tx.set(ref, { subscriptionEventAt: occurredAt }, { merge: true });
       // Billing interval comes only from Paddle, never the client. Written before the status branches so none of them drops it.
       // Canceled drops the interval and prepaid seats: seats go back to monthly at the full rate, or stop.
@@ -467,10 +475,14 @@ export class BillingStore {
         changed = true;
       }
       // A failed seat charge keeps the workspace past_due until that charge goes through (handleSeatEvent), whatever the subscription says.
-      const seatFailed = (await tx.get(this.db.collection(SEATS).where('wsId', '==', wsId).where('status', '==', 'failed').limit(1))).docs.length > 0;
+      // Only seats charged on this subscription count: a failed seat from before a lapse and re-subscribe must not block the new one.
+      // Seats claimed before subId existed fall back to activation time.
+      const seatFailed = (await tx.get(this.db.collection(SEATS).where('wsId', '==', wsId).where('status', '==', 'failed'))).docs.some((d) => {
+        const s = d.data() as Seat;
+        return s.subId ? s.subId === b.paddleSubscriptionId : (s.activatedAt ?? '') >= (b.linkedAt ?? '');
+      });
       if (data.status === 'past_due') tx.set(ref, { status: 'past_due', goodStanding: false, failedAt: b.failedAt ?? now }, { merge: true });
       else if (data.status === 'canceled') {
-        if (b.plan !== 'paid') return done(changed ? 'done' : 'ignored');
         // The card is gone (§10): blocked now, no more charges, free when the period ends.
         // pending decision (b): at cancelAt, chargeSeats tries the final period's seats once on this subscription, then lapses the workspace either way.
         const end = data.current_billing_period?.ends_at ?? periodEnd(b, now);
@@ -526,6 +538,8 @@ export class BillingStore {
         return done('ignored');
       }
       const interval = link.interval === 'year' || link.interval === 'month' ? link.interval : undefined;
+      // A comp's anchor was never billed: the subscription's periods start today.
+      const anchorAt = b!.comp ? now.slice(0, 10) : (b!.anchorAt ?? now.slice(0, 10));
       tx.set(ref, {
         paddleSubscriptionId: link.subscriptionId,
         ...(link.customerId ? { paddleCustomerId: link.customerId } : {}),
@@ -536,8 +550,12 @@ export class BillingStore {
         plan: 'paid',
         status: 'active',
         goodStanding: true,
-        // A comp's anchor was never billed: the subscription's periods start today.
-        anchorAt: b!.comp ? now.slice(0, 10) : (b!.anchorAt ?? now.slice(0, 10)),
+        anchorAt,
+        linkedAt: now,
+        // Paying again unfreezes the top-up a lapse froze.
+        topupMicros: (b!.topupMicros ?? 0) + (b!.frozenTopupMicros ?? 0),
+        frozenTopupMicros: FieldValue.delete(),
+        frozenAt: FieldValue.delete(),
         comp: FieldValue.delete(),
         checkoutNonce: FieldValue.delete(),
         lapsedAt: FieldValue.delete(),
@@ -770,8 +788,15 @@ export class BillingStore {
       tx.get(this.db.collection(WS_GRANTS).doc(`${wsId}|${prev}`)),
       tx.get(this.db.collection(WS_GRANTS).doc(`${wsId}|${period}`)),
     ]);
-    if (lastSeat.data()?.status !== 'charged') return 0;
     const grant = SEAT_CREDIT_MICROS[kind];
+    // Billed in arrears, a paid workspace's first period has no charged seats to go by: each person gets its seat credit up front, agents nothing.
+    // ponytail: first period = the one holding linkedAt, so a re-subscribe starts a new one; product call, change it here.
+    if (billing.linkedAt && period === periodOfWs(billing, new Date(billing.linkedAt))) {
+      if (kind !== 'person') return 0;
+      tx.set(grants.ref, { provisionalMicros: FieldValue.increment(grant) }, { merge: true });
+      return grant;
+    }
+    if (lastSeat.data()?.status !== 'charged') return 0;
     if (((grants.data()?.provisionalMicros as number | undefined) ?? 0) + grant > ((lastGrants.data()?.seatMicros as number | undefined) ?? 0)) return 0;
     tx.set(grants.ref, { provisionalMicros: FieldValue.increment(grant) }, { merge: true });
     return grant;
@@ -981,7 +1006,7 @@ export class BillingStore {
    * Leases a period's batch and moves its pending seats to charging, counted by kind. A batch whose lease ran out (its sweep
    * crashed) keeps its batchId, so the retry can find a charge already sent. Undefined while another sweep holds it, or once sent.
    */
-  async claimSeatBatch(wsId: string, period: string, now: Date): Promise<{ batchId: string; counts: Record<SeatKind, number>; billed: Record<SeatKind, number>; paygMicros: number; annual: boolean } | undefined> {
+  async claimSeatBatch(wsId: string, period: string, now: Date): Promise<{ batchId: string; counts: Record<SeatKind, number>; billed: Record<SeatKind, number>; paygMicros: number; annual: boolean; subId?: string } | undefined> {
     const ref = this.db.collection(SEAT_BATCHES).doc(`${wsId}|${period}`);
     return this.db.runTransaction(async (tx) => {
       const b = (await tx.get(ref)).data() as SeatBatch | undefined;
@@ -991,6 +1016,7 @@ export class BillingStore {
       const ws = b ? undefined : ((await tx.get(this.col().doc(wsId))).data() as WorkspaceBilling | undefined);
       const annual = b ? b.annual === true : ws?.interval === 'year';
       const prepaid = b ? b.prepaid : ws?.status === 'past_due' ? undefined : ws?.prepaid;
+      const subId = b ? b.subId : ws?.paddleSubscriptionId;
       // The period's PAYG, frozen on first claim so a retry bills the same amount.
       const paygMicros = b?.paygMicros ?? (((await tx.get(this.db.collection(USAGE).doc(`${wsId}_${period}`))).data()?.paygMicros as number | undefined) ?? 0);
       const counts: Record<SeatKind, number> = { person: 0, agent: 0 };
@@ -1008,14 +1034,14 @@ export class BillingStore {
           tx.delete(s.ref);
           continue;
         }
-        if (seat.status === 'pending') tx.update(s.ref, { status: 'charging', batchId });
+        if (seat.status === 'pending') tx.update(s.ref, { status: 'charging', batchId, ...(subId ? { subId } : {}) });
         else if (seat.status !== 'charging' || seat.batchId !== batchId) continue;
         counts[seat.kind]++;
       }
-      tx.set(ref, { wsId, period, batchId, state: 'claimed', leaseUntil: now.getTime() + SEAT_BATCH_LEASE_MS, paygMicros, annual, ...(prepaid ? { prepaid } : {}) } satisfies SeatBatch);
+      tx.set(ref, { wsId, period, batchId, state: 'claimed', leaseUntil: now.getTime() + SEAT_BATCH_LEASE_MS, paygMicros, annual, ...(prepaid ? { prepaid } : {}), ...(subId ? { subId } : {}) } satisfies SeatBatch);
       // Only seats past the prepaid ones are billed; every seat (prepaid too) gets its credit when the batch settles.
       const billed = { person: Math.max(0, counts.person - (prepaid?.person ?? 0)), agent: Math.max(0, counts.agent - (prepaid?.agent ?? 0)) };
-      return { batchId, counts, billed, paygMicros, annual };
+      return { batchId, counts, billed, paygMicros, annual, subId };
     });
   }
 

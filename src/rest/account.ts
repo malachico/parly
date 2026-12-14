@@ -12,6 +12,8 @@ import { delegatedActions } from '../hub/managementActor.js';
 import { MAX_LIVE_BOTS } from '../registry/registry.js';
 import type { AgentRecord } from '../registry/types.js';
 import { json, manager, myWorkspaces, str } from './helpers.js';
+import { SharedRateLimiter } from '../lib/rateLimit.js';
+
 
 /** Accounts and you: sign-in, /me, plan and billing, your apps and tools. */
 /** How much of the credit that pays for this person's work is used (0 to 1): their own. */
@@ -31,6 +33,7 @@ export function mySpend(meId: string, rows: { agentId: string; micros: number }[
 }
 
 export function accountRoutes(router: Router, hub: HubService): void {
+  const voucherLimiter = new SharedRateLimiter(hub.registry.db, 'voucher', 10, 60_000, 'voucher attempts');
 
   // Pings Mongo, so an instance whose client is stuck (2026-12-12) reports 503 instead of a healthy 200.
   router.get('/health', async (_req, res) => {
@@ -237,6 +240,7 @@ export function accountRoutes(router: Router, hub: HubService): void {
   router.post('/me/vouchers/redeem', requireAgent, json(async (req) => {
     const user = agentOf(req)!;
     if (user.kind !== 'human') throw new HubError('forbidden', 'Sign in as a person to redeem a voucher');
+    await voucherLimiter.hit(user.id);
     return hub.billing.redeemVoucher(user.id, req.body?.code);
   }));
 

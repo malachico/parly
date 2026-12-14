@@ -89,7 +89,7 @@ the total is derived, not written down, so two PRs can change this file without 
 - PAYG run up before a cancel is scheduled is never billed (≤ the owner's cap); bill it in the final period if that loss matters.
 - a refund pays back the Usage line first, then seats; Paddle's per-line split isn't read. Refund seats with Usage → refund the whole charge.
 - a partial refund leaves the seats charged (and their members' next provisional credit); per-seat refunds would need per-seat amounts.
-- unfrozen into topupMicros by the upgrade checkout, which isn't built yet (web PR7)
+- first period = the one holding linkedAt, so a re-subscribe starts a new one; product call, change it here.
 - scans all workspaces (a re-subscribed one may still owe its old sub's cancel); index cancelSubId if there are many
 
 ## `src/chat/activity.ts`
@@ -260,7 +260,7 @@ the total is derived, not written down, so two PRs can change this file without 
 
 ## `src/lib/rateLimit.ts`
 
-- `no-trigger` in-memory per instance for per-agent/session limits; sign-in, registration and pairing redeem use SharedRateLimiter
+- `no-trigger` in-memory per instance for per-agent/session limits; sign-in, registration, pairing redeem and voucher redeem use SharedRateLimiter
 
 ## `src/llm/llm.ts`
 

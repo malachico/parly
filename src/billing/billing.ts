@@ -271,8 +271,10 @@ export class Billing {
             },
           });
         }
-        if (items.length && !(await this.seatBatchCharged(subscriptionId, batch.batchId))) {
-          const res = await this.fetchImpl(`${this.apiBase()}/subscriptions/${encodeURIComponent(subscriptionId)}/charge`, {
+        // The subscription frozen on first claim (what the seats record), so a retry after a re-subscribe can't double-charge or charge a sub the seats don't name.
+        const subId = batch.subId ?? subscriptionId;
+        if (items.length && !(await this.seatBatchCharged(subId, batch.batchId))) {
+          const res = await this.fetchImpl(`${this.apiBase()}/subscriptions/${encodeURIComponent(subId)}/charge`, {
             method: 'POST',
             headers: { authorization: `Bearer ${this.paddle.apiKey}`, 'content-type': 'application/json' },
             body: JSON.stringify({ effective_from: 'immediately', items, on_payment_failure: 'apply_change' }),

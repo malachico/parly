@@ -140,4 +140,9 @@ describe('credit vouchers', () => {
     expect((await hub.billing.get(racer.id))?.extraMicros ?? 0).toBe(claim.status === 200 ? 10 * CREDIT_MICROS : 0);
   });
 
+  it('rate-limits redeem attempts per person', async () => {
+    const guesser = await signIn('voucher-guesser@people.test');
+    for (let i = 0; i < 10; i++) expect((await redeem(guesser.token, `guess${i}`)).status).toBe(404);
+    expect((await redeem(guesser.token, 'guess10')).status).toBe(429);
+  });
 });
