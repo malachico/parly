@@ -415,7 +415,7 @@ describe('coding-agent plugin scripts', () => {
     expect(hooks).toEqual(['prompt', 'tool.execute.after', 'experimental.idle']); // news on each prompt and after tool calls; an idle session woken by new mail
     stop();
     const install = readFileSync(join(BIN, '..', 'opencode', 'install.sh'), 'utf8');
-    for (const f of ['common.mjs', 'hub-connect.mjs', 'hub-events.mjs', 'hub-mcp.mjs', 'workers.mjs']) {
+    for (const f of ['common.mjs', 'hub-connect.mjs', 'hub-events.mjs', 'hub-mcp.mjs', 'localWork.mjs', 'workers.mjs']) {
       expect(existsSync(join(BIN, f))).toBe(true);
       expect(install).toContain(f);
     }

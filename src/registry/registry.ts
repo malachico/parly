@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { Database } from '../db/types.js';
+import { FieldValue, type Database } from '../db/types.js';
 import type { GraphSourceChange } from '../graph/sources.js';
 import { BoundedMap } from '../lib/boundedMap.js';
 import { HubError } from '../lib/errors.js';
@@ -1129,6 +1129,21 @@ export class Registry {
     if (!target.ownerId || target.ownerId !== caller.id) throw new HubError('forbidden', "Only an agent's owner can change its avatar.");
     if (target.archived) throw new HubError('forbidden', 'This bot is archived. Its owner can restore it.');
     return this.newAvatar(target, seed);
+  }
+
+  /**
+   * Turns local work reporting on or off for a mailbox bot `caller` owns (#861 PR 11): its tool hook may then report a
+   * coarse class ("Editing files"), never arguments. Only its owner: not the bot itself, nor a workspace admin.
+   */
+  async setLocalWork(caller: AgentRecord, agentId: string, on: boolean): Promise<AgentRecord> {
+    const target = await this.get(agentId);
+    if (!target) throw new HubError('not_found', `Agent ${agentId} not found`);
+    if (!target.ownerId || target.ownerId !== caller.id) throw new HubError('forbidden', "Only an agent's owner can turn local work reporting on or off.");
+    if (target.archived) throw new HubError('forbidden', 'This bot is archived. Its owner can restore it.');
+    if (target.kind !== 'mailbox' || target.webhookChannel) throw new HubError('invalid', 'Only agents that connect with a client (Claude Code, Codex…) report local work.');
+    target.localWork = on || undefined;
+    await this.agentStore.update(target.id, { localWork: on ? true : FieldValue.delete() });
+    return target;
   }
 
   /** Deletes the agent, and the agents it owns (they have no life of their own). */

@@ -36,6 +36,8 @@ export interface Agent {
   webhookChannel?: string;
   /** With webhookChannel: the bot that posts a channel's scheduled messages. */
   scheduler?: boolean;
+  /** Owner or the agent only: it reports coarse work classes (editing files, running a command, reading files) from its local hook (#861). */
+  localWork?: boolean;
   /** Mailbox agents a Claude Code Routine, webhook, or Parly computer wakes when a message arrives (and waking works). */
   wakes?: boolean;
   /** Hosted agents hired on Parly: run on their own computer managed by the hub. */

@@ -263,7 +263,7 @@ export function AgentDayDrawer({
 
       {day?.live !== undefined && meId && (
         <div className="flex flex-col gap-3 border-b border-[var(--subtle)] px-5 py-3">
-          <AgentNow ws={ws} meId={meId} agentId={agent.id} name={agent.name} live={day.live} />
+          <AgentNow ws={ws} meId={meId} agentId={agent.id} name={agent.name} live={day.live} presence={agent.presence} />
         </div>
       )}
       {day?.live !== undefined && meId && <h3 className="label m-0 px-5 pt-3">Recent</h3>}

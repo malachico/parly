@@ -73,6 +73,14 @@ export function cleanActivityText(text: string): string | undefined {
   );
 }
 /** A wake or check_inbox handover's run: the agent has this long to start on it. Pushes use their own deadline. */
+/**
+ * What a client's tool hook may report about local work (#861 PR 11): a class, worded by the hub, never the tool's
+ * arguments. `POST /agents/me/activity` takes the key and nothing else.
+ */
+export const WORK_CLASSES = { edit: 'Editing files', command: 'Running a command', read: 'Reading files' } as const;
+export type WorkClass = keyof typeof WORK_CLASSES;
+export const isWorkClass = (v: unknown): v is WorkClass => typeof v === 'string' && Object.hasOwn(WORK_CLASSES, v);
+
 export const HANDOVER_RUN_MS = 5 * 60_000;
 /** Fresh: written within this long (dots bounce; where a tool-run log goes). Older but still live is quiet. */
 export const FRESH_MS = 5 * 60_000;

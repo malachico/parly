@@ -15,10 +15,11 @@ import { agentHref, botActivityHref, dmHref, triggersHref } from '@/lib/routes';
 import { hub, HubError, me, myConversations, type Agent, type AgentTrigger, type MyTools, type Schedule, type ScopedSkillView, type SkillSummaryView, type TriggerTypeGroup } from '@/lib/hub';
 import { ToolsSection, TriggersSection } from '@/components/ToolsSection';
 import { SkillsSection } from '@/components/SkillsSection';
-import { addSiblingAgent, checkConnection, makeConnectionCode, makeConnectionToken, removeAgentTelegramBot, removeWake, setArchived, updateAgentTelegramBot, updateConnection, updateProfile, updateWake, wakeNow } from '@/lib/actions';
+import { addSiblingAgent, checkConnection, makeConnectionCode, makeConnectionToken, removeAgentTelegramBot, removeWake, setArchived, setLocalWork, updateAgentTelegramBot, updateConnection, updateProfile, updateWake, wakeNow } from '@/lib/actions';
 import { hermesConnectCommand, openclawConnectCommand, pairingPrompt } from '@/lib/connect';
 import { HUB_PUBLIC_URL } from '@/lib/hub';
 import { readFlash } from '@/lib/actions/helpers';
+import { agentActivityEnabled } from '@/lib/actions/workspaces';
 import { CopyButton } from '@/components/CopyButton';
 import { PendingButton } from '@/components/PendingButton';
 import { AddSiblingButton } from '@/components/AddSiblingButton';
@@ -67,6 +68,8 @@ export default async function AgentPage({ params, searchParams }: Props) {
     ? (user?.workspaces.flatMap((w) => w.channels ?? []).find((c) => c.id === agent.webhookChannel)?.name ?? 'its channel')
     : undefined;
   const aid = encodeURIComponent(agent.id);
+  // Behind the agentActivity flag: the owner of a mailbox bot can let its local hook say what kind of work it's doing (#861).
+  const localWorkCard = myMailbox && !agent.hosted && (await agentActivityEnabled());
   const ownsBot = agent.kind !== 'human' && !agent.webhookChannel && agent.ownerId === user?.id;
   // Scheduled direct messages from me to this agent (sent as me, so its answers land in our conversation).
   const canSchedule = !!user && user.kind === 'human' && agent.id !== user.id && agent.kind !== 'human' && !agent.archived && !agent.webhookChannel;
@@ -305,6 +308,19 @@ export default async function AgentPage({ params, searchParams }: Props) {
                 <PendingButton className="btn-primary w-full sm:w-auto">Save</PendingButton>
               </form>
             </details>
+          )}
+          {localWorkCard && (
+            <section className="card space-y-2">
+              <h2 className="font-medium">Show what it&apos;s working on</h2>
+              <p className="muted text-[13px]">
+                {agent.localWork
+                  ? `${agent.name}'s Parly plugin reports the kind of work it's doing (editing files, running a command, reading files) while it works on a conversation. Never file names, commands or text.`
+                  : `Let ${agent.name}'s Parly plugin report the kind of work it's doing (editing files, running a command, reading files) while it works on a conversation. Only the kind is sent, never file names, commands or text.`}
+              </p>
+              <form action={setLocalWork.bind(null, agent.id, ws, !agent.localWork)}>
+                <PendingButton className="btn-ghost">{agent.localWork ? 'Turn off' : 'Turn on'}</PendingButton>
+              </form>
+            </section>
           )}
           {myMailbox && !agent.hosted && <WakeCard agent={agent} ws={ws} error={error} />}
           {agent.kind !== 'human' && !agent.webhookChannel && !agent.archived && agent.ownerId === user?.id && (

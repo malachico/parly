@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { HubService } from '../hub/hubService.js';
 import { agentOf, ipOf, requireAgent } from '../lib/auth.js';
+import { isWorkClass, WORK_CLASSES } from '../chat/activity.js';
 import { HubError } from '../lib/errors.js';
 import { agentView } from '../lib/present.js';
 import { json, limitOf, manager, pageView, seqOf, str } from './helpers.js';
@@ -340,6 +341,44 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     '/agents/:id/token',
     requireAgent,
     json(async (req) => ({ token: await hub.registry.rotateToken(await hub.registry.requireSelfOrOwned(agentOf(req)!, String(req.params.id))) })),
+  );
+
+  /**
+   * A client's tool hook (#861 PR 11): `{class}`, one of edit | command | read, and nothing else: no path, no command,
+   * no free text (400). Only when the agent's owner turned it on (403). It refreshes the agent's one fresh activity
+   * record with the class's words, as a Parly tool call does; it never starts one (`result: 'dropped'`). 404 while the
+   * agentActivity flag is off.
+   */
+  router.post(
+    '/agents/me/activity',
+    requireAgent,
+    json(async (req) => {
+      const activity = hub.chat.activity;
+      if (!activity || !(await activity.on())) throw new HubError('not_found', 'Not found');
+      const body: unknown = req.body;
+      const isObj = !!body && typeof body === 'object' && !Array.isArray(body);
+      const keys = isObj ? Object.keys(body) : [];
+      const cls = isObj ? (body as Record<string, unknown>).class : undefined;
+      if (keys.length !== 1 || keys[0] !== 'class' || !isWorkClass(cls)) {
+        throw new HubError('invalid', `Send {"class": "${Object.keys(WORK_CLASSES).join('" | "')}"} and nothing else`);
+      }
+      const agent = agentOf(req)!;
+      if (!agent.localWork) throw new HubError('forbidden', "This agent's owner hasn't turned on local work reporting");
+      return { result: await activity.toolCall(agent.id, {}, WORK_CLASSES[cls]) };
+    }),
+  );
+
+  /** The owner turns local work reporting on or off for a bot (`{on: boolean}`, #861 PR 11). 404 while the agentActivity flag is off. */
+  router.put(
+    '/agents/:id/local-work',
+    requireAgent,
+    json(async (req) => {
+      if (!(await hub.chat.activity?.on())) throw new HubError('not_found', 'Not found');
+      const on = ((req.body ?? {}) as Record<string, unknown>).on;
+      if (typeof on !== 'boolean') throw new HubError('invalid', 'on must be true or false');
+      const agent = await hub.registry.setLocalWork(agentOf(req)!, String(req.params.id), on);
+      return { agent: agentView(agent, agentOf(req)) };
+    }),
   );
 
   /** A new avatar for yourself: `{avatar}` is a seed you picked (the web shows candidates); without it, a random one. */

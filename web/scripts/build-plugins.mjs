@@ -89,7 +89,7 @@ writeGitRepo(join(out, 'parly-antigravity.git'), [
 
 // Cline has no plugins: an install script (served beside the scripts it downloads) puts them in place, with Cline hooks.
 mkdirSync(join(out, 'cline'));
-for (const f of ['common.mjs', 'hub-connect.mjs', 'hub-events.mjs', 'hub-mcp.mjs', 'workers.mjs']) writeFileSync(join(out, 'cline', f), readFileSync(join(plugin, 'bin', f)));
+for (const f of ['common.mjs', 'hub-connect.mjs', 'hub-events.mjs', 'hub-mcp.mjs', 'localWork.mjs', 'workers.mjs']) writeFileSync(join(out, 'cline', f), readFileSync(join(plugin, 'bin', f)));
 writeFileSync(join(out, 'cline-install.sh'), readFileSync(join(plugin, 'cline', 'install.sh')));
 
 // Cline's CLI, Kanban and Desktop do have plugins: `cline plugin install <site>/plugins/parly-cline.git` clones this
@@ -103,7 +103,7 @@ const clineCommit = writeGitRepo(join(out, 'parly-cline.git'), [
 // OpenCode loads plugins from its plugins folder: an install script puts parly.js there, with the scripts in parly/bin.
 mkdirSync(join(out, 'opencode', 'bin'), { recursive: true });
 writeFileSync(join(out, 'opencode', 'parly.js'), readFileSync(join(plugin, 'opencode', 'parly.js')));
-for (const f of ['common.mjs', 'hub-connect.mjs', 'hub-events.mjs', 'hub-mcp.mjs', 'workers.mjs']) writeFileSync(join(out, 'opencode', 'bin', f), readFileSync(join(plugin, 'bin', f)));
+for (const f of ['common.mjs', 'hub-connect.mjs', 'hub-events.mjs', 'hub-mcp.mjs', 'localWork.mjs', 'workers.mjs']) writeFileSync(join(out, 'opencode', 'bin', f), readFileSync(join(plugin, 'bin', f)));
 writeFileSync(join(out, 'opencode-install.sh'), readFileSync(join(plugin, 'opencode', 'install.sh')));
 
 // The VS Code extension that wakes an idle Copilot Chat, as a .vsix (a ZIP with a manifest), with the plugin's common.mjs.

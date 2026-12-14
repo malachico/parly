@@ -195,6 +195,14 @@ export async function removeWake(id: string, ws: string) {
   redirect(back);
 }
 
+/** Owner turns on or off its local-work hook: coarse classes only (edit, command, read), never paths or commands (#861). */
+export async function setLocalWork(id: string, ws: string, on: boolean) {
+  const back = agentHref(ws, id);
+  await attempt(back, () => hub(`/agents/${encodeURIComponent(id)}/local-work`, { method: 'PUT', body: { on } }));
+  revalidatePath(back);
+  redirect(back);
+}
+
 /** Owner sets an optional per-agent Telegram bot token (from @BotFather) for native sender name & avatar in Telegram. */
 export async function updateAgentTelegramBot(id: string, backPath: string, form: FormData) {
   const back = safeNext(backPath) ?? '/';

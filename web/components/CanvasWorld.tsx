@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { memo, type ReactNode } from 'react';
+import { memo, type ReactNode, useEffect, useState } from 'react';
 import { AccountMenu, CanvasMenu, WorkspaceMenu, type MenuWorkspace } from '@/components/AccountMenu';
 import { Avatar } from '@/components/Avatar';
 import { NewTeamDialog } from '@/components/CanvasModals';
@@ -118,6 +118,12 @@ export const CanvasWorld = memo(function CanvasWorld({
   onCreatedNewTeam: (channelId: string, box: CanvasBox, missed?: string) => void;
   onCancelNewTeam: () => void;
 }) {
+  // A clock for the live lines (#861): busy counts and bubbles age out (fresh → quiet → gone) while nothing else changes.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(tick);
+  }, []);
   return (
     <div
       data-world
@@ -160,7 +166,6 @@ export const CanvasWorld = memo(function CanvasWorld({
         const peopleCount = memberObjs.length - botMembers.length;
         const displayMembers = [...memberObjs].sort((a, b) => Number(a.kind === 'human') - Number(b.kind === 'human'));
         // Fresh live lines in this team first (#861, the agentActivity flag), then the posted status.
-        const now = Date.now();
         const isBusy = (a: CanvasAgent) => (a.live ? workingInChannel({ agentId: a.id, live: a.live }, t.channelId, now) : false) || workingIn(a.status, t.channelId);
         const busy = botMembers.filter(isBusy);
         const idle = botMembers.filter((a) => !isBusy(a));
@@ -430,8 +435,9 @@ export const CanvasWorld = memo(function CanvasWorld({
 
           const statusIsStale = !workingIn(a.status, p.team.channelId);
           // A live line the viewer can read (#861): the bubble says it as the chat does; a quiet run is still and gray.
-          const lead = a.live ? leadItem({ agentId: a.id, live: a.live }, Date.now()) : undefined;
-          const liveLine = lead && !lead.private ? formatActivityLine(asActivity(a.id, lead), a.name, { max: 70 }) : undefined;
+          // The lead among the lines this viewer may read: a private one elsewhere doesn't hide one they can.
+          const lead = a.live ? leadItem({ agentId: a.id, live: a.live.filter((i) => !i.private) }, now) : undefined;
+          const liveLine = lead ? formatActivityLine(asActivity(a.id, lead), a.name, { max: 70 }) : undefined;
           const isAskingHere = Boolean(p.waitingItem);
           const ariaDesc = `${a.name}, in ${p.team.name}, ${pres.text}${
             isAskingHere ? `, asks you: ${p.waitingItem!.text}` : liveLine ? `, ${liveLine.label}` : a.status && !statusIsStale ? `, working on: ${a.status.text}` : a.status ? ', idle' : ''

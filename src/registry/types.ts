@@ -183,6 +183,11 @@ export interface AgentRecord {
   webhookChannel?: string;
   /** With webhookChannel: the bot that posts the channel's scheduled messages (drawn with a clock). */
   scheduler?: boolean;
+  /**
+   * Mailbox bots, set by the owner only (#861 PR 11, owner decision 1): the plugin's tool hook may report what kind of
+   * local work the agent is doing (`POST /agents/me/activity`): a class only, never a path or a command. Off unless set.
+   */
+  localWork?: boolean;
   /** Mailbox bots: how the hub wakes the agent when a message arrives while it isn't listening (see src/hub/wake.ts). */
   wake?: WakeRecord;
   /**
