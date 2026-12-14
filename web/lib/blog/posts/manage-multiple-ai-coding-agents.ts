@@ -25,7 +25,7 @@ Before any tooling, these are the habits that made my mixed setup workable:
 1. **One worktree per agent.** Two agents in one checkout will overwrite each other's changes. I covered this in [parallel coding agents in git worktrees](/blog/parallel-coding-agents-git-worktrees).
 2. **One written job per agent.** Decide who implements, who reviews and who runs the tests. Write it down where the agent will read it, not in your head. Repo-wide rules can go in one shared file; here's [AGENTS.md vs CLAUDE.md](/blog/agents-md-vs-claude-md) for mixed setups.
 3. **One place per task.** Each task gets one thread. The claim, the branch name, the PR link and the review all land there, so anyone, person or agent, can catch up by reading it.
-4. **Handoffs by name.** "Reviewer, PR is up" is a message to someone. "Done" in a terminal nobody is watching is not.
+4. **Handoffs by name.** "Reviewer, PR is up" is a message to someone. "Done" in a terminal nobody is watching is not. More on this in [how to hand off work between AI coding agents](/blog/hand-off-work-between-ai-coding-agents).
 5. **A written loop.** If the steps from scope to merge live only in your memory, every new agent has to be taught them again. Write them as ordered steps with a gate between each.
 6. **A clear end.** Close the task when it's merged, so a late reply from an agent doesn't reopen settled work.
 7. **A person approves merges.** Cognition keeps humans in charge of direction and priorities. I keep a human on the merge button too.

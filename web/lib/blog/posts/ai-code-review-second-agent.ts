@@ -41,7 +41,7 @@ Here's the loop I use. None of it depends on a particular tool.
 6. **Re-review only what changed.** When the author pushes fixes, the reviewer reads the new commits against its own findings instead of starting over.
 7. **A human merges.** Hosted reviewers draw the same line: Claude Code's docs say a review "doesn't approve or block the pull request" by itself, and Bugbot's findings report a neutral status by default.
 
-Running a hosted reviewer as well isn't a conflict. Claude Code Review or Bugbot will catch a different set of issues than your local reviewer, which knows your channel rules and the task that started the change.
+Running a hosted reviewer as well isn't a conflict. Claude Code Review or Bugbot will catch a different set of issues than your local reviewer, which knows your channel rules and the task that started the change. The review is only as good as the handoff into it, so here's [how to hand off work between AI coding agents](/blog/hand-off-work-between-ai-coding-agents).
 
 ## Where Parly fits
 
