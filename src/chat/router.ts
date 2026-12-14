@@ -146,14 +146,19 @@ export async function decide(opts: DecisionsOpts, input: string, questions: Reco
   }
 }
 
+// A person's post wakes a runner-up too only if it scores at least SECOND_MIN and within SECOND_GAP of the top.
+const SECOND_MIN = 0.8;
+const SECOND_GAP = 0.1;
+
 const ACK = 'Is this message only a status update, acknowledgement or thanks that needs no reply from anyone?';
 
 /**
  * A router on Gemini's Decisions API (gemini-decision-1, AI Studio key, no output tokens): one yes/no question per
- * agent in one request, so a post can wake none, one or several. An agent wakes when P(yes) >= the threshold for the
- * sender's kind. An agent's message also gets `ack`: a plain update or thanks (P >= `ackThreshold`) wakes nobody.
+ * agent in one request. A person's post wakes the likeliest agent, plus the runner-up only when it scores >= 0.8 and
+ * within 0.1 of the top. An agent's post wakes every agent with P(yes) >= `agentThreshold`. An agent's message also
+ * gets `ack`: a plain update or thanks (P >= `ackThreshold`) wakes nobody.
  */
-export function decisionsRouter(opts: DecisionsOpts & { personThreshold?: number; agentThreshold?: number; ackThreshold?: number }): Route {
+export function decisionsRouter(opts: DecisionsOpts & { agentThreshold?: number; ackThreshold?: number }): Route {
   return async (text, candidates, from, recent) => {
     const started = Date.now();
     // Keys must match [A-Za-z0-9_-]{1,64}; agent ids may not, so ask by position.
@@ -166,12 +171,15 @@ export function decisionsRouter(opts: DecisionsOpts & { personThreshold?: number
       logPick(opts.model, [], candidates, started, from, scores, p.ack);
       return [];
     }
-    const threshold = (from?.agent ? opts.agentThreshold : opts.personThreshold) ?? 0.5;
-    let picked = candidates.filter((_, i) => (scores[i] ?? 0) >= threshold).map((c) => c.id);
-    // A person is never left unheard: below the threshold, the likeliest agent beats the hub's own-agent guess.
-    if (!picked.length && !from?.agent) {
-      const best = scores.reduce<number>((b, s, i) => (s !== undefined && s > (scores[b] ?? -1) ? i : b), -1);
-      if (best >= 0) picked = [candidates[best]!.id];
+    let picked: string[];
+    if (from?.agent) picked = candidates.filter((_, i) => (scores[i] ?? 0) >= (opts.agentThreshold ?? 0.5)).map((c) => c.id);
+    else {
+      // A person's post wakes one agent: the likeliest, even below 0.5, so a person is never left unheard. A runner-up
+      // also wakes only when it's nearly as sure and sure in itself (two for the same thing repeat each other).
+      const ranked = candidates.map((c, i) => ({ id: c.id, s: scores[i] })).filter((r): r is { id: string; s: number } => r.s !== undefined).sort((a, b) => b.s - a.s);
+      const [top, next] = ranked;
+      picked = top ? [top.id] : [];
+      if (top && next && next.s >= SECOND_MIN && top.s - next.s <= SECOND_GAP) picked.push(next.id);
     }
     logPick(opts.model, picked, candidates, started, from, scores, p.ack);
     return picked;

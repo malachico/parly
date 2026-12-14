@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decisionsRouter } from '../src/chat/router.js';
 
 describe('decisionsRouter', () => {
-  it('wakes every agent it answers yes for, and everyone when it fails', async () => {
+  it("wakes every agent it answers yes for on an agent's post, and everyone when it fails", async () => {
     let body: { model: string; input: string; questions: Record<string, { type: string }> } | undefined;
     let next = () => new Response(JSON.stringify({ answers: { a0: { type: 'noul', noul: 0.9 }, a1: { type: 'noul', noul: 0.1 }, a2: { type: 'noul', noul: 0.7 } } }));
     const fetchImpl = (async (_u: string, init: RequestInit) => {
@@ -11,9 +11,9 @@ describe('decisionsRouter', () => {
     }) as unknown as typeof fetch;
     const route = decisionsRouter({ apiKey: 'k', model: 'gemini-decision-1', fetchImpl });
     const cands = ['a', 'b', 'c'].map((id) => ({ id, name: id.toUpperCase() }));
-    expect(await route('plan and ship it', cands)).toEqual(['a', 'c']);
+    expect(await route('plan and ship it', cands, { name: 'D', agent: true })).toEqual(['a', 'c']);
     expect(body!.model).toBe('gemini-decision-1');
-    expect(Object.values(body!.questions).map((q) => q.type)).toEqual(['noul', 'noul', 'noul']);
+    expect(Object.values(body!.questions).map((q) => q.type)).toEqual(['noul', 'noul', 'noul', 'noul']); // + the ack question
     expect(body!.input).toContain('Message: plan and ship it');
     next = () => new Response('{"error":{"code":"safety"}}', { status: 400 });
     expect(await route('hi', cands)).toBeUndefined();
@@ -27,11 +27,10 @@ describe('decisionsRouter', () => {
     expect(await route('done, thanks', cands, { name: 'A', agent: true })).toEqual([]);
   });
 
-  it("uses the sender's own threshold", async () => {
+  it("uses agentThreshold for an agent's post", async () => {
     const fetchImpl = (async () => new Response(JSON.stringify({ answers: { a0: { noul: 0.6 }, a1: { noul: 0.4 } } }))) as unknown as typeof fetch;
-    const route = decisionsRouter({ apiKey: 'k', model: 'gemini-decision-1', fetchImpl, personThreshold: 0.3, agentThreshold: 0.7 });
+    const route = decisionsRouter({ apiKey: 'k', model: 'gemini-decision-1', fetchImpl, agentThreshold: 0.7 });
     const cands = ['a', 'b'].map((id) => ({ id, name: id.toUpperCase() }));
-    expect(await route('who can help?', cands, { name: 'Pat', agent: false })).toEqual(['a', 'b']);
     expect(await route('can you check?', cands, { name: 'C', agent: true })).toEqual([]);
   });
 
@@ -50,5 +49,21 @@ describe('decisionsRouter', () => {
     expect(await route('A, can you review?', cands, { name: 'B', agent: true })).toEqual(['a']);
     expect(await route('thanks', cands, { name: 'Pat', agent: false })).toEqual(['a']);
     expect(Object.keys(body!.questions)).toEqual(['a0', 'a1']);
+  });
+
+  it("wakes one agent for a person's post, and a runner-up only when it's close and high", async () => {
+    let answers: Record<string, number> = {};
+    const fetchImpl = (async () => new Response(JSON.stringify({ answers: Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, { noul: v }])) }))) as unknown as typeof fetch;
+    const route = decisionsRouter({ apiKey: 'k', model: 'gemini-decision-1', fetchImpl });
+    const cands = ['a', 'b', 'c'].map((id) => ({ id, name: id.toUpperCase() }));
+    const pat = { name: 'Pat', agent: false };
+    answers = { a0: 0.7, a1: 0.9, a2: 0.6 }; // two used to pass 0.5: now only the top
+    expect(await route('how should cloud agents work?', cands, pat)).toEqual(['b']);
+    answers = { a0: 0.95, a1: 0.9, a2: 0.88 }; // close and high: top two, never three
+    expect(await route('review and deploy this', cands, pat)).toEqual(['a', 'b']);
+    answers = { a0: 0.75, a1: 0.8, a2: 0.1 }; // close but the runner-up isn't high enough
+    expect(await route('anyone?', cands, pat)).toEqual(['b']);
+    answers = { a0: 0.99, a1: 0.85, a2: 0.1 }; // high but not close
+    expect(await route('anyone?', cands, pat)).toEqual(['a']);
   });
 });
