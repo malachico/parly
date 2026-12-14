@@ -3,6 +3,7 @@ import type { HubService } from '../hub/hubService.js';
 import { channelView, messageView, workspaceView } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
 import { seatStatus } from '../registry/workspaces.js';
+import { isOwner } from '../lib/admin.js';
 import type { MessageDoc } from '../chat/chat.js';
 import { describe, type ScheduleRecord } from '../hub/schedules.js';
 import type { WebhookRecord } from '../hub/webhooks.js';
@@ -110,12 +111,16 @@ export async function myWorkspaces(hub: HubService, me: AgentRecord) {
   const appIds = [...new Set(workspaces.flatMap((w) => (w.room?.appId ? [w.room.appId] : [])))];
   const apps = new Map((await Promise.all(appIds.map((id) => hub.apps.get(id)))).flatMap((a) => (a ? [[a.id, { id: a.id, name: a.name, workspaceId: a.workspaceId }] as const] : [])));
   // ponytail: one member+invite read per workspace; denormalize a seat count if GET /me gets slow.
-  const [usage, seat] = await Promise.all([Promise.all(workspaces.map((w) => hub.registry.workspaceUsage(w, me))), Promise.all(workspaces.map((w) => seatStatus(hub.registry, w)))]);
+  // ponytail: one billing read per owned workspace, for the menu chip's credits; fold into one query if GET /me gets slow.
+  const bill = (w: (typeof workspaces)[number]) => (hub.registry.plans && !w.room && isOwner(w, me) ? hub.billing.store.wsView(w.id) : undefined);
+  const [usage, seat, billing] = await Promise.all([Promise.all(workspaces.map((w) => hub.registry.workspaceUsage(w, me))), Promise.all(workspaces.map((w) => seatStatus(hub.registry, w))), Promise.all(workspaces.map(bill))]);
   return workspaces.map((w, i) => {
     const { count, max, plan } = usage[i]!;
     const participants = { count, max, plan };
     const { readOnly, graceUntil } = seat[i]!;
-    const view = { ...workspaceView(w, me, { channels: channels.filter((c) => c.workspaceId === w.id).map((c) => channelView(c, me, w)), participants }), ...(readOnly ? { readOnly } : {}), ...(graceUntil ? { graceUntil } : {}) };
+    const b = billing[i];
+    const creditsLeftUsd = b && Math.max(0, b.capMicros - b.usedMicros) / 1e6 + b.topupMicros / 1e6; // same sum as web creditsLeftUsd
+    const view = { ...workspaceView(w, me, { channels: channels.filter((c) => c.workspaceId === w.id).map((c) => channelView(c, me, w)), participants }), ...(readOnly ? { readOnly } : {}), ...(graceUntil ? { graceUntil } : {}), ...(b ? { creditsLeftUsd } : {}) };
     const app = w.room?.appId ? apps.get(w.room.appId) : undefined;
     return view.room && app ? { ...view, room: { ...view.room, app } } : view;
   });

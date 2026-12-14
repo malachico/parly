@@ -204,6 +204,8 @@ export interface Workspace {
   pendingAgents?: Record<string, { requestedBy: string; at: number | string }>;
   /** Seat billing: a free or lapsed workspace over its member cap; it reads but takes no new posts. */
   readOnly?: boolean;
+  /** Owners only: credits left this period, in dollars (monthly credit not yet used plus top-ups). */
+  creditsLeftUsd?: number;
   /** Seat billing: free and over the cap, still writable until this ISO time, then read-only. */
   graceUntil?: string;
   /** A shared room between organizations: its goal and sides, and mine once I've set it up. */

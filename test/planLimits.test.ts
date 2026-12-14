@@ -143,3 +143,18 @@ describe('plan limits', () => {
     }
   });
 });
+
+describe('myWorkspaces credits', () => {
+  it('owners see credits left; members do not', async () => {
+    const hub = billed();
+    const owner = await testPerson(hub.registry);
+    const invitee = await testPerson(hub.registry);
+    const ws = await hub.registry.createWorkspace(owner, 'w');
+    await hub.registry.inviteToWorkspace(owner, ws.id, invitee.email!);
+    const member = (await hub.registry.get(invitee.id))!;
+    const mine = (await myWorkspaces(hub, owner)).find((w) => w.id === ws.id)!;
+    expect(mine.participants).toMatchObject({ plan: 'free' });
+    expect(typeof mine.creditsLeftUsd).toBe('number');
+    expect((await myWorkspaces(hub, member)).find((w) => w.id === ws.id)).not.toHaveProperty('creditsLeftUsd');
+  });
+});
