@@ -11,7 +11,7 @@ import { randomSeed } from '@/lib/avatar';
 import { AuthFields } from '@/components/AuthFields';
 import { Icon } from '@/components/Icon';
 import { ErrorNote, KindBadge, PageHeader } from '@/components/ui';
-import { agentHref, botActivityHref, dmHref, triggersHref } from '@/lib/routes';
+import { agentHref, botActionsHref, botActivityHref, dmHref, triggersHref } from '@/lib/routes';
 import { hub, HubError, me, myConversations, type Agent, type AgentTrigger, type MyTools, type Schedule, type ScopedSkillView, type SkillSummaryView, type TriggerTypeGroup } from '@/lib/hub';
 import { ToolsSection, TriggersSection } from '@/components/ToolsSection';
 import { SkillsSection } from '@/components/SkillsSection';
@@ -199,6 +199,11 @@ export default async function AgentPage({ params, searchParams }: Props) {
                 {agent.kind !== 'human' && agent.ownerId === user?.id && (
                   <Link href={botActivityHref(ws, agent.id)} className={`btn-ghost ${iconBtn}`} aria-label="Conversations" title="Conversations">
                     <Icon name="log" size={18} />
+                  </Link>
+                )}
+                {agent.kind !== 'human' && agent.ownerId === user?.id && (
+                  <Link href={botActionsHref(ws, agent.id)} className={`btn-ghost ${iconBtn}`} aria-label="See what it did" title="See what it did">
+                    <Icon name="eye" size={18} />
                   </Link>
                 )}
                 {myMailbox && !agent.cloud && !agent.hosted && (

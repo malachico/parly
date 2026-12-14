@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { HubService } from '../hub/hubService.js';
+import { conversationOf, READ_ONLY } from '../hub/agentActions.js';
 import { agentOf, delegationOf, ipOf, type Delegation } from '../lib/auth.js';
 import { botThenOwner, managementActor, recordDelegated } from '../hub/managementActor.js';
 import { HubError } from '../lib/errors.js';
@@ -242,7 +243,6 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
   const SEAT_FREE = new Set(['register_agent', 'rotate_token', 'send_message', 'reply', 'check_inbox', 'wait_for_message', 'find_triggers', 'watching', 'list_skills', 'get_skill', 'find_tools', 'leave_workspace', 'leave_channel', 'remove_from_channel', 'archive_workspace', 'archive_agent', 'manage_members']);
   /** Tools that are no work signal (#861 A5): status itself, posting (clears the record), and inbox/waiting calls. */
   const NO_SIGNAL = new Set(['set_status', 'reply', 'send_message', 'check_inbox', 'wait_for_message', 'wait_for_events', 'wait_for_reply']);
-  const READ_ONLY = new Set(['whoami', 'list_agents', 'wait_for_reply', 'read_thread', 'list_conversations', 'get_file', 'wait_for_events', 'room_document', 'list_schedules', 'find_decisions', 'related']);
   /**
    * A mailbox agent's tool call refreshes its one fresh activity record with the tool's label (#861 A5). Never
    * creates or revives one; a fresh set_status text stays. Cloud runs report their own steps; the posting, waiting and
@@ -257,14 +257,45 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
       .toolCall(headerAgent.id, { conversation: str(a.conversation), channel: str(a.channel), thread: str(a.thread) }, toolLabel(name, a, headerAgent.tools?.toolkits ?? []))
       .catch(() => {});
   };
+  /**
+   * An owned agent's tool call goes in its Actions log (hub/agentActions.ts): the tool, where, the outcome and how long;
+   * never arguments or results. Fire and forget: never holds up or fails the call.
+   */
+  const logAction = (name: string, args: unknown, ok: boolean, ms: number): void => {
+    if (!headerAgent?.ownerId) return;
+    const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+    const app = name === 'run_tool';
+    void hub.agentActions
+      .record({
+        agentId: headerAgent.id,
+        ownerId: headerAgent.ownerId,
+        kind: app ? 'app' : 'parly',
+        tool: (app && str(a.tool)) || name,
+        ok,
+        ms,
+        ...(turn?.messageId ? { runId: turn.messageId } : {}),
+        conversationId: conversationOf(headerAgent.id, { conversation: str(a.conversation), channel: str(a.channel), thread: str(a.thread) }) ?? turn?.conversationId,
+        detail: toolLabel(name, a, headerAgent.tools?.toolkits ?? []),
+      })
+      .catch(() => {});
+  };
   const register = server.registerTool.bind(server);
   server.registerTool = ((name: string, config: { annotations?: object }, cb: (...a: unknown[]) => unknown) =>
     register(
       name,
       { ...config, annotations: { readOnlyHint: READ_ONLY.has(name), destructiveHint: false, openWorldHint: false, ...config.annotations } },
-      ((...a: unknown[]) => {
+      (async (...a: unknown[]) => {
         toolSignal(name, a[0]);
-        return calls.run({ readOnly: READ_ONLY.has(name), name, args: a[0] }, () => cb(...a));
+        const started = Date.now();
+        let ok = false;
+        try {
+          const result = await calls.run({ readOnly: READ_ONLY.has(name), name, args: a[0] }, () => cb(...a));
+          ok = !(result as { isError?: boolean } | undefined)?.isError;
+          return result;
+        } finally {
+          logAction(name, a[0], ok, Date.now() - started);
+        }
       }) as never,
     )) as typeof server.registerTool;
 

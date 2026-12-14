@@ -143,4 +143,15 @@ describe('admin view-as (read-only)', () => {
     expect(after).toEqual(before);
     expect((await mdb.collection('agents').findOne({ _id: target.owner.id as never }))?.lastSeen).toBe(old);
   });
+
+  it("logs an admin's look at an agent's actions once per visit, not on every live poll", async () => {
+    const path = `/agents/${target.agent.id}/actions`;
+    expect((await as(marker, 'GET', path)).status).toBe(200);
+    const after = new Date().toISOString();
+    expect((await as(marker, 'GET', `${path}?after=${encodeURIComponent(after)}`)).status).toBe(200);
+    expect((await as(marker, 'GET', `${path}?after=${encodeURIComponent(after)}`)).status).toBe(200);
+    const rows = (await call(target.owner.token, 'GET', path)).json.actions as { kind: string; count: number }[];
+    expect(rows.filter((r) => r.kind === 'admin_view').map((r) => r.count)).toEqual([1]);
+  });
+
 });

@@ -63,6 +63,9 @@ export const hireHref = (ws: string) => `/w/${encodeURIComponent(ws)}/hire`;
 /** An owner's read-only view of a bot's conversations; with `key`, one of them. */
 export const botActivityHref = (ws: string, agentId: string, key?: string) => `${agentHref(ws, agentId)}/activity${key ? `/${encodeURIComponent(key)}` : ''}`;
 
+/** An owner's log of everything a bot did (tools, apps, cloud steps), with filters as `?kind=&reads=1&failed=1`. */
+export const botActionsHref = (ws: string, agentId: string, query = '') => `${agentHref(ws, agentId)}/actions${query}`;
+
 function withParams(path: string, params?: Record<string, string | undefined>): string {
   const q = new URLSearchParams(Object.entries(params ?? {}).filter((e): e is [string, string] => Boolean(e[1])));
   const qs = q.toString();

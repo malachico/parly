@@ -16,6 +16,7 @@ import { Webhooks, type WebhookRecord } from './webhooks.js';
 import { McpEvents } from '../mcp/events.js';
 import { TriggerService } from './triggerService.js';
 import { CanvasNotes } from './canvasNotes.js';
+import { AgentActions } from './agentActions.js';
 import { ToolUsage } from './toolUsage.js';
 import { Flags } from '../admin/flags.js';
 import { TriggerStore } from './triggers.js';
@@ -201,6 +202,8 @@ export class HubService {
   /** Names of each person's connected app accounts (several per app). */
   readonly appAccounts: AppAccounts;
   readonly toolUsage: ToolUsage;
+  /** What its agents did, for owners (Actions tab). */
+  readonly agentActions: AgentActions;
   /** Feature flags, switched in /admin. */
   readonly flags: Flags;
   /** Triggers (Composio events): sources, listeners, agents' own, and the events that arrive. */
@@ -277,6 +280,7 @@ export class HubService {
     this.triggers = new TriggerStore(db);
     this.appAccounts = new AppAccounts(db);
     this.toolUsage = new ToolUsage(db);
+    this.agentActions = new AgentActions(db);
     this.flags = new Flags(db);
     this.mcpEvents = deps.mcpEvents ?? new McpEvents(db);
     this.wakeService = new WakeService(this, queue, waker, wakeTiming);

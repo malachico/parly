@@ -7,6 +7,7 @@ import { Empty } from '@/components/ui';
 import { hub, HubError, me, type Agent, type Conversation } from '@/lib/hub';
 import { agentHref, dmHref } from '@/lib/routes';
 import { IconLink } from '@/components/IconButton';
+import { AgentOwnerTabs } from '@/components/AgentOwnerTabs';
 
 type Props = { params: Promise<{ ws: string; id: string }> };
 
@@ -39,6 +40,7 @@ export default async function BotActivityPage({ params }: Props) {
         </div>
         <IconLink href={dmHref(ws, agent.id)} icon="chat" label={`Message ${agent.name}`} tipSide="bottom" tipAlign="end" className="btn ml-auto min-h-9 shrink-0 px-2" />
       </header>
+      <AgentOwnerTabs ws={ws} id={id} current="conversations" />
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-7">
         <div className="mx-auto flex max-w-3xl flex-col gap-4">
           {agent.authProblem && <p className="rounded-lg bg-[var(--bad-bg)] px-4 py-3 text-sm text-[var(--bad-fg)]">The hub can&apos;t sign in to it: {agent.authProblem}</p>}

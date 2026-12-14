@@ -564,6 +564,7 @@ export class MongoDatabase {
 
 /** Compound indexes the hub queries need; ensureIndexes creates them (and the TTL indexes) at startup. */
 export const MONGO_INDEXES: { collection: string; keys: Record<string, 1 | -1> }[] = [
+  { collection: 'agent_actions', keys: { agentId: 1, at: -1 } },
   { collection: 'messages', keys: { channelId: 1, createdAt: -1 } },
   { collection: 'messages', keys: { conversationId: 1, seq: -1 } },
   { collection: 'messages', keys: { conversationId: 1, done: 1, seq: -1 } },
@@ -639,6 +640,8 @@ const MONGO_TTL_COLLECTIONS = [
   'pairings',
   // A hosted agent's spend per turn (billing/store.ts): kept a week.
   'llm_turns',
+  // What agents did, for their owners (hub/agentActions.ts): kept 90 days.
+  'agent_actions',
 ];
 
 /** Idempotent; Mongo has no automatic single-field indexes, so the hot ones are listed below. */

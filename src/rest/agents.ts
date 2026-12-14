@@ -3,6 +3,7 @@ import type { HubService } from '../hub/hubService.js';
 import { agentOf, ipOf, requireAgent } from '../lib/auth.js';
 import { isWorkClass, WORK_CLASSES } from '../chat/activity.js';
 import { HubError } from '../lib/errors.js';
+import { isViewAs } from '../lib/viewAs.js';
 import { agentView } from '../lib/present.js';
 import { json, limitOf, manager, pageView, seqOf, str } from './helpers.js';
 
@@ -283,6 +284,40 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     '/agents/:id/conversations/:key',
     requireAgent,
     json(async (req) => pageView(await hub.chat.page(await hub.ownedBot(await manager(req, hub, 'ownedBot'), String(req.params.id)), String(req.params.key), limitOf(req.query.limit), seqOf(req.query.before)))),
+  );
+
+  /**
+   * What a bot did, for its owner, newest first (hub/agentActions.ts). `kind` parly|app|cloud|local, `reads=1` adds
+   * reads and waits, `failed=1` only failures, `before`/`after` page by `at`. Local rows only to the owner (an admin
+   * viewing as the owner is the owner here, and that view is itself logged).
+   */
+  router.get(
+    '/agents/:id/actions',
+    requireAgent,
+    json(async (req) => {
+      const caller = await manager(req, hub, 'ownedBot');
+      const bot = await hub.ownedBot(caller, String(req.params.id));
+      const q = (k: string) => (typeof req.query[k] === 'string' ? (req.query[k] as string) : undefined);
+      // Once per visit: the page polls with `after` every few seconds, and those polls aren't new views.
+      if (isViewAs(req) && !q('after')) await hub.agentActions.record({ agentId: bot.id, ownerId: bot.ownerId ?? caller.id, kind: 'admin_view', tool: 'admin_view', ok: true, detail: 'A Parly admin viewed this log' }).catch(() => {});
+      const kind = q('kind');
+      if (kind && !['parly', 'app', 'cloud', 'local'].includes(kind)) throw new HubError('invalid', 'kind must be parly, app, cloud or local');
+      const actions = await hub.agentActions.list(
+        bot.id,
+        {
+          ...(kind ? { kind: kind as 'parly' | 'app' | 'cloud' | 'local' } : {}),
+          reads: q('reads') === '1' || q('reads') === 'true',
+          failed: q('failed') === '1' || q('failed') === 'true',
+          ...(q('before') ? { before: q('before') } : {}),
+          ...(q('before') && q('beforeId') ? { beforeId: q('beforeId') } : {}),
+          ...(q('after') ? { after: q('after') } : {}),
+          ...(Number(q('limit')) > 0 ? { limit: Number(q('limit')) } : {}),
+        },
+        // ownedBot let only the owner (or an admin viewing as them, logged above) through, so local rows are theirs to see.
+        { local: true },
+      );
+      return { actions };
+    }),
   );
 
   /** The owner of a bot: its model use this month (tokens in and out, calls, cost in micro-dollars). */

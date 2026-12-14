@@ -668,3 +668,5 @@ export type WorkspaceBillingView = {
   paygCapMicros: number;
   paygMicros: number;
 };
+
+export type { AgentAction, ActionKind } from './agentActions';

@@ -76,6 +76,7 @@ export const COLLECTIONS = {
   triggerListeners: 'triggerListeners',
   /** How each agent used each of its owner's apps (count, last time and tool). */
   toolUsage: 'toolUsage',
+  agentActions: 'agent_actions',
   toolMemory: 'toolMemory',
   mcpEventSubs: 'mcpEventSubs',
   settings: 'settings',
