@@ -9,7 +9,9 @@ import { Markdown, type Mentioned } from '@/components/Markdown';
 import { DoneButton } from '@/components/DoneButton';
 import { Icon } from '@/components/Icon';
 import { IconLink } from '@/components/IconButton';
+import { TaskLine } from '@/components/ThreadTasks';
 import type { ActivityItem, MessageView } from '@/lib/hub';
+import type { ThreadTask, ThreadTaskRow } from '@/lib/actions';
 import { creditsOutOf, creditsOutView, type CreditsOutData } from '@/lib/creditsOut';
 import { readBy, seenMarks } from '@/lib/receipts';
 import { MessageActions } from '@/components/MessageMenu';
@@ -47,6 +49,7 @@ export function Timeline({
   channelOwner,
   onToggleDone,
   quoteKey,
+  tasks,
 }: {
   messages: MessageView[];
   meId: string;
@@ -69,6 +72,8 @@ export function Timeline({
   quoteKey?: string;
   /** Server action binder for toggling Done/Reopen on a post's thread. */
   onToggleDone?: (postId: string, done: boolean) => (formData: FormData) => void | Promise<void>;
+  /** The channel's thread tasks (flag on): a row whose thread isn't done shows its task. */
+  tasks?: ThreadTaskRow[];
 }) {
   const marks = seenMarks(messages, seen, meId);
   const doneSet = new Set(doneThreads ?? []);
@@ -88,6 +93,7 @@ export function Timeline({
             (a.thread === m.id || (!a.thread && isLast && filter !== 'done')),
         );
         const seenIds = (marks.get(m.id) ?? []).filter((id) => !activeIds.has(id));
+        const taskRow = isDone ? undefined : tasks?.find((r) => r.post === m.id && !r.done);
         return (
           <TimelineItem
             key={m.id}
@@ -107,6 +113,7 @@ export function Timeline({
             readers={readBy(m, seen)}
             threadAct={threadAct}
             quoteKey={quoteKey}
+            task={taskRow?.task}
           />
         );
       })}
@@ -142,6 +149,7 @@ const TimelineItem = memo(function TimelineItem({
   readers,
   threadAct,
   quoteKey,
+  task,
 }: {
   m: MessageView;
   prevAt?: string;
@@ -160,6 +168,8 @@ const TimelineItem = memo(function TimelineItem({
   readers: string[];
   threadAct: ActivityItem[];
   quoteKey?: string;
+  /** The thread's task while it isn't done. */
+  task?: ThreadTask;
 }) {
   return (
     <li>
@@ -216,6 +226,11 @@ const TimelineItem = memo(function TimelineItem({
               {isDone && <span className="chip text-[var(--ok-fg)]">✓ Done</span>}
             </IconLink>
           )
+        )}
+        {task && (
+          <Link href={href} scroll={false} prefetch={false} aria-label="Task" className="mt-1 flex w-fit min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <TaskLine task={task} done={false} people={people} />
+          </Link>
         )}
       </MessageRow>
     </li>

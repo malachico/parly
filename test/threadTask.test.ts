@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHub } from '../src/app.js';
 import { threadKey } from '../src/chat/chat.js';
-import { COLLECTIONS, type Database } from '../src/db/types.js';
+import { COLLECTIONS, FieldValue, type Database } from '../src/db/types.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { crew, testConfig, testDb, testPerson } from './helpers.js';
 
@@ -235,6 +235,23 @@ describe('thread tasks', () => {
     await hub.setThreadDone(a, channel.id, post, true);
     expect((await hub.threadTasks.list(a, channel.id, post)).tasks[0]).toMatchObject({ post, done: true });
     await expect(hub.threadTasks.list(stranger, channel.id)).rejects.toBeTruthy();
+  });
+
+  it('shows an open task with its owner and status on inbox items and feed events, and drops it once done', async () => {
+    const { owner, a, channel, post } = await setup('tt-inbox');
+    await hub.threadTasks.update(a, channel.id, post, { claim: true, status: 'looking' });
+    await hub.send(a, { replyTo: post }, say('on it'));
+    await hub.send(owner, { replyTo: post }, say('any news?'));
+    const task = { state: 'in_progress', owner: a.name, ownerId: a.id, status: 'looking' };
+    const items = (await hub.inboxView(a, await hub.chat.take(a))) as { text?: string; task?: unknown }[];
+    expect(items.find((i) => i.text === 'any news?')?.task).toEqual(task);
+    const feed = async () => ((await hub.eventsView(a, '1970-01-01T00:00:00.000Z', 0)).events as { text?: string; task?: unknown }[]).find((e) => e.text === 'any news?');
+    expect((await feed())?.task).toEqual(task);
+    await hub.setThreadDone(a, channel.id, post, true);
+    expect((await feed())?.task).toBeUndefined();
+    // Older threads are done only by the channel's doneThreads list, with no doneAt on the thread.
+    await db.collection(COLLECTIONS.conversations).doc(threadKey(channel.id, post)).update({ doneAt: FieldValue.delete() });
+    expect((await feed())?.task).toBeUndefined();
   });
 
 });

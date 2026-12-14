@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { COLLECTIONS } from '../src/db/types.js';
 import { testConfig, testDb, freePort } from './helpers.js';
 
 const BIN = join(import.meta.dirname, '..', 'plugins', 'parly', 'bin');
@@ -25,6 +26,7 @@ describe('coding-agent plugin scripts', () => {
   let owned: { id: string; name: string; token: string };
   let danaToken: string;
   let hub: ReturnType<typeof createApp>['hub'];
+  let db: ReturnType<typeof testDb>;
 
   const rest = async <T = any>(token: string | undefined, method: string, path: string, body?: unknown): Promise<{ status: number; body: T }> => {
     const res = await fetch(`${hubUrl}${path}`, {
@@ -55,7 +57,8 @@ describe('coding-agent plugin scripts', () => {
       const [email = '', sub = ''] = idToken.split('|');
       return { email, sub, name: 'Michal' };
     };
-    const made = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, webUrl: 'http://web.test' }), verifyGoogle });
+    db = testDb();
+    const made = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, webUrl: 'http://web.test' }), verifyGoogle });
     const { app } = made;
     hub = made.hub;
     server = await new Promise<Server>((resolve) => {
@@ -123,6 +126,13 @@ describe('coding-agent plugin scripts', () => {
     expect((await rest(owned.token, 'POST', `/channels/${channel}/schedules`, { text: 'check CI', repeat: 'interval', minutes: 5 })).status).toBe(201);
     expect(await hub.scheduleService.runSchedules(new Date(Date.now() + 10 * 60_000))).toBe(1);
     expect(context((await run('hub-events.mjs', ['--client', 'claude-code', '--event', 'prompt'])).out)?.additionalContext).toContain(`from ${owned.name} (in a channel): "⏰ check CI"`);
+
+    // A reply in a thread with an open task carries its state, owner and status.
+    await db.collection(COLLECTIONS.settings).doc('flags').set({ threadTasks: true }, { merge: true });
+    const post = (await rest(owned.token, 'POST', `/conversations/channel:${channel}/messages`, { text: 'fix the build' })).body.id as string;
+    await hub.threadTasks.update((await hub.registry.get(owned.id))!, channel, post, { claim: true, status: 'bisecting' });
+    expect((await rest(ownerToken, 'POST', `/messages/${post}/reply`, { text: 'any news?' })).status).toBe(201);
+    expect(context((await run('hub-events.mjs', ['--client', 'claude-code', '--event', 'prompt'])).out)?.additionalContext).toContain(`"any news?"\n  Task: In progress · ${owned.name} · bisecting`);
   });
 
   it('turns background sessions on only once asked and signed in, and signing in again keeps them', async () => {

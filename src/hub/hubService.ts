@@ -368,6 +368,7 @@ export class HubService {
     // ponytail: a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s.
     const gated = this.registry.plans && (!!agent.hosted || agent.wake?.type === 'computer');
     const dmBilling = gated ? await this.chat.store.conversations(items.flatMap((i) => (i.message.channelId ? [] : [i.message.conversationId]))) : new Map();
+    const tasks = await this.openTasks(items.map((i) => i.message));
     return Promise.all(
       items.map(async (item) => {
         const channel = item.message.channelId ? channels.get(item.message.channelId) : undefined;
@@ -389,6 +390,7 @@ export class HubService {
           public: !!channel && isPublicThread(channel, item.message.post ?? item.message.id),
           context: channel?.context,
           skills,
+          task: item.message.channelId ? tasks.get(threadKey(item.message.channelId, item.message.post ?? item.message.id)) : undefined,
         });
       }),
     );
@@ -459,7 +461,25 @@ export class HubService {
     // from POST /agents/me/sibling-pairings (or the entry expires). No `forYou`, so clients that don't know it skip it.
     const now = Date.now();
     const hints = (agent.pendingSiblings ?? []).filter((p) => Date.parse(p.expiresAt) > now).map((p) => ({ type: 'sibling_pending' as const, agentId: p.agentId }));
-    return { events: [...events.map((m) => ({ ...messageView(m), forYou: isFor(agent, m) })), ...hints], cursor: next };
+    const tasks = await this.openTasks(events.filter((m) => isFor(agent, m)));
+    const taskOf = (m: MessageDoc) => (m.channelId && isFor(agent, m) ? tasks.get(threadKey(m.channelId, m.post ?? m.id)) : undefined);
+    return { events: [...events.map((m) => ({ ...messageView(m), forYou: isFor(agent, m), ...(taskOf(m) ? { task: taskOf(m) } : {}) })), ...hints], cursor: next };
+  }
+
+  /** The open (not done) thread tasks behind channel `messages`, by thread key, the owner shown by name. */
+  private async openTasks(messages: Pick<MessageDoc, 'channelId' | 'post' | 'id'>[]) {
+    const keys = [...new Set(messages.flatMap((m) => (m.channelId ? [threadKey(m.channelId, m.post ?? m.id)] : [])))];
+    const out = new Map<string, { state: ThreadTask['state']; owner?: string; ownerId?: string; status?: string }>();
+    if (!keys.length) return out;
+    const [convs, channels] = await Promise.all([this.chat.store.conversations(keys), this.registry.channelsById(messages.flatMap((m) => (m.channelId ? [m.channelId] : [])))]);
+    // Done either way: the thread's own doneAt, or the channel's older doneThreads list.
+    const done = (c: { doneAt?: string; channelId?: string; post?: string }) => !!c.doneAt || isDoneThread(channels.get(c.channelId ?? '') ?? {}, c.post);
+    const open = [...convs.values()].flatMap((c) => (c.task && !done(c) ? [{ id: c.id, task: c.task }] : []));
+    const names = new Map((await this.registry.getMany(open.flatMap(({ task }) => (task.owner ? [task.owner] : [])))).map((a) => [a.id, a.name]));
+    for (const { id, task } of open) {
+      out.set(id, { state: task.state, ...(task.owner ? { owner: names.get(task.owner) ?? task.owner, ownerId: task.owner } : {}), ...(task.status ? { status: task.status } : {}) });
+    }
+    return out;
   }
 
   /**

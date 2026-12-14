@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentProps, type Rea
 import { MarkRead, THREAD_READ_EVENT } from '@/components/MarkRead';
 import { ScrollToBottom } from '@/components/ScrollToBottom';
 import { Timeline } from '@/components/Thread';
+import { useTasks } from '@/components/ThreadTasks';
 import { setThreadDone } from '@/lib/actions';
 import type { ActivityItem } from '@/lib/hub';
 import { subscribeLive, useLiveMessages } from '@/lib/live';
@@ -37,6 +38,9 @@ export function LiveTimeline({ conversation, readKey, done, scroll, empty, messa
     (postId: string, d: boolean) => setThreadDone.bind(null, doneWs!, doneChannel!, postId, d, doneFilter),
     [doneWs, doneChannel, doneFilter],
   );
+  // The channel's thread tasks (the list behind the panel's Tasks link, one shared fetch), refetched on each live thread reply.
+  const [taskData] = useTasks(doneChannel, undefined, liveThreads);
+  const tasks = taskData && 'tasks' in taskData && taskData.enabled ? taskData.tasks : undefined;
   // Thread replies already counted: a reconnect can replay part of a batch.
   const counted = useRef(new Set<string>());
   useEffect(() => {
@@ -113,6 +117,7 @@ export function LiveTimeline({ conversation, readKey, done, scroll, empty, messa
           filter={filter}
           threads={liveThreads}
           activity={liveActivity}
+          tasks={tasks}
           onToggleDone={done ? toggleDone : undefined}
         />
       )}

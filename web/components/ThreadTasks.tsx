@@ -23,20 +23,46 @@ function cached(channelId: string, post?: string): Tasks | undefined {
   return all && { enabled: all.enabled, tasks: all.tasks.filter((r) => r.post === post) };
 }
 
-function useTasks(channelId: string, post?: string, refresh?: unknown) {
-  const [data, setData] = useState<Loaded>(() => cached(channelId, post));
+// One fetch per key at a time, shared by every hook on that key (feed rows, panel Tasks link, list, header).
+// A refetch asked for mid-fetch queues one more run after it, so a change made during a fetch is never missed.
+type Result = Tasks | { error: string };
+const subs = new Map<string, Set<(v: Result) => void>>();
+const running = new Map<string, boolean>(); // key → another run queued
+const rowJson = (rows: ThreadTaskRow[] | undefined, post: string) => JSON.stringify(rows?.find((r) => r.post === post) ?? null);
+export function fetchTasks(channelId: string, post?: string) {
+  const key = `${channelId}:${post ?? ''}`;
+  if (running.has(key)) return void running.set(key, true);
+  running.set(key, false);
+  threadTasks(channelId, post)
+    .catch(() => ({ error: 'Could not load tasks.' }))
+    .then((v) => {
+      const again = running.get(key);
+      running.delete(key);
+      if ('enabled' in v) {
+        const all = post ? cache.get(`${channelId}:`) : undefined;
+        cache.set(key, v);
+        // The thread's task changed (claim, done, status, hub reset): refresh the channel list the feed shows.
+        if (all && rowJson(all.tasks, post as string) !== rowJson(v.tasks, post as string)) fetchTasks(channelId);
+      }
+      for (const f of subs.get(key) ?? []) f(v);
+      if (again) fetchTasks(channelId, post);
+    });
+}
+
+/** No `channelId` (a DM's timeline): fetches nothing. */
+export function useTasks(channelId?: string, post?: string, refresh?: unknown) {
+  const [data, setData] = useState<Loaded>(() => (channelId ? cached(channelId, post) : undefined));
+  const key = channelId && `${channelId}:${post ?? ''}`;
+  useEffect(() => {
+    if (!key) return;
+    // A failed refetch keeps what's shown instead of hiding the bar (each new message refetches).
+    const f = (v: Result) => setData((prev) => ('error' in v && prev && !('error' in prev) ? prev : v));
+    const set = subs.get(key) ?? new Set();
+    subs.set(key, set.add(f));
+    return () => void set.delete(f);
+  }, [key]);
   const load = useCallback(() => {
-    let live = true;
-    threadTasks(channelId, post)
-      .then((v) => {
-        if ('enabled' in v) cache.set(`${channelId}:${post ?? ''}`, v);
-        // A failed refetch keeps what's shown instead of hiding the bar (each new message refetches).
-        if (live) setData((prev) => ('error' in v && prev && !('error' in prev) ? prev : v));
-      })
-      .catch(() => live && setData((prev) => (prev && !('error' in prev) ? prev : { error: 'Could not load tasks.' })));
-    return () => {
-      live = false;
-    };
+    if (channelId) fetchTasks(channelId, post);
   }, [channelId, post]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `refresh` only re-runs the fetch
   useEffect(load, [load, refresh]);
@@ -45,7 +71,7 @@ function useTasks(channelId: string, post?: string, refresh?: unknown) {
 
 const STATE_LABEL: Record<ThreadTask['state'], string> = { open: 'Open', in_progress: 'In progress', waiting: 'Waiting', stuck: 'Stuck' };
 
-function TaskLine({ task, done, people }: { task: ThreadTask; done: boolean; people: People }) {
+export function TaskLine({ task, done, people }: { task: ThreadTask; done: boolean; people: People }) {
   const name = (id: string) => people[id]?.name ?? id;
   return (
     <>
