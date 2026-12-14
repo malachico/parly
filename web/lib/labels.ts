@@ -33,8 +33,6 @@ export function meterColor(pct: number): string {
   return pct >= 100 ? 'bg-[var(--bad-fg)]' : pct >= 80 ? 'bg-amber-500' : 'bg-[var(--accent)]';
 }
 
-export const BUDGET_INVALID = 'Budget must be a number of credits, 0 or more, or null to remove it';
-
 /** The budget form's value for the hub: null removes it (only an empty field), undefined is invalid. Same check as the hub's setBudget. */
 export function budgetCredits(raw: string): number | null | undefined {
   if (raw === '') return null;

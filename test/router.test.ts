@@ -66,4 +66,30 @@ describe('decisionsRouter', () => {
     answers = { a0: 0.99, a1: 0.85, a2: 0.1 }; // high but not close
     expect(await route('anyone?', cands, pat)).toEqual(['a']);
   });
+
+  it('asks light only with model routing on, and runs light only at P >= 0.8', async () => {
+    let body: { questions: Record<string, unknown> } | undefined;
+    let light: number | undefined = 0.9;
+    const fetchImpl = (async (_u: string, init: RequestInit) => {
+      body = JSON.parse(String(init.body));
+      return new Response(JSON.stringify({ answers: { a0: { noul: 0.8 }, a1: { noul: 0.1 }, ...(light === undefined ? {} : { light: { noul: light } }) } }));
+    }) as unknown as typeof fetch;
+    const cands = ['a', 'b'].map((id) => ({ id, name: id.toUpperCase() }));
+    const pat = { name: 'Pat', agent: false };
+
+    const off = await decisionsRouter({ apiKey: 'k', model: 'gemini-decision-1', fetchImpl, withTier: async () => false })('capital of France?', cands, pat);
+    expect(Object.keys(body!.questions)).toEqual(['a0', 'a1']);
+    expect(off).toEqual(['a']);
+    expect(off!.tier).toBeUndefined();
+
+    const route = decisionsRouter({ apiKey: 'k', model: 'gemini-decision-1', fetchImpl, withTier: async () => true });
+    const picked = await route('capital of France?', cands, pat);
+    expect(Object.keys(body!.questions)).toEqual(['a0', 'a1', 'light']);
+    expect([...picked!]).toEqual(['a']);
+    expect(picked!.tier).toBe('light');
+    light = 0.6;
+    expect((await route('plan the migration', cands, pat))!.tier).toBe('heavy');
+    light = undefined;
+    expect((await route('plan the migration', cands, pat))!.tier).toBe('heavy');
+  });
 });

@@ -94,14 +94,16 @@ function routePrompt(text: string, candidates: RouteCandidate[], from?: { name: 
   ].join('\n');
 }
 
-function logPick(model: string, picked: string[], candidates: RouteCandidate[], started: number, from?: { agent: boolean }, scores?: (number | undefined)[], ack?: number) {
-  // Only a pick of nobody is logged: that is the one people ask about ("why did no agent answer?"). Who, not what was
-  // said: the post's text stays out of the logs. The sender's kind and each score tell a dropped handoff from a
+function logPick(model: string, picked: string[], candidates: RouteCandidate[], started: number, from?: { agent: boolean }, scores?: (number | undefined)[], ack?: number, light?: number | null) {
+  // A pick of nobody is logged: that is the one people ask about ("why did no agent answer?"). With model routing on
+  // (`light` asked, null when it got no score), every pick is, so the light bar can be tuned from logs. Who, not what
+  // was said: the post's text stays out of the logs. The sender's kind and each score tell a dropped handoff from a
   // correctly ignored update.
-  if (picked.length) return;
+  if (picked.length && light === undefined) return;
   const names = picked.map((id) => candidates.find((c) => c.id === id)!.name);
   const list = candidates.map((c, i) => (scores ? `${c.name} ${scores[i]?.toFixed(2) ?? '?'}` : c.name)).join(', ');
-  console.log(`channel route (${model}): [${names.join(', ')}] of ${candidates.length} (${list}${ack === undefined ? '' : `; ack ${ack.toFixed(2)}`}) from ${from?.agent ? 'agent' : 'person'} in ${Date.now() - started}ms`);
+  const extra = `${ack === undefined ? '' : `; ack ${ack.toFixed(2)}`}${light === undefined ? '' : `; light ${light?.toFixed(2) ?? '?'}`}`;
+  console.log(`channel route (${model}): [${names.join(', ')}] of ${candidates.length} (${list}${extra}) from ${from?.agent ? 'agent' : 'person'} in ${Date.now() - started}ms`);
 }
 
 /** What the Decisions API reads: the agents, the conversation and the message, no instructions (the questions ask). */
@@ -151,24 +153,32 @@ const SECOND_MIN = 0.8;
 const SECOND_GAP = 0.1;
 
 const ACK = 'Is this message only a status update, acknowledgement or thanks that needs no reply from anyone?';
+const LIGHT =
+  'Is answering this message light work: a quick answer, a lookup, a short reply or a simple single step, with no coding, planning, multi-step tool work or careful writing?';
 
 /**
  * A router on Gemini's Decisions API (gemini-decision-1, AI Studio key, no output tokens): one yes/no question per
  * agent in one request. A person's post wakes the likeliest agent, plus the runner-up only when it scores >= 0.8 and
  * within 0.1 of the top. An agent's post wakes every agent with P(yes) >= `agentThreshold`. An agent's message also
  * gets `ack`: a plain update or thanks (P >= `ackThreshold`) wakes nobody.
+ * With model routing on (`withTier`), the same request also asks `light`: the turn runs light only when
+ * P >= `lightThreshold` (a high bar; a missing score is heavy).
  */
-export function decisionsRouter(opts: DecisionsOpts & { agentThreshold?: number; ackThreshold?: number }): Route {
+export function decisionsRouter(
+  opts: DecisionsOpts & { agentThreshold?: number; ackThreshold?: number; lightThreshold?: number; withTier?: () => Promise<boolean> },
+): Route {
   return async (text, candidates, from, recent) => {
     const started = Date.now();
     // Keys must match [A-Za-z0-9_-]{1,64}; agent ids may not, so ask by position.
     const questions: Record<string, string> = Object.fromEntries(candidates.map((c, i) => [`a${i}`, `Should ${c.name} (id ${c.id}) answer this message?`]));
     if (from?.agent) questions.ack = ACK;
+    const withTier = opts.withTier ? await opts.withTier().catch(() => false) : false;
+    if (withTier) questions.light = LIGHT;
     const p = await decide(opts, decisionsInput(text, candidates, from, recent), questions, 'channel route');
     if (!p) return undefined;
     const scores = candidates.map((_, i) => p[`a${i}`]);
     if (from?.agent && (p.ack ?? 0) >= (opts.ackThreshold ?? 0.7)) {
-      logPick(opts.model, [], candidates, started, from, scores, p.ack);
+      logPick(opts.model, [], candidates, started, from, scores, p.ack, withTier ? (p.light ?? null) : undefined);
       return [];
     }
     let picked: string[];
@@ -181,7 +191,9 @@ export function decisionsRouter(opts: DecisionsOpts & { agentThreshold?: number;
       picked = top ? [top.id] : [];
       if (top && next && next.s >= SECOND_MIN && top.s - next.s <= SECOND_GAP) picked.push(next.id);
     }
-    logPick(opts.model, picked, candidates, started, from, scores, p.ack);
-    return picked;
+    logPick(opts.model, picked, candidates, started, from, scores, p.ack, withTier ? (p.light ?? null) : undefined);
+    const out: Picked = picked;
+    if (withTier) out.tier = (p.light ?? 0) >= (opts.lightThreshold ?? 0.8) ? 'light' : 'heavy';
+    return out;
   };
 }
