@@ -1,5 +1,6 @@
 import { HubError } from '../lib/errors.js';
 import { isPublicWorkspace, type AgentRecord } from '../registry/types.js';
+import { threadKey } from '../chat/chat.js';
 import type { HubService } from './hubService.js';
 import { parseSpec, type ScheduleRecord } from './schedules.js';
 
@@ -46,6 +47,9 @@ export class ScheduleService {
     const spec = parseSpec(body);
     if (!(person.channels ?? []).includes(channel.id)) throw new HubError('forbidden', `${person.name} isn't in #${channel.name}, so a message can't be scheduled there as them`);
     const thread = typeof body.thread === 'string' && body.thread ? body.thread : undefined;
+    const cancelOn = body.cancelOn === 'reply' ? 'reply' : undefined;
+    if (cancelOn && !thread) throw new HubError('invalid', 'cancelOn: "reply" needs a thread');
+    if (cancelOn && spec.repeat !== 'once') throw new HubError('invalid', 'cancelOn: "reply" is for repeat: "once" only');
     const agentId = caller.kind !== 'human' ? caller.id : typeof body.agent === 'string' && body.agent ? body.agent : undefined;
     if (agentId && agentId !== caller.id) {
       const agent = await this.registry.get(agentId);
@@ -54,7 +58,7 @@ export class ScheduleService {
       }
     }
     // The person it's for owns it, also when their agent made it: they change it in the panel, their agents with the tools.
-    return this.schedules.create({ ...spec, channelId: channel.id, ...(thread ? { thread } : {}), text, ownerId: person.id, ...(agentId ? { agentId } : {}) });
+    return this.schedules.create({ ...spec, channelId: channel.id, ...(thread ? { thread } : {}), ...(cancelOn ? { cancelOn } : {}), text, ownerId: person.id, ...(agentId ? { agentId } : {}) });
   }
 
   /**
@@ -62,6 +66,7 @@ export class ScheduleService {
    * the agent's answer lands in their own conversation with it.
    */
   async createAgentSchedule(caller: AgentRecord, to: string, body: Record<string, unknown>): Promise<ScheduleRecord> {
+    if (body.cancelOn) throw new HubError('invalid', 'cancelOn is for a channel thread, not a message to an agent');
     const person = await this.personOf(caller);
     const agent = await this.registry.requireVisible(to, person);
     if (agent.id === person.id) throw new HubError('invalid', "You can't schedule a message to yourself; schedule it in a channel");
@@ -108,6 +113,7 @@ export class ScheduleService {
     if (change === null) return void (await this.schedules.remove(id));
     let out = s;
     if (change.text !== undefined || change.repeat !== undefined) {
+      if (s.cancelOn && change.repeat !== undefined && change.repeat !== 'once') throw new HubError('invalid', 'A cancelOn check-back can only repeat once');
       out = await this.schedules.update(out, {
         ...(change.text !== undefined ? { text: scheduleText(change.text) } : {}),
         ...(change.repeat !== undefined ? { spec: parseSpec({ tz: s.tz, ...change }) } : {}),
@@ -125,11 +131,36 @@ export class ScheduleService {
       const agent = s.agentId ? await this.registry.get(s.agentId) : undefined;
       const person = agent && !agent.archived ? agent : await this.registry.get(s.ownerId);
       if (!person) throw new Error('Whoever scheduled it is gone');
+      if (s.cancelOn === 'reply' && (await this.repliedSince(s))) return; // answered: runDue drops the once
       const text = [{ text: `⏰ ${s.text}` }];
       const to = s.to ? { dm: s.to } : { channelId: s.channelId!, ...(s.thread ? { thread: s.thread } : {}) };
       await this.chat.post(person, to, { parts: text, meta: { scheduled: true } });
     }, now);
     await this.talks.remind(now).catch((err) => console.error('room reminders failed', err));
     return posted;
+  }
+
+  /**
+   * Whether the thread got a reply since the schedule was made (a once: a retry still counts replies from before the
+   * failed try): a person's message, or one @mentioning the scheduler, not its own nor a scheduled/system/webhook one. Pages back to that time; when unsure, false (an extra wake beats a missed one).
+   */
+  private async repliedSince(s: ScheduleRecord): Promise<boolean> {
+    const self = s.agentId ?? s.ownerId;
+    const since = s.createdAt;
+    const kinds = new Map<string, boolean>();
+    let before: number | undefined;
+    for (;;) {
+      const page = await this.chat.store.page(threadKey(s.channelId!, s.thread!), 50, before);
+      for (let i = page.length - 1; i >= 0; i--) {
+        const m = page[i]!;
+        if (m.at <= since) return false;
+        if (m.fromId === self || m.meta?.scheduled || m.meta?.system || m.meta?.webhook) continue;
+        if (m.mentions?.includes(self)) return true;
+        if (!kinds.has(m.fromId)) kinds.set(m.fromId, (await this.registry.get(m.fromId))?.kind === 'human');
+        if (kinds.get(m.fromId)) return true;
+      }
+      if (page.length < 50) return false;
+      before = page[0]!.seq;
+    }
   }
 }

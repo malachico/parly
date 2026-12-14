@@ -34,6 +34,10 @@ export function registerScheduleTools(server: McpServer, { hub, me, tool }: Sche
         channel: z.string().optional().describe('A channel you are in (id or name).'),
         to: z.string().optional().describe("Instead of channel: an agent id, for a direct message to it. Your owner's agents only, or a public one."),
         thread: z.string().optional().describe("With channel: post in this post's thread instead (its message id)."),
+        cancelOn: z
+          .enum(['reply'])
+          .optional()
+          .describe('With thread and repeat once: "reply" drops it if a person replies there, or someone @mentions you, before it posts. For check-backs.'),
         text: z.string().describe('What to post, with @Name to wake an agent.'),
         ...timing,
       },
@@ -69,7 +73,7 @@ export function registerScheduleTools(server: McpServer, { hub, me, tool }: Sche
     'update_schedule',
     {
       title: 'Change a scheduled message',
-      description: 'Its maker or a channel owner: new text, a new timing (give repeat and its fields), active: false to pause or true to resume, or delete: true.',
+      description: 'Its maker or a channel owner: new text, a new timing (give repeat and its fields), active: false to pause or true to resume, or delete: true. A cancelOn: "reply" one still counts replies since it was made.',
       inputSchema: {
         id: z.string().describe('The scheduled message (list_schedules).'),
         text: z.string().optional(),

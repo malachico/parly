@@ -1,5 +1,5 @@
 import type { Server } from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { describe as say, nextRun, parseSpec, Schedules } from '../src/hub/schedules.js';
@@ -192,6 +192,45 @@ describe('scheduled messages', () => {
     expect((await call(other.owner.token, 'DELETE', `/schedules/${made.json.id}`)).status).toBe(404); // someone else's
     expect((await call(qa.token, 'PATCH', `/schedules/${made.json.id}`, { active: false })).json.active).toBe(false); // the owner's agent may
     await call(qa.owner.token, 'DELETE', `/schedules/${made.json.id}`);
+  });
+
+  it('cancelOn "reply": a person replying in the thread drops the check-back; its own messages do not', async () => {
+    const post = (who: string, text: string, thread?: string) =>
+      call(who, 'POST', `/conversations/${thread ? `thread:${channelId}:${thread}` : `channel:${channelId}`}/messages`, { text });
+    const threadOf = async (t: string) => (await call(qa.owner.token, 'GET', `/conversations/thread:${channelId}:${t}/messages`)).json.messages.map((m: any) => m.text);
+    const checkBack = (thread: string, date: string) =>
+      call(qa.token, 'POST', `/channels/${channelId}/schedules`, { text: 'check back', thread, cancelOn: 'reply', repeat: 'once', date, time: '10:00', tz: 'UTC' });
+
+    const a = (await post(qa.token, 'task A')).json.id;
+    expect((await call(qa.token, 'POST', `/channels/${channelId}/schedules`, { text: 'x', cancelOn: 'reply', repeat: 'once', date: '2099-03-01', time: '10:00' })).status).toBe(400); // no thread
+    expect((await call(qa.token, 'POST', `/channels/${channelId}/schedules`, { text: 'x', thread: a, cancelOn: 'reply', repeat: 'daily', time: '10:00' })).status).toBe(400); // not once
+    expect((await call(qa.owner.token, 'POST', `/agents/${qa.agent.id}/schedules`, { text: 'x', cancelOn: 'reply', repeat: 'once', date: '2099-03-01', time: '10:00' })).status).toBe(400); // not a thread
+
+    const dropped = await checkBack(a, '2099-03-01');
+    expect(dropped.json.cancelOn).toBe('reply');
+    await post(qa.owner.token, 'looks good', a);
+    await hub.scheduleService.runSchedules(new Date(dropped.json.nextAt));
+    expect(await threadOf(a)).not.toContain('⏰ check back');
+    expect((await call(qa.owner.token, 'GET', `/channels/${channelId}/schedules`)).json.map((x: any) => x.id)).not.toContain(dropped.json.id);
+    expect((await call(qa.token, 'PATCH', `/schedules/${(await checkBack(a, '2099-03-05')).json.id}`, { repeat: 'daily', time: '10:00' })).status).toBe(400); // stays once
+
+    // A retry after a failed try still sees a reply from before it.
+    const r = (await post(qa.token, 'task R')).json.id;
+    const retried = await checkBack(r, '2099-03-03');
+    await post(qa.owner.token, 'done', r);
+    vi.spyOn((hub.scheduleService as any).chat.store, 'page').mockRejectedValueOnce(new Error('blip'));
+    const due = new Date(retried.json.nextAt);
+    await hub.scheduleService.runSchedules(due);
+    await hub.scheduleService.runSchedules(new Date(due.getTime() + 61_000));
+    expect(await threadOf(r)).not.toContain('⏰ check back');
+
+    const b = (await post(qa.token, 'task B')).json.id;
+    const kept = await checkBack(b, '2099-03-02');
+    for (let i = 0; i < 55; i++) await post(qa.token, `progress ${i}`, b); // more than one page of its own
+    const hook = (await call(qa.owner.token, 'POST', `/channels/${channelId}/webhooks`, { name: 'CI' })).json.token;
+    expect((await call(undefined, 'POST', `/hooks/${channelId}/${hook}?thread=${b}`, { text: 'build green' })).status).toBe(201); // posted as its maker, a person
+    await hub.scheduleService.runSchedules(new Date(kept.json.nextAt));
+    expect((await threadOf(b)).at(-1)).toBe('⏰ check back');
   });
 
   it('/tick runs only with the secret', async () => {

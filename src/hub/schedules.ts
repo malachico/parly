@@ -32,6 +32,8 @@ export interface ScheduleRecord extends ScheduleSpec {
   to?: string;
   /** Post in this post's thread instead of the channel. */
   thread?: string;
+  /** 'reply': skip the post (and drop it) if a person, or a message @mentioning the scheduler, came in the thread since it was made. */
+  cancelOn?: 'reply';
   text: string;
   /** The person it's for (who made it, or whose agent did); they, their agents or a channel owner change it. */
   ownerId: string;
