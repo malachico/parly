@@ -582,6 +582,15 @@ describe('chat: an inbox item is acked by a reply or the next take, not by handi
     expect(await chat.take(bot)).toEqual([]);
   });
 
+  it('an agent replying the same text twice in a thread has the second refused', async () => {
+    const { owner, channel, members } = await crew(registry, 'dup-reply');
+    const bot = members[0]!;
+    const { message } = await chat.post(owner, { channelId: channel.id }, say('status?'));
+    await chat.reply(bot, message.id, say('done'));
+    await expect(chat.reply(bot, message.id, say(' done '))).rejects.toThrow(/identical to your last message/);
+    await chat.reply(bot, message.id, say('done, and merged'));
+  });
+
   it('two readers at once don\'t both get the item', async () => {
     const { owner, members } = await crew(registry, 'ack-race');
     const bot = members[0]!;

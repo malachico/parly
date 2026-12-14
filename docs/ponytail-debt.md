@@ -107,6 +107,7 @@ the total is derived, not written down, so two PRs can change this file without 
 - `no-trigger` the newest 50 channel messages after it; a reply buried under more than that is missed
 - scans the latest messages of the 30 most recent conversations; a search index if people need more
 - covers page, readThread and search only; public pages, inbox/take and cloud-agent context still see older messages. Filter those too if the 30 days must be airtight.
+- scans the newest 20 only; an own message further back is not compared. Keep a last-text per sender if repeats slip past.
 - at most 10 raw pages of 200, newest back; an un-backfilled channel is rare and this is a debugging view.
 
 ## `src/chat/push.ts`

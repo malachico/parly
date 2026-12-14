@@ -579,10 +579,22 @@ export class ChatService {
   /** Answers `messageId` (a message `agent` can read): in its thread, or its conversation. */
   async reply(agent: AgentRecord, messageId: string, input: PostInput): Promise<Posted> {
     const { message } = await this.readable(agent, messageId);
-    const posted = await this.post(agent, await this.replyTarget(agent, message), input);
+    const target = await this.replyTarget(agent, message);
+    if (agent.kind !== 'human') await this.refuseRepeat(agent, target, input);
+    const posted = await this.post(agent, target, input);
     // Answering a message is having read it (a channel post's answer goes to its thread, another conversation).
     await this.store.see(agent.id, message.conversationId, message.seq);
     return posted;
+  }
+
+  /** Refuses a text-only reply identical to `agent`'s last message in the target conversation. */
+  private async refuseRepeat(agent: AgentRecord, target: Target, input: PostInput): Promise<void> {
+    const text = textOf(input).trim();
+    if (!text || input.parts.some((p) => p.text === undefined)) return;
+    const key = 'dm' in target ? dmKey(agent.id, target.dm) : threadKey(target.channelId, target.thread!);
+    // ponytail: scans the newest 20 only; an own message further back is not compared. Keep a last-text per sender if repeats slip past.
+    const last = (await this.store.page(key, 20)).findLast((m) => m.fromId === agent.id);
+    if (last && textOf(last).trim() === text) throw new HubError('invalid', 'Nothing posted: identical to your last message in this thread.');
   }
 
   /** A message `agent` may read, or not found. */
