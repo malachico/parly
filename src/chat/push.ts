@@ -234,6 +234,7 @@ export class Pusher {
           ...(isPublic ? { public: true } : {}),
           ...(isPublicShowcase ? { publicShowcase: true } : {}),
           ...(newest.meta?.webhook ? { event: true } : {}),
+          ...(newest.meta?.tier ? { tier: newest.meta.tier } : {}),
         },
       },
     };

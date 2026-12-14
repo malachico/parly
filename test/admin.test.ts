@@ -57,13 +57,16 @@ describe('admin dashboard API', () => {
     expect((await call(adminToken, 'GET', '/admin/connect-clients')).json).toEqual({ shown: { grok: true, zed: false } });
   });
 
-  it('has no flag routes: the features they gated are always on', async () => {
-    // Raw fetch: an unknown route's 404 body isn't JSON.
-    const status = async (token: string, method: string, path: string) =>
-      (await fetch(`${hubUrl}${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(method === 'GET' ? {} : { body: '{"threadTasks":true}' }) })).status;
-    expect(await status(sender.owner.token, 'GET', '/flags')).toBe(404);
-    expect(await status(adminToken, 'GET', '/admin/flags')).toBe(404);
-    expect(await status(adminToken, 'PATCH', '/admin/flags')).toBe(404);
+  it('lets super admins turn feature flags on and off, and nobody else see them', async () => {
+    expect((await call(sender.owner.token, 'GET', '/admin/flags')).status).toBe(404);
+    expect((await call(sender.owner.token, 'POST', '/admin/flags', { key: 'model-routing', on: true })).status).toBe(404);
+    expect((await call(adminToken, 'GET', '/admin/flags')).json).toEqual({ flags: [{ key: 'model-routing', description: expect.any(String), on: false }] });
+    expect((await call(adminToken, 'POST', '/admin/flags', { key: 'no-such-flag', on: true })).status).toBe(400);
+    expect((await call(adminToken, 'POST', '/admin/flags', { key: 'model-routing', on: 'yes' })).status).toBe(400);
+    expect((await call(adminToken, 'POST', '/admin/flags', { key: 'model-routing', on: true })).json).toMatchObject({ flags: [{ key: 'model-routing', on: true }] });
+    expect((await call(adminToken, 'GET', '/admin/flags')).json).toMatchObject({ flags: [{ key: 'model-routing', on: true }] });
+    await call(adminToken, 'POST', '/admin/flags', { key: 'model-routing', on: false });
+    expect((await call(adminToken, 'GET', '/admin/flags')).json).toMatchObject({ flags: [{ key: 'model-routing', on: false }] });
   });
 
   it('is invisible to everyone but super admins', async () => {
@@ -116,7 +119,7 @@ describe('admin dashboard API', () => {
     expect((await act(sender.agent.id, 'check')).status).toBe(400);
 
     const log = (await call(adminToken, 'GET', '/admin/log')).json as unknown as { action: string; targetId: string; adminEmail: string }[];
-    expect(log.map((e) => e.action).sort()).toEqual(['archive', 'restore', 'revoke-token']);
+    expect(log.map((e) => e.action).filter((a) => a !== 'flag').sort()).toEqual(['archive', 'restore', 'revoke-token']);
     expect(log.every((e) => e.adminEmail === 'root@admin.test')).toBe(true);
     expect(log.find((e) => e.action === 'revoke-token')!.targetId).toBe(sender.agent.id);
   });

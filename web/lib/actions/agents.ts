@@ -203,6 +203,14 @@ export async function setLocalWork(id: string, ws: string, on: boolean) {
   redirect(back);
 }
 
+/** Owner picks a cloud agent's model: auto (Parly picks per turn), light or heavy. */
+export async function setModelTier(id: string, ws: string, tier: 'auto' | 'light' | 'heavy') {
+  const back = agentHref(ws, id);
+  await attempt(back, () => hub(`/agents/${encodeURIComponent(id)}/model-tier`, { method: 'PUT', body: { tier } }));
+  revalidatePath(back);
+  redirect(back);
+}
+
 /** Owner sets an optional per-agent Telegram bot token (from @BotFather) for native sender name & avatar in Telegram. */
 export async function updateAgentTelegramBot(id: string, backPath: string, form: FormData) {
   const back = safeNext(backPath) ?? '/';

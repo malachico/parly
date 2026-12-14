@@ -8,6 +8,7 @@ import { isSuperAdmin } from '../lib/admin.js';
 import { sessionHash, signViewAs, VIEW_AS_TTL_MS } from '../lib/viewAs.js';
 import type { AgentRecord, WorkspaceRecord } from '../registry/types.js';
 import { AdminStore } from './store.js';
+import { FLAGS, isFlagKey, type FlagKey } from './flags.js';
 import { CREDIT_MICROS } from '../lib/plans.js';
 
 /**
@@ -23,7 +24,7 @@ const SCAN_LIMIT = 10_000;
 /** 1,000,000 credits = $10k; guards a few typed zeros too many. */
 const MAX_ADMIN_CREDITS = 1_000_000;
 
-export type AdminAction = 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan' | 'workspace-credits' | 'view-as' | 'voucher-create' | 'voucher-disable';
+export type AdminAction = 'archive' | 'restore' | 'revoke-token' | 'check' | 'plan' | 'workspace-plan' | 'workspace-credits' | 'view-as' | 'voucher-create' | 'voucher-disable' | 'flag';
 
 /** A person asking for a client the Connect page doesn't offer yet (POST /client-requests). */
 export interface ClientRequest {
@@ -409,6 +410,20 @@ export class Admin {
     if (!/^[a-z0-9-]{1,40}$/.test(key)) throw new HubError('invalid', 'client must be a client key');
     await this.store.setConnectShown(key, shown);
     return this.connectClients();
+  }
+
+  /** Feature flags: each one's description and whether it's on. */
+  async flags(): Promise<{ key: FlagKey; description: string; on: boolean }[]> {
+    const on = await this.hub.flags.all();
+    return (Object.keys(FLAGS) as FlagKey[]).map((key) => ({ key, description: FLAGS[key], on: on[key] === true }));
+  }
+
+  /** Turns a feature flag on or off (logged). */
+  async setFlag(actor: AgentRecord, key: string, on: boolean): Promise<{ key: FlagKey; description: string; on: boolean }[]> {
+    if (!isFlagKey(key)) throw new HubError('invalid', `flag must be one of ${Object.keys(FLAGS).join(', ')}`);
+    await this.hub.flags.set(key, on);
+    await this.log(actor, 'flag', { id: key, name: key }, on ? 'on' : 'off');
+    return this.flags();
   }
 
   /** The latest admin actions, newest first. */

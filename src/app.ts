@@ -160,6 +160,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         composio,
         github,
         githubInstalls: { forOwner: async (ownerId) => hub.githubInstalls?.forOwner(ownerId) },
+        flags: (key) => hub.flags.on(key),
         appAccounts: { label: (ownerId, list) => hub.appAccounts.label(ownerId, list) },
         publicTurnLimiter: new RateLimiter(config.publicTurnLimitPerHour, 60 * 60 * 1000, 'public showcase turns'),
         publicDailyCeilingMicros: Math.round(config.publicDailySpendCeilingUsd * 1_000_000),
@@ -298,7 +299,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
       hub.chat.graphChannelDelayMs = config.graphChannelQuietMinutes * 60_000;
       if (config.graphThreadQuietMinutes > 0) hub.chat.graphThreadDelayMs = config.graphThreadQuietMinutes * 60_000;
     }
-    if (config.channelRouter && !config.channelRouterModel.startsWith('gemini-decision')) hub.chat.route = vertexRouter({ ...config.vertex, model: config.channelRouterModel, accessToken: cloudToken });
+    if (config.channelRouter && !config.channelRouterModel.startsWith('gemini-decision')) hub.chat.route = vertexRouter({ ...config.vertex, model: config.channelRouterModel, accessToken: cloudToken, withTier: () => hub.flags.on('model-routing') });
   }
   // Internal context-graph search: BM25 with Atlas Search (exact-word without), fused with vector hits when Vertex and an Atlas vector index are there.
   const emb = config.contextGraphEmbedding;

@@ -1,5 +1,7 @@
 import type { LlmUsage } from '../lib/llmCost.js';
 export { costMicros, type LlmUsage, type LlmPrices } from '../lib/llmCost.js';
+/** Who a metered call was for; a cloud agent's call also names its model and tier (model routing). */
+export type MeterAgent = { id: string; usage: LlmUsage; model?: string; tier?: 'light' | 'heavy' };
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '../db/types.js';
 import { CREDIT_MICROS, limitsOf, type Limits } from '../billing/billing.js';
@@ -263,7 +265,7 @@ export class LlmMeter {
   async add(
     ownerId: string,
     cost: number,
-    agent?: { id: string; usage: LlmUsage },
+    agent?: MeterAgent,
     period = periodOf(),
     /** personId: the human behind the call, when the payer is someone else (a workspace) — referrals reward them. */
     opts?: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string },
@@ -280,18 +282,18 @@ export class LlmMeter {
     // Only free turns count toward the hub-wide daily ceiling; a visitor on their own credits doesn't.
     if (opts?.publicShowcase && opts.freeOnly && cost > 0) writes.push(this.addPublicShowcaseSpend(cost));
     if (agent) {
-      writes.push(this.store.recordAgentUsage(agent.id, ownerId, period, micros, cost, agent.usage, updatedAt));
+      writes.push(this.store.recordAgentUsage(agent.id, ownerId, period, micros, cost, agent.usage, updatedAt, agent));
     }
     await Promise.all(writes);
   }
 
   /** With seat plans: a model call billed to its workspace (pricing §3); the agent's own stats as before. */
-  async addWs(wsId: string, cost: number, agent: { id: string; usage: LlmUsage }): Promise<void> {
+  async addWs(wsId: string, cost: number, agent: MeterAgent): Promise<void> {
     const micros = markedUpMicros(cost);
     const at = new Date();
     await Promise.all([
       micros > 0 ? this.store.spendWs(wsId, micros, at, undefined, agent.id) : undefined,
-      this.store.recordAgentUsage(agent.id, wsId, periodOf(at), micros, cost, agent.usage, at.toISOString()),
+      this.store.recordAgentUsage(agent.id, wsId, periodOf(at), micros, cost, agent.usage, at.toISOString(), agent),
     ]);
   }
 

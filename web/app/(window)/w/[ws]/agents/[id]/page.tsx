@@ -15,7 +15,7 @@ import { agentHref, botActivityHref, dmHref, triggersHref } from '@/lib/routes';
 import { hub, HubError, me, myConversations, type Agent, type AgentTrigger, type MyTools, type Schedule, type ScopedSkillView, type SkillSummaryView, type TriggerTypeGroup } from '@/lib/hub';
 import { ToolsSection, TriggersSection } from '@/components/ToolsSection';
 import { SkillsSection } from '@/components/SkillsSection';
-import { addSiblingAgent, checkConnection, makeConnectionCode, makeConnectionToken, removeAgentTelegramBot, removeWake, setArchived, setLocalWork, updateAgentTelegramBot, updateConnection, updateProfile, updateWake, wakeNow } from '@/lib/actions';
+import { addSiblingAgent, checkConnection, makeConnectionCode, makeConnectionToken, removeAgentTelegramBot, removeWake, setArchived, setLocalWork, setModelTier, updateAgentTelegramBot, updateConnection, updateProfile, updateWake, wakeNow } from '@/lib/actions';
 import { hermesConnectCommand, openclawConnectCommand, pairingPrompt } from '@/lib/connect';
 import { HUB_PUBLIC_URL } from '@/lib/hub';
 import { readFlash } from '@/lib/actions/helpers';
@@ -319,6 +319,24 @@ export default async function AgentPage({ params, searchParams }: Props) {
               <form action={setLocalWork.bind(null, agent.id, ws, !agent.localWork)}>
                 <PendingButton className="btn-ghost">{agent.localWork ? 'Turn off' : 'Turn on'}</PendingButton>
               </form>
+            </section>
+          )}
+          {ownsBot && agent.cloud && !agent.archived && (
+            <section className="card space-y-2">
+              <h2 className="font-medium">Model</h2>
+              <p className="muted text-[13px]">
+                Auto lets Parly pick per turn: light for simple channel chatter, heavy for direct messages, @mentions and harder posts.
+                Light is cheaper but never falls back; heavy always uses the strongest model.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {(['auto', 'light', 'heavy'] as const).map((t) => (
+                  <form key={t} action={setModelTier.bind(null, agent.id, ws, t)}>
+                    <PendingButton className={(agent.modelTier ?? 'auto') === t ? 'btn-primary' : 'btn-ghost'}>
+                      {t === 'auto' ? 'Auto' : t === 'light' ? 'Light' : 'Heavy'}
+                    </PendingButton>
+                  </form>
+                ))}
+              </div>
             </section>
           )}
           {myMailbox && !agent.hosted && <WakeCard agent={agent} ws={ws} error={error} />}

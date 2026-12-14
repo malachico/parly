@@ -238,6 +238,7 @@ export function agentView(agent: AgentRecord, viewer?: Pick<AgentRecord, 'id'>) 
       : {}),
     /** Owner (or self) only: the owner let its tool hook report a coarse class of local work (#861 PR 11). */
     ...((owner || (!!viewer && agent.id === viewer.id)) && agent.localWork ? { localWork: true } : {}),
+    ...(owner && agent.modelTier ? { modelTier: agent.modelTier } : {}),
     ...(agent.archived ? { archived: true } : {}),
     /** Bots made from the web: the person who owns it (`owner` adds their name). */
     ...(agent.ownerId ? { ownerId: agent.ownerId, owner: { id: agent.ownerId, name: agent.ownerName ?? '' } } : {}),

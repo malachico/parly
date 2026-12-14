@@ -38,6 +38,8 @@ export interface Agent {
   scheduler?: boolean;
   /** Owner or the agent only: it reports coarse work classes (editing files, running a command, reading files) from its local hook (#861). */
   localWork?: boolean;
+  /** Owner only: a cloud agent's pinned model (unset = auto). */
+  modelTier?: 'light' | 'heavy';
   /** Mailbox agents a Claude Code Routine, webhook, or Parly computer wakes when a message arrives (and waking works). */
   wakes?: boolean;
   /** Hosted agents hired on Parly: run on their own computer managed by the hub. */

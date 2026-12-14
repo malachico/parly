@@ -1146,6 +1146,18 @@ export class Registry {
     return target;
   }
 
+  /** Sets a cloud agent's model (auto | light | heavy; auto clears the pin). Only its owner. */
+  async setModelTier(caller: AgentRecord, agentId: string, tier: 'auto' | 'light' | 'heavy'): Promise<AgentRecord> {
+    const target = await this.get(agentId);
+    if (!target) throw new HubError('not_found', `Agent ${agentId} not found`);
+    if (!target.ownerId || target.ownerId !== caller.id) throw new HubError('forbidden', "Only an agent's owner can change its model.");
+    if (target.archived) throw new HubError('forbidden', 'This bot is archived. Its owner can restore it.');
+    if (!target.cloud) throw new HubError('invalid', 'Only cloud agents have a model setting.');
+    target.modelTier = tier === 'auto' ? undefined : tier;
+    await this.agentStore.update(target.id, { modelTier: tier === 'auto' ? FieldValue.delete() : tier });
+    return target;
+  }
+
   /** Deletes the agent, and the agents it owns (they have no life of their own). */
   async unregister(agent: AgentRecord): Promise<void> {
     const ids = await this.agentStore.deleteAgent(agent.id, !agent.ownerId);

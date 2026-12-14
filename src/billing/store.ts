@@ -652,7 +652,16 @@ export class BillingStore {
     cost: number,
     u: { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number; thoughtsTokenCount?: number },
     updatedAt: string,
+    /** Model routing: the model on the row (its last), and per-tier call and cost counts. Model names have dots, so never a key. */
+    route?: { model?: string; tier?: 'light' | 'heavy' },
   ): Promise<void> {
+    const routed: Record<string, unknown> = {};
+    if (route?.model) routed.model = route.model;
+    if (route?.tier) {
+      routed.tier = route.tier;
+      routed[`${route.tier}Calls`] = FieldValue.increment(1);
+      routed[`${route.tier}Micros`] = FieldValue.increment(micros);
+    }
     await this.db
       .collection(AGENT_USAGE)
       // One row per payer: a person paying, then their company, splits the month. Legacy `${agentId}_${period}` rows keep their last payer.
@@ -670,6 +679,7 @@ export class BillingStore {
           micros: FieldValue.increment(micros),
           costMicros: FieldValue.increment(Math.max(0, cost)),
           updatedAt,
+          ...routed,
         },
         { merge: true },
       );

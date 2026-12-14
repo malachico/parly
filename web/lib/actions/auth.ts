@@ -157,6 +157,13 @@ export async function adminShowClient(client: string, shown: boolean) {
   redirect('/admin/clients');
 }
 
+/** Turns a feature flag on or off (super admins). */
+export async function adminSetFlag(key: string, on: boolean) {
+  await attempt('/admin/flags', () => hub('/admin/flags', { method: 'POST', body: { key, on } }));
+  revalidatePath('/admin/flags');
+  redirect('/admin/flags');
+}
+
 /** Comps a workspace (paid limits and seats, nothing billed) or sets it back to free, optionally with a grace date (seat plans, super admins). */
 export async function adminSetWorkspacePlan(agentId: string, wsId: string, form: FormData) {
   const back = adminAgentHref(agentId);

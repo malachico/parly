@@ -58,6 +58,18 @@ export function adminRouter(admin: Admin, billing: Billing, viewAsSecret?: Buffe
 
   router.get('/admin/connect-clients', json(async () => ({ shown: await admin.connectClients() })));
 
+  router.get('/admin/flags', json(async () => ({ flags: await admin.flags() })));
+
+  /** `{key, on}`: turns a feature flag on or off. */
+  router.post(
+    '/admin/flags',
+    json(async (req) => {
+      const { key, on } = (req.body ?? {}) as { key?: unknown; on?: unknown };
+      if (typeof on !== 'boolean') throw new HubError('invalid', 'on must be true or false');
+      return { flags: await admin.setFlag(agentOf(req)!, String(key ?? ''), on) };
+    }),
+  );
+
   /** `?limit=`: enqueues the next batch of the 90-day context graph backfill. Run by hand; resumes where it stopped. */
   router.post('/admin/graph/backfill', json(async (req) => admin.backfillGraph(num(req.query.limit))));
 

@@ -311,6 +311,8 @@ export class ChatService {
       conversation.kind === 'channel' && from.kind === 'human' && !input.to && recipients === heard && text && channel.attachedSkills?.length && isPublicWorkspace(workspace)
         ? await this.firstStepAgent(channel, agents)
         : undefined;
+    // Model routing: how hard the router judged the post (unset when it didn't run, so cloud agents take the heavy model).
+    let tier: 'light' | 'heavy' | undefined;
     // A room's turn is addressed already. Just a file: the router reads its name (it often says who it's for).
     if (this.route && agents.length > (from.kind === 'human' ? 1 : 0) && recipients === heard && !input.to) {
       // What was said just before: "2" or "yes" is an answer to whoever asked.
@@ -321,6 +323,7 @@ export class ChatService {
       // A router failure wakes everyone for a person. An agent's wakes the agents already in its thread (a short run
       // only), and none for a top-level post: chains stay narrow.
       // A person's bare file the router can't place goes to one agent, not the whole room.
+      tier = picked?.tier;
       let wake = picked ?? (from.kind === 'human' ? (text ? undefined : []) : fallback);
       // A person is never left unheard: if the router picks nobody, one agent gets it (theirs if they have one here).
       // A kickoff already covers it.
@@ -336,7 +339,7 @@ export class ChatService {
 
     // Narrowed (by its mentions or the router): it's only in the inbox of the agents it's for.
     const forAgents = recipients !== heard ? recipients.filter((a) => a.kind !== 'human').map((a) => a.id) : undefined;
-    const stored = await this.store.append(conversation, this.newMessage(from, input, addressed, forAgents, quote), join, await skills);
+    const stored = await this.store.append(conversation, this.newMessage(from, tier ? { ...input, meta: { ...input.meta, tier } } : input, addressed, forAgents, quote), join, await skills);
     if (stored.created) {
       changed({ conversationId: stored.message.conversationId, channelId: stored.conversation.channelId, participants: stored.conversation.participants });
       await this.handOut(stored.message, recipients, from);

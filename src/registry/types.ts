@@ -188,6 +188,11 @@ export interface AgentRecord {
    * local work the agent is doing (`POST /agents/me/activity`): a class only, never a path or a command. Off unless set.
    */
   localWork?: boolean;
+  /**
+   * Cloud agents, set by the owner only: which model its turns run on when the admin flag 'model-routing' is on.
+   * Unset = auto (the channel router picks light or heavy; DMs and @mentions are heavy). A pin to light never escalates.
+   */
+  modelTier?: 'light' | 'heavy';
   /** Mailbox bots: how the hub wakes the agent when a message arrives while it isn't listening (see src/hub/wake.ts). */
   wake?: WakeRecord;
   /**

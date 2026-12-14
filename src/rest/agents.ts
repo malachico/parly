@@ -379,6 +379,18 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     }),
   );
 
+  /** The owner sets a cloud agent's model (`{tier: 'auto' | 'light' | 'heavy'}`); used when model routing is on. */
+  router.put(
+    '/agents/:id/model-tier',
+    requireAgent,
+    json(async (req) => {
+      const tier = ((req.body ?? {}) as Record<string, unknown>).tier;
+      if (tier !== 'auto' && tier !== 'light' && tier !== 'heavy') throw new HubError('invalid', 'tier must be auto, light or heavy');
+      const agent = await hub.registry.setModelTier(agentOf(req)!, String(req.params.id), tier);
+      return { agent: agentView(agent, agentOf(req)) };
+    }),
+  );
+
   /** A new avatar for yourself: `{avatar}` is a seed you picked (the web shows candidates); without it, a random one. */
   router.post(
     '/agents/me/avatar',

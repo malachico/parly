@@ -12,7 +12,13 @@ interface RouteCandidate {
  * Which of `candidates` a channel post (that names none of them) is for: their ids, or none. `undefined` when it can't
  * tell (an error, no answer in time): then everyone is woken, as without a router.
  */
-export type Route = (text: string, candidates: RouteCandidate[], from?: { name: string; agent: boolean }, recent?: { name: string; text: string }[]) => Promise<string[] | undefined>;
+export type Route = (text: string, candidates: RouteCandidate[], from?: { name: string; agent: boolean }, recent?: { name: string; text: string }[]) => Promise<Picked | undefined>;
+
+/** The router's pick; with model routing on, also how hard the post is (`light` turns run on a cheaper model). */
+export type Picked = string[] & { tier?: 'light' | 'heavy' };
+
+const TIER_LINE =
+  'Also say how hard answering it is, as tier: "light" for a quick answer, a lookup, a short reply or a simple single step; "heavy" for coding, planning, multi-step tool work, careful writing or anything unclear. When unsure, heavy.';
 
 /** How long a post waits for the router before waking everyone: it runs before the post is stored, so it's send latency. */
 const ROUTE_TIMEOUT_MS = 800;
@@ -22,10 +28,15 @@ const ROUTE_TIMEOUT_MS = 800;
  * agents' names, roles and jobs, instead of every agent spending a model call to pass.
  * ponytail: Flash until Jev (TypeSafe's decision model) has access; same `Route`, swap the call.
  */
-export function vertexRouter(opts: { project: string; location: string; model: string; accessToken?: () => Promise<string>; fetchImpl?: typeof fetch; timeoutMs?: number }): Route {
+export function vertexRouter(opts: { project: string; location: string; model: string; accessToken?: () => Promise<string>; fetchImpl?: typeof fetch; timeoutMs?: number; withTier?: () => Promise<boolean> }): Route {
   return async (text, candidates, from, recent) => {
-    const prompt = routePrompt(text, candidates, from, recent);
     const started = Date.now();
+    // Model routing (feature flag): the same call also returns a tier. Off: prompt and schema exactly as before.
+    const withTier = opts.withTier ? await opts.withTier().catch(() => false) : false;
+    const prompt = withTier ? `${routePrompt(text, candidates, from, recent)}\n\n${TIER_LINE}` : routePrompt(text, candidates, from, recent);
+    const schema = withTier
+      ? { type: 'OBJECT', properties: { agents: { type: 'ARRAY', items: { type: 'STRING' } }, tier: { type: 'STRING', enum: ['light', 'heavy'] } }, required: ['agents', 'tier'] }
+      : { type: 'OBJECT', properties: { agents: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['agents'] };
     try {
       const out = await generate({
         project: opts.project,
@@ -34,7 +45,7 @@ export function vertexRouter(opts: { project: string; location: string; model: s
         prompt,
         // A pick, not an essay: little thinking (this is a step before anyone answers).
         thinkingLevel: 'low',
-        schema: { type: 'OBJECT', properties: { agents: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['agents'] },
+        schema,
         timeoutMs: opts.timeoutMs ?? ROUTE_TIMEOUT_MS,
         accessToken: opts.accessToken,
         fetchImpl: opts.fetchImpl,
@@ -43,11 +54,13 @@ export function vertexRouter(opts: { project: string; location: string; model: s
         console.error(`channel route: ${opts.model} answered HTTP ${out.status} in ${Date.now() - started}ms`);
         return undefined;
       }
-      const parsed = JSON.parse(out.text || '') as { agents?: unknown };
+      const parsed = JSON.parse(out.text || '') as { agents?: unknown; tier?: unknown };
       if (!Array.isArray(parsed.agents)) return undefined;
       const known = new Set(candidates.map((c) => c.id));
-      const picked = parsed.agents.filter((id): id is string => typeof id === 'string' && known.has(id));
+      const picked: Picked = parsed.agents.filter((id): id is string => typeof id === 'string' && known.has(id));
       logPick(opts.model, picked, candidates, started, from);
+      // Anything but an explicit light is heavy.
+      if (withTier) picked.tier = parsed.tier === 'light' ? 'light' : 'heavy';
       return picked;
     } catch (err) {
       console.error(`channel route: no pick in ${Date.now() - started}ms (${(err as Error).name}), everyone wakes`);

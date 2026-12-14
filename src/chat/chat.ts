@@ -121,7 +121,7 @@ export interface MessageDoc {
   /** Channel posts: whether the thread is marked as done, so `page()` can filter `threads=open|done` in the query. */
   done?: boolean;
   /** `webhook`: posted by a channel's incoming webhook (an outside service) as the person who made it. */
-  meta?: { roomThread?: string; agent?: string; webhook?: { id: string; name: string }; scheduled?: boolean; skills?: SkillShown[]; system?: boolean };
+  meta?: { roomThread?: string; agent?: string; webhook?: { id: string; name: string }; scheduled?: boolean; skills?: SkillShown[]; system?: boolean; tier?: 'light' | 'heavy' };
   /** Its copies in Slack (the Slack bridge): where it was written, or where the bridge posted it. */
   slack?: SlackCopy[];
   /** Its copies in Telegram (the Telegram bridge): where it was written, or where the bridge posted it. */

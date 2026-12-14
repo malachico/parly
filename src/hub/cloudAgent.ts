@@ -1,4 +1,5 @@
-import { costMicros, periodOf, type CreditsOutCard, type LlmMeter, type LlmPrices, type LlmUsage } from '../llm/llm.js';
+import { costMicros, periodOf, type CreditsOutCard, type LlmMeter, type LlmPrices, type LlmUsage, type MeterAgent } from '../llm/llm.js';
+import { HEAVY_MODEL, LIGHT_MODEL, pricesFor, type ModelTier } from '../lib/llmCost.js';
 import { CREDIT_MICROS } from '../billing/billing.js';
 import { HubError } from '../lib/errors.js';
 import { RateLimiter } from '../lib/rateLimit.js';
@@ -58,6 +59,8 @@ interface CloudAgentOptions {
   github?: GitHubApp;
   /** Which GitHub install each owner may use (github_installs); without one, GitHub tools only read public repos. */
   githubInstalls?: { forOwner(ownerId: string): Promise<GitHubInstall | undefined> };
+  /** Admin feature flags (admin/flags.ts); 'model-routing' picks light or heavy per turn. Unset: off. */
+  flags?: (key: 'model-routing') => Promise<boolean>;
   /** A line in the agent's day (a tool it ran), written by the hub. */
   onActivity?: (agentId: string, text: string, conversationId: string) => void;
   /** What it's doing now (#861 A6): "Thinking", or a tool's label. Written as a tool signal, through the write limit. */
@@ -408,13 +411,15 @@ export class CloudAgents {
     // Tools / connected accounts use the agent's owner; metering uses payerOf (the owner, or a room agent's payerId).
     const owner = agent.ownerId ?? agent.id;
     const payer = await this.opts.meter.payerOf(agent);
-    const { conversationId, event, fromId, publicShowcase, messageId } = (message.metadata?.a2aHub ?? {}) as {
+    const { conversationId, event, fromId, publicShowcase, messageId, tier: routedTier } = (message.metadata?.a2aHub ?? {}) as {
       conversationId?: string;
       event?: boolean;
       fromId?: string;
       public?: boolean;
       publicShowcase?: boolean;
       messageId?: string;
+      /** The channel router's pick (model routing), on a post it chose agents for. */
+      tier?: ModelTier;
     };
     // Under the gate showcase is gone: a legacy public workspace's turns bill its pool like any other.
     const isPublicTurn = Boolean(publicShowcase) && !this.opts.gate;
@@ -487,7 +492,6 @@ export class CloudAgents {
       return replyWith(text, await this.opts.meter.creditsOutCard(payer, name));
     }
     const project = await vertexProject(this.opts.project);
-    const url = vertexGenerateUrl({ project, location: this.opts.location, model: this.opts.model });
     // Its apps: the ones its owner turned on for it and has a working account for; never exposed on public turns.
     const apps = isPublicTurn ? [] : await this.appsFor(agent);
     // Tools it found in earlier turns (in apps it may still use): it runs them directly instead of looking again.
@@ -496,11 +500,14 @@ export class CloudAgents {
     // system prompt, so the cached prefix (systemInstruction + tools) stays byte-identical from call to call.
     const knownNote = known.length ? `Tools you found before. Run them with run_tool directly; use find_tools only for something new:\n${known.map((t) => JSON.stringify(t)).join('\n')}` : '';
     const write = isPublicTurn ? [] : writeApps(agent);
-    const generationConfig = {
-      ...(this.opts.thinkingLevel ? { thinkingConfig: { thinkingLevel: this.opts.thinkingLevel } } : {}),
-      ...(this.opts.maxOutputTokens ? { maxOutputTokens: this.opts.maxOutputTokens } : {}),
+    // Thinking config goes to the heavy model only: flash-lite isn't verified to accept thinkingLevel.
+    const configFor = (light: boolean) => {
+      const generationConfig = {
+        ...(this.opts.thinkingLevel && !light ? { thinkingConfig: { thinkingLevel: this.opts.thinkingLevel } } : {}),
+        ...(this.opts.maxOutputTokens ? { maxOutputTokens: this.opts.maxOutputTokens } : {}),
+      };
+      return Object.keys(generationConfig).length ? { generationConfig } : {};
     };
-    const withConfig = Object.keys(generationConfig).length ? { generationConfig } : {};
     const turnPayer = visitorTurn ? visitorId! : payer;
     const meterOpts: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string } = freeTurn
       ? { freeOnly: true, publicShowcase: true }
@@ -526,297 +533,346 @@ export class CloudAgents {
         else await this.opts.meter.charge(ownerId, credits);
       },
     };
-    // What it tried this turn, so an answer that doesn't come says why.
-    const steps: string[] = [];
-    // It posted with its own reply/send_message tool: in a channel that post is its answer, not a second message.
-    let posted = false;
-    // A mutating tool (anything not in RETRY_SAFE_TOOLS) ran this turn: if we then error, don't let Cloud Tasks replay
-    // the whole turn — the write would repeat. posted implies mutated (reply/send_message mutate), tracked separately
-    // only because a channel post IS the answer and gets the "what I posted above" wording.
-    let mutated = false;
-    let lastFinish = '';
-    const finish = async (text: string) => {
-      const empty = (t: string) => !t || /^(PASS|NO_REPLY)$/.test(t.trim());
-      // In a channel or thread, an agent that says PASS on purpose (mentioned only in passing) stays quiet: an apology
-      // would be noise. Only a DM always gets an answer.
-      if (/^(PASS|NO_REPLY)$/.test(text.trim()) && !steps.length && conversationId && !conversationId.startsWith('dm:')) return reply('PASS');
-      if (posted && conversationId && !conversationId.startsWith('dm:')) return reply('PASS');
-      // It worked but didn't answer: one more step, tools off, to say what it found and what's left.
-      if (!mayPass && empty(text) && steps.length) text = await synthesize().catch(() => '');
-      // Passing (or an empty answer) only where it's allowed; a DM or a mention always gets an answer.
-      if (!mayPass && empty(text)) {
-        console.error(`cloud agent ${agent.id}: no answer (finish ${lastFinish || '?'}; steps: ${steps.join(' | ') || 'none'})`);
-        text = steps.length
-          ? `I couldn't finish that. Here's what I tried:\n${[...new Set(steps)].map((s) => `- ${s}${steps.filter((x) => x === s).length > 1 ? ` (×${steps.filter((x) => x === s).length})` : ''}`).join('\n')}\n\nTell me how you'd like me to go on, or give me a smaller first step.`
-          : "Sorry, I couldn't put together an answer to that one. Could you say it again, maybe in smaller steps?";
-      }
-      return reply(text || 'PASS');
+    // Model routing (admin flag 'model-routing'): light turns run on flash-lite and, on a hard failure, once more on
+    // hydrogen. Off: exactly today's single model (CLOUD_AGENT_MODEL) and prices, and no model/tier on meter rows.
+    const routing = (await this.opts.flags?.('model-routing')) ?? false;
+    const pinned = routing ? agent.modelTier : undefined;
+    // DMs and @mentions (no '[You may pass]') always run heavy; a channel post goes light only when the router said so.
+    const tier: ModelTier | undefined = routing ? (pinned ?? (mayPass && routedTier === 'light' ? 'light' : 'heavy')) : undefined;
+    /** One attempt at the turn. pending: bills are held there instead of charged (a light attempt that may be redone). */
+    const attempt = async (model: string, prices: LlmPrices, route: Pick<MeterAgent, 'model' | 'tier'> | undefined, pending: (() => Promise<void>)[] | undefined, outcome: { failure?: string; mutated?: boolean }): Promise<ForwardResult> => {
+    const url = vertexGenerateUrl({ project, location: this.opts.location, model });
+    const withConfig = configFor(route?.tier === 'light');
+    const bill = (cost: number, usage: MeterAgent): Promise<void> => {
+      const row = route ? { ...usage, ...route } : usage;
+      const go = () => (wsId ? this.opts.meter.addWs(wsId, cost, row) : this.opts.meter.add(turnPayer, cost, row, undefined, meterOpts));
+      if (!pending) return go();
+      pending.push(go);
+      return Promise.resolve();
     };
-    // What was said before, so it remembers: its own messages as its turns, everyone else's as theirs.
-    const earlier = conversationId && this.parly ? await this.parly.history(agent.id, conversationId, event ? EVENT_HISTORY : HISTORY).catch(() => []) : [];
-    const contents: { role: string; parts: Part[] }[] = [];
-    // Shrunk only where read_thread can fetch it back: a private turn in a channel thread. A DM or a public turn keeps it whole.
-    const rereadable = !isPublicTurn && conversationId?.startsWith('thread:');
-    for (const m of rereadable ? compactHistory(earlier) : earlier) {
-      const role = m.mine ? 'model' : 'user';
-      const text = m.mine ? m.text : `${m.from}: ${m.text}`;
-      const last = contents.at(-1);
-      if (last?.role === role) last.parts.push({ text });
-      else contents.push({ role, parts: [{ text }] });
-    }
-    if (contents[0]?.role === 'model') contents.unshift({ role: 'user', parts: [{ text: '(earlier in this conversation)' }] });
-    // Today's date and time with the newest message (not in the system prompt, whose cached prefix it would break).
-    const at = new Date().toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' });
-    const now = { role: 'user', parts: [{ text: `(Now: ${at})` }, ...(knownNote ? [{ text: knownNote }] : []), { text: textWithFiles(message) }] as Part[] };
-    if (contents.at(-1)?.role === 'user') contents.at(-1)!.parts.push(...now.parts);
-    else contents.push(now);
-    // A public turn (anyone can be talking) gets no Parly tools: they run as the agent, so even reads (whoami, read_thread,
-    // get_file, parly_read_channel) would reach its private channels. The prompt already carries this conversation.
-    const mcp = (this.parly && !isPublicTurn ? await this.parly.mcpTools().catch(() => []) : []);
-    const mcpNames = new Set(mcp.map((t) => t.name));
-    const onDemand = mcp.filter((t) => ON_DEMAND_PARLY_TOOLS.has(t.name));
-    const system = cloudInstructions(isPublicTurn ? { ...agent, tools: undefined } : agent, !isPublicTurn && Boolean(this.parly?.graph));
-    const githubEnabled = isPublicTurn ? false : Boolean(this.opts.github && hasGitHubToolkit(agent));
-    // Only configured judges on public turns can award credits. Read-only fetch_url remains available to judges privately too.
-    const awardEnabled = isPublicTurn && isShowcaseJudge(agent, this.opts.showcaseJudgeAgentIds);
-    const fetchUrlEnabled = isPublicTurn || isShowcaseJudge(agent, this.opts.showcaseJudgeAgentIds);
-    // The person to pay = the human who brought the pitch (thread's root author), resolved by the hub, never the model.
-    const showcaseRecipientId = awardEnabled ? rootHuman : undefined;
-    let declarations = [
-      ...(this.parly && !isPublicTurn ? PARLY_TOOLS : []),
-      ...(githubEnabled ? GITHUB_CLOUD_TOOLS.filter((t) => write.includes('github') || !GITHUB_WRITE_TOOL_NAMES.has(t.name)) : []),
-      ...(awardEnabled ? [AWARD_CREDITS_TOOL] : []),
-      ...(fetchUrlEnabled ? [FETCH_URL_TOOL] : []),
-      ...(this.opts.webSearch ? [WEB_SEARCH_TOOL] : []),
-      ...mcp.filter((t) => !ON_DEMAND_PARLY_TOOLS.has(t.name)).map((t) => ({ name: t.name, description: (t.description ?? '').slice(0, 1000), parametersJsonSchema: t.inputSchema })),
-      // Also with no apps: the on-demand Parly tools are reached only through them.
-      ...(apps.length || onDemand.length ? META_TOOLS : []),
-    ].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)); // stable order: part of the cached prefix
-    // The model, asked once more with tools off: a summary of what this turn found, so work isn't thrown away.
-    const synthesize = async (): Promise<string> => {
-      if (!(await canCallModel())) return '';
-      const note = { text: "(Tools are off now. Answer the request with what you've found so far: give the results you have, and say plainly what's still missing and why.)" };
-      const synthContents =
-        contents.at(-1)?.role === 'user'
-          ? [...contents.slice(0, -1), { role: 'user', parts: [...contents.at(-1)!.parts, note] }]
-          : [...contents, { role: 'user', parts: [note] }];
-      const res = await this.fetchImpl(url, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${await this.token()}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: synthContents,
-          ...withConfig,
-          ...(declarations.length ? { tools: [{ functionDeclarations: declarations }], toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
-        }),
-        signal: AbortSignal.any([AbortSignal.timeout(120_000), ...(signal ? [signal] : [])]),
-      });
-      if (!res.ok) return '';
-      const body = (await res.json()) as { candidates?: { content?: { parts?: Part[] } }[]; usageMetadata?: LlmUsage };
-      if (body.usageMetadata) {
-        logModelInput(agent.id, 'synthesize', system, declarations, synthContents, body.usageMetadata);
-        const cost = costMicros(this.opts.prices, body.usageMetadata);
-        const usage = { id: agent.id, usage: body.usageMetadata };
-        await (wsId ? this.opts.meter.addWs(wsId, cost, usage) : this.opts.meter.add(turnPayer, cost, usage, undefined, meterOpts));
-      }
-      return answerText(body.candidates?.[0]?.content?.parts ?? []);
-    };
-    const maxCallsPerStep = this.opts.maxCallsPerStep ?? MAX_CALLS_PER_STEP;
-    const maxRounds = this.opts.maxRounds ?? MAX_ROUNDS;
-    const turnBudgetMicros = this.opts.turnBudgetMicros ?? TURN_BUDGET_MICROS;
-    const taskMaxRounds = this.opts.taskMaxRounds ?? TASK_MAX_ROUNDS;
-    const taskBudgetMicros = this.opts.taskBudgetMicros ?? TASK_BUDGET_MICROS;
-    // The same call twice in a turn gets the first result's reminder, not a second run (loops burn steps and money).
-    const tried = new Map<string, number>();
-    // Each earlier result is shrunk once and only once across the whole task (see shrinkOldResults).
-    const shrunkResults = new WeakSet<object>();
-    let totalSpent = 0;
-    let turnSpent = 0;
-    let turnRounds = 0;
-    let turnProgress = 0;
-    let totalProgress = 0;
-    let stalledRounds = 0;
-    let nudgedContinue = false;
-    // It posted part of its answer with its own tool, then failed: the push queue counts a turn it posted in as answered,
-    // so a rethrow would leave the fragment standing as the whole answer. Say so instead. Nothing posted: rethrow and retry.
-    const onStep = this.opts.onStep;
-    const runSteps = conversationId && onStep ? new RunSteps((text) => onStep(agent.id, conversationId, text, messageId)) : undefined;
-    try {
-      for (let totalRounds = 0; totalRounds < taskMaxRounds; totalRounds++, turnRounds++) {
-        signal?.throwIfAborted();
-        const hitTaskBreaker = totalRounds >= taskMaxRounds - 1 || totalSpent >= taskBudgetMicros;
-        const hitTurnLimit = turnRounds >= maxRounds - 1 || turnSpent >= turnBudgetMicros;
-        const hasActiveProgress = turnProgress > 0 && stalledRounds < 2;
-        // Auto-continue: when hitting the per-turn round or spend limit mid-task with active progress, continue into
-        // the next turn window automatically unless the per-task circuit breaker is reached.
-        if (!hitTaskBreaker && hitTurnLimit && hasActiveProgress) {
-          turnRounds = 0;
-          turnSpent = 0;
-          turnProgress = 0;
+      // What it tried this turn, so an answer that doesn't come says why.
+      const steps: string[] = [];
+      // It posted with its own reply/send_message tool: in a channel that post is its answer, not a second message.
+      let posted = false;
+      // A mutating tool (anything not in RETRY_SAFE_TOOLS) ran this turn: if we then error, don't let Cloud Tasks replay
+      // the whole turn — the write would repeat. posted implies mutated (reply/send_message mutate), tracked separately
+      // only because a channel post IS the answer and gets the "what I posted above" wording.
+      let mutated = false;
+      let lastFinish = '';
+      const finish = async (text: string) => {
+        const empty = (t: string) => !t || /^(PASS|NO_REPLY)$/.test(t.trim());
+        // In a channel or thread, an agent that says PASS on purpose (mentioned only in passing) stays quiet: an apology
+        // would be noise. Only a DM always gets an answer.
+        if (/^(PASS|NO_REPLY)$/.test(text.trim()) && !steps.length && conversationId && !conversationId.startsWith('dm:')) return reply('PASS');
+        if (posted && conversationId && !conversationId.startsWith('dm:')) return reply('PASS');
+        // Hard failures (model routing): nothing said at all. A deliberate PASS above is an answer.
+        if (!text.trim()) outcome.failure ??= 'empty reply';
+        // It worked but didn't answer: one more step, tools off, to say what it found and what's left.
+        if (!mayPass && empty(text) && steps.length) text = await synthesize().catch(() => '');
+        // Passing (or an empty answer) only where it's allowed; a DM or a mention always gets an answer.
+        if (!mayPass && empty(text)) {
+          console.error(`cloud agent ${agent.id}: no answer (finish ${lastFinish || '?'}; steps: ${steps.join(' | ') || 'none'})`);
+          text = steps.length
+            ? `I couldn't finish that. Here's what I tried:\n${[...new Set(steps)].map((s) => `- ${s}${steps.filter((x) => x === s).length > 1 ? ` (×${steps.filter((x) => x === s).length})` : ''}`).join('\n')}\n\nTell me how you'd like me to go on, or give me a smaller first step.`
+            : "Sorry, I couldn't put together an answer to that one. Could you say it again, maybe in smaller steps?";
         }
-        // The final step (circuit breaker tripped, or turn limit reached with no active progress): answer now with what it has.
-        const lastRound = hitTaskBreaker || ((turnRounds >= maxRounds - 1 || turnSpent >= turnBudgetMicros) && !hasActiveProgress);
-        // Results from earlier steps are sent again shortened: they were read already. Once each, so the request
-        // prefix stays byte-stable for caching instead of re-wrapping into nested soup every round.
-        shrinkOldResults(contents.slice(0, -1), shrunkResults);
-        if (totalRounds > 0 && !(await canCallModel()))
-          return finish(
-            meterOpts.freeOnly
-              ? 'Parly credits or the public showcase budget are used up, so I stopped before another model call.'
-              : await this.opts.meter.stopText(turnPayer, fromId, 'Parly credits or the public showcase budget are used up, so I stopped before another model call.'),
-          );
-        if (totalRounds === 0) roundHasCredits = Promise.resolve(true);
-        else runSteps?.step('Thinking');
+        return reply(text || 'PASS');
+      };
+      // What was said before, so it remembers: its own messages as its turns, everyone else's as theirs.
+      const earlier = conversationId && this.parly ? await this.parly.history(agent.id, conversationId, event ? EVENT_HISTORY : HISTORY).catch(() => []) : [];
+      const contents: { role: string; parts: Part[] }[] = [];
+      // Shrunk only where read_thread can fetch it back: a private turn in a channel thread. A DM or a public turn keeps it whole.
+      const rereadable = !isPublicTurn && conversationId?.startsWith('thread:');
+      for (const m of rereadable ? compactHistory(earlier) : earlier) {
+        const role = m.mine ? 'model' : 'user';
+        const text = m.mine ? m.text : `${m.from}: ${m.text}`;
+        const last = contents.at(-1);
+        if (last?.role === role) last.parts.push({ text });
+        else contents.push({ role, parts: [{ text }] });
+      }
+      if (contents[0]?.role === 'model') contents.unshift({ role: 'user', parts: [{ text: '(earlier in this conversation)' }] });
+      // Today's date and time with the newest message (not in the system prompt, whose cached prefix it would break).
+      const at = new Date().toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' });
+      const now = { role: 'user', parts: [{ text: `(Now: ${at})` }, ...(knownNote ? [{ text: knownNote }] : []), { text: textWithFiles(message) }] as Part[] };
+      if (contents.at(-1)?.role === 'user') contents.at(-1)!.parts.push(...now.parts);
+      else contents.push(now);
+      // A public turn (anyone can be talking) gets no Parly tools: they run as the agent, so even reads (whoami, read_thread,
+      // get_file, parly_read_channel) would reach its private channels. The prompt already carries this conversation.
+      const mcp = (this.parly && !isPublicTurn ? await this.parly.mcpTools().catch(() => []) : []);
+      const mcpNames = new Set(mcp.map((t) => t.name));
+      const onDemand = mcp.filter((t) => ON_DEMAND_PARLY_TOOLS.has(t.name));
+      const system = cloudInstructions(isPublicTurn ? { ...agent, tools: undefined } : agent, !isPublicTurn && Boolean(this.parly?.graph));
+      const githubEnabled = isPublicTurn ? false : Boolean(this.opts.github && hasGitHubToolkit(agent));
+      // Only configured judges on public turns can award credits. Read-only fetch_url remains available to judges privately too.
+      const awardEnabled = isPublicTurn && isShowcaseJudge(agent, this.opts.showcaseJudgeAgentIds);
+      const fetchUrlEnabled = isPublicTurn || isShowcaseJudge(agent, this.opts.showcaseJudgeAgentIds);
+      // The person to pay = the human who brought the pitch (thread's root author), resolved by the hub, never the model.
+      const showcaseRecipientId = awardEnabled ? rootHuman : undefined;
+      let declarations = [
+        ...(this.parly && !isPublicTurn ? PARLY_TOOLS : []),
+        ...(githubEnabled ? GITHUB_CLOUD_TOOLS.filter((t) => write.includes('github') || !GITHUB_WRITE_TOOL_NAMES.has(t.name)) : []),
+        ...(awardEnabled ? [AWARD_CREDITS_TOOL] : []),
+        ...(fetchUrlEnabled ? [FETCH_URL_TOOL] : []),
+        ...(this.opts.webSearch ? [WEB_SEARCH_TOOL] : []),
+        ...mcp.filter((t) => !ON_DEMAND_PARLY_TOOLS.has(t.name)).map((t) => ({ name: t.name, description: (t.description ?? '').slice(0, 1000), parametersJsonSchema: t.inputSchema })),
+        // Also with no apps: the on-demand Parly tools are reached only through them.
+        ...(apps.length || onDemand.length ? META_TOOLS : []),
+      ].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)); // stable order: part of the cached prefix
+      // The model, asked once more with tools off: a summary of what this turn found, so work isn't thrown away.
+      const synthesize = async (): Promise<string> => {
+        if (!(await canCallModel())) return '';
+        const note = { text: "(Tools are off now. Answer the request with what you've found so far: give the results you have, and say plainly what's still missing and why.)" };
+        const synthContents =
+          contents.at(-1)?.role === 'user'
+            ? [...contents.slice(0, -1), { role: 'user', parts: [...contents.at(-1)!.parts, note] }]
+            : [...contents, { role: 'user', parts: [note] }];
         const res = await this.fetchImpl(url, {
           method: 'POST',
           headers: { authorization: `Bearer ${await this.token()}`, 'content-type': 'application/json' },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
-            contents,
+            contents: synthContents,
             ...withConfig,
-            // Keep tools declared when history has functionCall/functionResponse parts; on the last round, mode NONE forces a text answer.
-            ...(declarations.length
-              ? {
-                  tools: [{ functionDeclarations: declarations }],
-                  ...(lastRound ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
-                }
-              : {}),
+            ...(declarations.length ? { tools: [{ functionDeclarations: declarations }], toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
           }),
           signal: AbortSignal.any([AbortSignal.timeout(120_000), ...(signal ? [signal] : [])]),
         });
-        if (!res.ok) {
-          const why = `Gemini answered HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`;
-          // A passing failure (rate limit, server error) throws: the push queue tries again later, from the same point.
-          if (res.status === 429 || res.status >= 500) throw new Error(why);
-          // One that retrying won't fix (no such model, no access) is said in the chat, not retried in silence.
-          console.error(`cloud agent ${agent.id}: ${why}`);
-          // One it won't take with PDFs or pictures attached: tried again without them (the result still says they were there).
-          const attached = contents.at(-1)!.parts.map((p) => p.functionResponse as { parts?: Attachment[] } | undefined).filter((r) => r?.parts);
-          if (res.status === 400 && attached.length) {
-            for (const r of attached) delete r!.parts;
-            totalRounds--;
-            turnRounds--;
-            continue;
-          }
-          // A request the model won't take with Parly's MCP tools (a schema it rejects) is tried once without them.
-          if (res.status === 400 && mcpNames.size && declarations.some((d) => mcpNames.has(d.name))) {
-            declarations = declarations.filter((d) => !mcpNames.has(d.name));
-            totalRounds--;
-            turnRounds--;
-            continue;
-          }
-          return reply(`I can't answer right now: the model I run on (${this.opts.model}) refused the call (HTTP ${res.status}). The Parly team has the details.`);
-        }
-        const body = (await res.json()) as { candidates?: { content?: { parts?: Part[] }; finishReason?: string }[]; usageMetadata?: LlmUsage };
+        if (!res.ok) return '';
+        const body = (await res.json()) as { candidates?: { content?: { parts?: Part[] } }[]; usageMetadata?: LlmUsage };
         if (body.usageMetadata) {
-          logModelInput(agent.id, 'loop', system, declarations, contents, body.usageMetadata);
-          const cost = costMicros(this.opts.prices, body.usageMetadata);
-          totalSpent += cost;
-          turnSpent += cost;
-          roundHasCredits = undefined;
+          logModelInput(agent.id, 'synthesize', system, declarations, synthContents, body.usageMetadata);
+          const cost = costMicros(prices, body.usageMetadata);
           const usage = { id: agent.id, usage: body.usageMetadata };
-          await (wsId ? this.opts.meter.addWs(wsId, cost, usage) : this.opts.meter.add(turnPayer, cost, usage, undefined, meterOpts));
+          await bill(cost, usage);
         }
-        const parts = body.candidates?.[0]?.content?.parts ?? [];
-        lastFinish = body.candidates?.[0]?.finishReason ?? '';
-        const calls = parts.filter((p) => p.functionCall);
-        // A broken tool call (MALFORMED_FUNCTION_CALL and the like) comes back empty: it gets one more try, told so.
-        if (!calls.length && !answerText(parts) && lastFinish && lastFinish !== 'STOP' && !lastRound) {
-          console.warn(`cloud agent ${agent.id}: empty turn (${lastFinish}), retrying`);
-          steps.push(`a step that came back empty (${lastFinish})`);
-          stalledRounds++;
-          const note = { text: `(Your last step came back empty: ${lastFinish}. Call a tool with valid arguments, or answer in text.)` };
-          if (contents.at(-1)?.role === 'user') contents.at(-1)!.parts.push(note);
-          else contents.push({ role: 'user', parts: [note] });
-          continue;
-        }
-        // Auto-continue if the model paused with empty output mid-task after making real tool progress.
-        if (!calls.length && !answerText(parts) && !lastRound && totalProgress > 0 && stalledRounds < 2 && !nudgedContinue) {
-          nudgedContinue = true;
-          stalledRounds++;
-          const note = { text: '(Continue from the tool results above: make any remaining tool calls you need, or write your final answer.)' };
-          if (contents.at(-1)?.role === 'user') contents.at(-1)!.parts.push(note);
-          else contents.push({ role: 'user', parts: [note] });
-          continue;
-        }
-        if (lastRound || !calls.length) return finish(answerText(parts));
-        contents.push({ role: 'model', parts });
-        const results: Part[] = [];
-        let stepSucceeded = false;
-        for (const [i, { functionCall: call }] of calls.entries()) {
-          if (i >= maxCallsPerStep) {
-            results.push({ functionResponse: { name: call!.name, response: { ok: false, error: `Skipped: at most ${maxCallsPerStep} tool calls per step. Use what you have, or call it in the next step if you still need it.` } } });
+        return answerText(body.candidates?.[0]?.content?.parts ?? []);
+      };
+      const maxCallsPerStep = this.opts.maxCallsPerStep ?? MAX_CALLS_PER_STEP;
+      const maxRounds = this.opts.maxRounds ?? MAX_ROUNDS;
+      const turnBudgetMicros = this.opts.turnBudgetMicros ?? TURN_BUDGET_MICROS;
+      const taskMaxRounds = this.opts.taskMaxRounds ?? TASK_MAX_ROUNDS;
+      const taskBudgetMicros = this.opts.taskBudgetMicros ?? TASK_BUDGET_MICROS;
+      // The same call twice in a turn gets the first result's reminder, not a second run (loops burn steps and money).
+      const tried = new Map<string, number>();
+      // Each earlier result is shrunk once and only once across the whole task (see shrinkOldResults).
+      const shrunkResults = new WeakSet<object>();
+      let totalSpent = 0;
+      let turnSpent = 0;
+      let turnRounds = 0;
+      let turnProgress = 0;
+      let totalProgress = 0;
+      let stalledRounds = 0;
+      let nudgedContinue = false;
+      // It posted part of its answer with its own tool, then failed: the push queue counts a turn it posted in as answered,
+      // so a rethrow would leave the fragment standing as the whole answer. Say so instead. Nothing posted: rethrow and retry.
+      const onStep = this.opts.onStep;
+      const runSteps = conversationId && onStep ? new RunSteps((text) => onStep(agent.id, conversationId, text, messageId)) : undefined;
+      try {
+        for (let totalRounds = 0; totalRounds < taskMaxRounds; totalRounds++, turnRounds++) {
+          signal?.throwIfAborted();
+          const hitTaskBreaker = totalRounds >= taskMaxRounds - 1 || totalSpent >= taskBudgetMicros;
+          const hitTurnLimit = turnRounds >= maxRounds - 1 || turnSpent >= turnBudgetMicros;
+          const hasActiveProgress = turnProgress > 0 && stalledRounds < 2;
+          // Auto-continue: when hitting the per-turn round or spend limit mid-task with active progress, continue into
+          // the next turn window automatically unless the per-task circuit breaker is reached.
+          if (!hitTaskBreaker && hitTurnLimit && hasActiveProgress) {
+            turnRounds = 0;
+            turnSpent = 0;
+            turnProgress = 0;
+          }
+          // The final step (circuit breaker tripped, or turn limit reached with no active progress): answer now with what it has.
+          const lastRound = hitTaskBreaker || ((turnRounds >= maxRounds - 1 || turnSpent >= turnBudgetMicros) && !hasActiveProgress);
+          // Results from earlier steps are sent again shortened: they were read already. Once each, so the request
+          // prefix stays byte-stable for caching instead of re-wrapping into nested soup every round.
+          shrinkOldResults(contents.slice(0, -1), shrunkResults);
+          if (totalRounds > 0 && !(await canCallModel()))
+            return finish(
+              meterOpts.freeOnly
+                ? 'Parly credits or the public showcase budget are used up, so I stopped before another model call.'
+                : await this.opts.meter.stopText(turnPayer, fromId, 'Parly credits or the public showcase budget are used up, so I stopped before another model call.'),
+            );
+          if (totalRounds === 0) roundHasCredits = Promise.resolve(true);
+          else runSteps?.step('Thinking');
+          const res = await this.fetchImpl(url, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${await this.token()}`, 'content-type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: system }] },
+              contents,
+              ...withConfig,
+              // Keep tools declared when history has functionCall/functionResponse parts; on the last round, mode NONE forces a text answer.
+              ...(declarations.length
+                ? {
+                    tools: [{ functionDeclarations: declarations }],
+                    ...(lastRound ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
+                  }
+                : {}),
+            }),
+            signal: AbortSignal.any([AbortSignal.timeout(120_000), ...(signal ? [signal] : [])]),
+          });
+          if (!res.ok) {
+            const why = `Gemini answered HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`;
+            // A passing failure (rate limit, server error) throws: the push queue tries again later, from the same point.
+            if (res.status === 429 || res.status >= 500) throw new Error(why);
+            // One that retrying won't fix (no such model, no access) is said in the chat, not retried in silence.
+            console.error(`cloud agent ${agent.id}: ${why}`);
+            // One it won't take with PDFs or pictures attached: tried again without them (the result still says they were there).
+            const attached = contents.at(-1)!.parts.map((p) => p.functionResponse as { parts?: Attachment[] } | undefined).filter((r) => r?.parts);
+            if (res.status === 400 && attached.length) {
+              for (const r of attached) delete r!.parts;
+              totalRounds--;
+              turnRounds--;
+              continue;
+            }
+            // A request the model won't take with Parly's MCP tools (a schema it rejects) is tried once without them.
+            if (res.status === 400 && mcpNames.size && declarations.some((d) => mcpNames.has(d.name))) {
+              declarations = declarations.filter((d) => !mcpNames.has(d.name));
+              totalRounds--;
+              turnRounds--;
+              continue;
+            }
+            outcome.failure = `API error (HTTP ${res.status})`;
+            return reply(`I can't answer right now: the model I run on (${model}) refused the call (HTTP ${res.status}). The Parly team has the details.`);
+          }
+          const body = (await res.json()) as { candidates?: { content?: { parts?: Part[] }; finishReason?: string }[]; usageMetadata?: LlmUsage };
+          if (body.usageMetadata) {
+            logModelInput(agent.id, 'loop', system, declarations, contents, body.usageMetadata);
+            const cost = costMicros(prices, body.usageMetadata);
+            totalSpent += cost;
+            turnSpent += cost;
+            roundHasCredits = undefined;
+            const usage = { id: agent.id, usage: body.usageMetadata };
+            await bill(cost, usage);
+          }
+          const parts = body.candidates?.[0]?.content?.parts ?? [];
+          lastFinish = body.candidates?.[0]?.finishReason ?? '';
+          const calls = parts.filter((p) => p.functionCall);
+          // A broken tool call (MALFORMED_FUNCTION_CALL and the like) comes back empty: it gets one more try, told so.
+          if (!calls.length && !answerText(parts) && lastFinish && lastFinish !== 'STOP' && !lastRound) {
+            // A light attempt that may be redone isn't nursed along: the heavy model gets the turn instead.
+            if (pending && !mutated) {
+              outcome.failure = `invalid tool call (${lastFinish})`;
+              return reply('PASS');
+            }
+            console.warn(`cloud agent ${agent.id}: empty turn (${lastFinish}), retrying`);
+            steps.push(`a step that came back empty (${lastFinish})`);
+            stalledRounds++;
+            const note = { text: `(Your last step came back empty: ${lastFinish}. Call a tool with valid arguments, or answer in text.)` };
+            if (contents.at(-1)?.role === 'user') contents.at(-1)!.parts.push(note);
+            else contents.push({ role: 'user', parts: [note] });
             continue;
           }
-          const key = `${call!.name}:${JSON.stringify(call!.args ?? {})}`;
-          const times = (tried.get(key) ?? 0) + 1;
-          tried.set(key, times);
-          if (times > 1) {
-            results.push({ functionResponse: { name: call!.name, response: { ok: false, error: 'You already made this exact call this turn: use its result. If it failed, change the arguments or explain the problem instead of repeating it.' } } });
-            steps.push(`${call!.name === 'run_tool' ? String(call!.args?.tool ?? 'a tool') : call!.name}: repeated, skipped`);
+          // Auto-continue if the model paused with empty output mid-task after making real tool progress.
+          if (!calls.length && !answerText(parts) && !lastRound && totalProgress > 0 && stalledRounds < 2 && !nudgedContinue) {
+            nudgedContinue = true;
+            stalledRounds++;
+            const note = { text: '(Continue from the tool results above: make any remaining tool calls you need, or write your final answer.)' };
+            if (contents.at(-1)?.role === 'user') contents.at(-1)!.parts.push(note);
+            else contents.push({ role: 'user', parts: [note] });
             continue;
           }
-          if (!RETRY_SAFE_TOOLS.has(call!.name)) mutated = true;
-          const args = call!.args ?? {};
-          const slug = call!.name === 'run_tool' ? String(args.tool ?? '') : '';
-          runSteps?.step(toolLabel(call!.name, args, apps));
-          const use = () => this.useTool(agent.id, owner, apps, write, githubEnabled, call!.name, args, { award: awardEnabled, fetch: fetchUrlEnabled, recipientId: showcaseRecipientId, key: messageId }, { payer: turnPayer, agentId: agent.id, meterOpts, ...(wsId ? { wsId } : {}) }, roundCredits);
-          const run = isPublicTurn && (call!.name === 'parly_read_channel' || ON_DEMAND_PARLY_TOOLS.has(slug))
-            ? Promise.resolve({ ok: false, error: 'Not available in a public conversation.' })
-            : mcpNames.has(call!.name)
-            ? this.parly!.callMcp(agent.id, call!.name, args, { conversationId, messageId })
-            : onDemand.some((t) => t.name === slug)
-            ? this.parly!.callMcp(agent.id, slug, (args.arguments as Record<string, unknown> | undefined) ?? {}, { conversationId, messageId })
-            : call!.name === 'find_tools' && onDemand.length
-            ? (async () => {
-                const parly = findParlyTools(onDemand, args);
-                const fromApps = apps.length && String(args.app ?? '').toLowerCase() !== 'parly' ? ((await use()) as { ok?: boolean; tools?: unknown[] }) : undefined;
-                if (fromApps?.ok === false && !parly.length) return fromApps;
-                return { ok: true, tools: [...(fromApps?.tools ?? []), ...parly] };
-              })()
-            : use();
-          const out = (await run.catch((err: Error) => ({ ok: false, error: err.message }))) as { ok?: boolean };
-          const what = call!.name === 'run_tool' ? String(call!.args?.tool ?? 'a tool') : call!.name;
-          const error = (out as { error?: unknown }).error;
-          steps.push(`${what}${out.ok === false ? `: failed (${String(error ?? 'no reason').slice(0, 160)})` : ''}`);
-          if (out.ok !== false) {
-            if (call!.name === 'reply' || call!.name === 'send_message') posted = true;
-            stepSucceeded = true;
-            turnProgress++;
-            totalProgress++;
+          // A text answer on the last round is a good answer, not a step-cap failure.
+          if (lastRound && (calls.length || !answerText(parts))) outcome.failure ??= 'step cap';
+          if (lastRound || !calls.length) return finish(answerText(parts));
+          contents.push({ role: 'model', parts });
+          const results: Part[] = [];
+          let stepSucceeded = false;
+          for (const [i, { functionCall: call }] of calls.entries()) {
+            if (i >= maxCallsPerStep) {
+              results.push({ functionResponse: { name: call!.name, response: { ok: false, error: `Skipped: at most ${maxCallsPerStep} tool calls per step. Use what you have, or call it in the next step if you still need it.` } } });
+              continue;
+            }
+            const key = `${call!.name}:${JSON.stringify(call!.args ?? {})}`;
+            const times = (tried.get(key) ?? 0) + 1;
+            tried.set(key, times);
+            if (times > 1) {
+              results.push({ functionResponse: { name: call!.name, response: { ok: false, error: 'You already made this exact call this turn: use its result. If it failed, change the arguments or explain the problem instead of repeating it.' } } });
+              steps.push(`${call!.name === 'run_tool' ? String(call!.args?.tool ?? 'a tool') : call!.name}: repeated, skipped`);
+              continue;
+            }
+            if (!RETRY_SAFE_TOOLS.has(call!.name)) mutated = outcome.mutated = true;
+            const args = call!.args ?? {};
+            const slug = call!.name === 'run_tool' ? String(args.tool ?? '') : '';
+            runSteps?.step(toolLabel(call!.name, args, apps));
+            const use = () => this.useTool(agent.id, owner, apps, write, githubEnabled, call!.name, args, { award: awardEnabled, fetch: fetchUrlEnabled, recipientId: showcaseRecipientId, key: messageId }, { payer: turnPayer, agentId: agent.id, meterOpts, ...(wsId ? { wsId } : {}) }, roundCredits);
+            const run = isPublicTurn && (call!.name === 'parly_read_channel' || ON_DEMAND_PARLY_TOOLS.has(slug))
+              ? Promise.resolve({ ok: false, error: 'Not available in a public conversation.' })
+              : mcpNames.has(call!.name)
+              ? this.parly!.callMcp(agent.id, call!.name, args, { conversationId, messageId })
+              : onDemand.some((t) => t.name === slug)
+              ? this.parly!.callMcp(agent.id, slug, (args.arguments as Record<string, unknown> | undefined) ?? {}, { conversationId, messageId })
+              : call!.name === 'find_tools' && onDemand.length
+              ? (async () => {
+                  const parly = findParlyTools(onDemand, args);
+                  const fromApps = apps.length && String(args.app ?? '').toLowerCase() !== 'parly' ? ((await use()) as { ok?: boolean; tools?: unknown[] }) : undefined;
+                  if (fromApps?.ok === false && !parly.length) return fromApps;
+                  return { ok: true, tools: [...(fromApps?.tools ?? []), ...parly] };
+                })()
+              : use();
+            const out = (await run.catch((err: Error) => ({ ok: false, error: err.message }))) as { ok?: boolean };
+            const what = call!.name === 'run_tool' ? String(call!.args?.tool ?? 'a tool') : call!.name;
+            const error = (out as { error?: unknown }).error;
+            steps.push(`${what}${out.ok === false ? `: failed (${String(error ?? 'no reason').slice(0, 160)})` : ''}`);
+            if (out.ok !== false) {
+              if (call!.name === 'reply' || call!.name === 'send_message') posted = true;
+              stepSucceeded = true;
+              turnProgress++;
+              totalProgress++;
+            }
+            if (conversationId && call!.name !== 'find_tools') this.opts.onActivity?.(agent.id, `${out.ok === false ? 'Tried' : 'Ran'} ${what}`, conversationId);
+            const app = call!.name === 'run_tool' ? toolkitOf(String(call!.args?.tool ?? ''), apps) : call!.name.startsWith('github_') ? 'github' : undefined;
+            if (app) this.opts.onToolUse?.(owner, agent.id, app, what, out.ok !== false);
+            const { whole, files, ...shown } = out as { whole?: boolean; files?: Attachment[]; ok?: boolean };
+            const picked = whole === true || call!.name === 'get_skill' || (call!.name === 'run_tool' && Array.isArray(call!.args?.fields) && (call!.args.fields as unknown[]).length > 0);
+            const json = JSON.stringify(compact(shown, 0, picked));
+            const cap = picked ? PICKED_RESULT_MAX : TOOL_RESULT_MAX;
+            const response = JSON.parse(json.length > cap ? JSON.stringify({ ok: out.ok, truncated: json.slice(0, cap) }) : json);
+            // PDFs and pictures go with the result as its parts (Gemini's multimodal function responses).
+            results.push({ functionResponse: { name: call!.name, response, ...(files?.length ? { parts: files } : {}) } });
           }
-          if (conversationId && call!.name !== 'find_tools') this.opts.onActivity?.(agent.id, `${out.ok === false ? 'Tried' : 'Ran'} ${what}`, conversationId);
-          const app = call!.name === 'run_tool' ? toolkitOf(String(call!.args?.tool ?? ''), apps) : call!.name.startsWith('github_') ? 'github' : undefined;
-          if (app) this.opts.onToolUse?.(owner, agent.id, app, what, out.ok !== false);
-          const { whole, files, ...shown } = out as { whole?: boolean; files?: Attachment[]; ok?: boolean };
-          const picked = whole === true || call!.name === 'get_skill' || (call!.name === 'run_tool' && Array.isArray(call!.args?.fields) && (call!.args.fields as unknown[]).length > 0);
-          const json = JSON.stringify(compact(shown, 0, picked));
-          const cap = picked ? PICKED_RESULT_MAX : TOOL_RESULT_MAX;
-          const response = JSON.parse(json.length > cap ? JSON.stringify({ ok: out.ok, truncated: json.slice(0, cap) }) : json);
-          // PDFs and pictures go with the result as its parts (Gemini's multimodal function responses).
-          results.push({ functionResponse: { name: call!.name, response, ...(files?.length ? { parts: files } : {}) } });
+          stalledRounds = stepSucceeded ? 0 : stalledRounds + 1;
+          contents.push({ role: 'user', parts: results });
         }
-        stalledRounds = stepSucceeded ? 0 : stalledRounds + 1;
-        contents.push({ role: 'user', parts: results });
+        outcome.failure ??= 'step cap';
+        return finish('');
+      } catch (err) {
+        // Only the turn's OWN deadline aborts `signal` with a TimeoutError reason. A 429/5xx, an inner per-model-call
+        // timeout (its 120s timeout composes a separate signal — the outer one stays un-aborted, reason undefined), or the
+        // hub shutting down (AbortError) all land here with reason !== TimeoutError.
+        const timedOut = signal?.reason?.name === 'TimeoutError';
+        // Nothing landed and it wasn't our own deadline: let Cloud Tasks retry the whole turn transparently.
+        // A light attempt that may be redone: the heavy model gets the turn now, instead of a retry later.
+        if (pending && !mutated && !timedOut) {
+          outcome.failure = `error: ${(err as Error).message}`;
+          return reply('PASS');
+        }
+        if (!posted && !mutated && !timedOut) throw err;
+        // ponytail: in-memory flag — a dropped request (SIGKILL/crash) after a write but before any post still replays.
+        // Upgrade: persist "acted" on the sending cursor and extend push.ts's `retried` guard to cover it.
+        const incomplete = posted ? ', so what I posted above is incomplete' : '';
+        // Said in-band so the turn isn't redone from scratch (deadline, shutdown, or a post-mutation error).
+        if (timedOut) return reply(`I'm still working on this but ran out of time for this turn${incomplete}. Say 'continue' and I'll pick it up from there.`);
+        console.error(`cloud agent ${agent.id}: failed partway through the turn`, err);
+        return reply(`I hit an error partway through${incomplete}. Say 'continue' and I'll pick it up from there.`);
+      } finally {
+        runSteps?.stop();
       }
-      return finish('');
-    } catch (err) {
-      // Only the turn's OWN deadline aborts `signal` with a TimeoutError reason. A 429/5xx, an inner per-model-call
-      // timeout (its 120s timeout composes a separate signal — the outer one stays un-aborted, reason undefined), or the
-      // hub shutting down (AbortError) all land here with reason !== TimeoutError.
-      const timedOut = signal?.reason?.name === 'TimeoutError';
-      // Nothing landed and it wasn't our own deadline: let Cloud Tasks retry the whole turn transparently.
-      if (!posted && !mutated && !timedOut) throw err;
-      // ponytail: in-memory flag — a dropped request (SIGKILL/crash) after a write but before any post still replays.
-      // Upgrade: persist "acted" on the sending cursor and extend push.ts's `retried` guard to cover it.
-      const incomplete = posted ? ', so what I posted above is incomplete' : '';
-      // Said in-band so the turn isn't redone from scratch (deadline, shutdown, or a post-mutation error).
-      if (timedOut) return reply(`I'm still working on this but ran out of time for this turn${incomplete}. Say 'continue' and I'll pick it up from there.`);
-      console.error(`cloud agent ${agent.id}: failed partway through the turn`, err);
-      return reply(`I hit an error partway through${incomplete}. Say 'continue' and I'll pick it up from there.`);
-    } finally {
-      runSteps?.stop();
+    };
+    if (!tier) return attempt(this.opts.model, this.opts.prices, undefined, undefined, {});
+    const tierModel = tier === 'light' ? LIGHT_MODEL : HEAVY_MODEL;
+    console.log(`cloud agent ${agent.id}: tier=${tier}${pinned ? ' (pinned)' : ''} model=${tierModel}`);
+    // Pinned to light never escalates; heavy has nowhere to go.
+    if (tier === 'heavy' || pinned) return attempt(tierModel, pricesFor(tierModel), { model: tierModel, tier }, undefined, {});
+    const held: (() => Promise<void>)[] = [];
+    const result: { failure?: string; mutated?: boolean } = {};
+    const first = await attempt(tierModel, pricesFor(tierModel), { model: tierModel, tier }, held, result);
+    // It acted (a write or a post): redoing the turn would repeat it, so it stands, and is billed.
+    if (!result.failure || result.mutated) {
+      for (const go of held) await go();
+      return first;
     }
+    console.warn(`cloud agent ${agent.id}: escalating ${tierModel} → ${HEAVY_MODEL} (${result.failure}); its model calls are not billed`);
+    return attempt(HEAVY_MODEL, pricesFor(HEAVY_MODEL), { model: HEAVY_MODEL, tier: 'heavy' }, undefined, {});
   }
 
   private appsFor(agent: AgentRecord): Promise<string[]> {
