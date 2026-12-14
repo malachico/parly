@@ -151,7 +151,7 @@ export class Admin {
   }
 
   /**
-   * Comps a workspace (paid limits and seats with no Paddle subscription, and no AI credit) or puts it back on free,
+   * Comps a workspace (paid limits and seats with no Paddle subscription, and Team seat credit) or puts it back on free,
    * optionally with a grace date for read-only ('now' ends any grace). Collaboration billing only: refused on a hub without plans.
    * A real Paddle subscription is refused (change it in Paddle); a later checkout on a comped workspace replaces the comp.
    */

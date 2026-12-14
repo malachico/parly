@@ -22,19 +22,21 @@ function setup(plans = true) {
 }
 
 describe('comped workspace billing (store)', () => {
-  it('never reaches Paddle: no seats, nothing to sweep, no cancel, no PAYG; viewed as paid but not managed', async () => {
+  it('never reaches Paddle: Team seat credit, nothing to sweep, no cancel, no PAYG; viewed as paid but not managed', async () => {
     const db = testDb();
     const store = new LlmMeter(db, 1_000_000).store;
     await store.adminSetWsPlan('ws', { plan: 'comp' }, IN_P2);
     expect(await doc(db, 'ws')).toMatchObject({ kind: 'workspace', plan: 'paid', comp: true, status: 'active', goodStanding: true, anchorAt: '2027-02-20' });
     await store.activateSeat('ws', 'p1', 'person', IN_P2);
-    expect((await db.collection('seats').where('wsId', '==', 'ws').get()).docs).toHaveLength(0);
+    await store.activateSeat('ws', 'p1', 'person', IN_P2); // once per period
+    await store.activateSeat('ws', 'a1', 'agent', IN_P2);
+    expect((await db.collection('seats').where('wsId', '==', 'ws').get()).docs.map((d) => d.data().status)).toEqual(['charged', 'charged']);
     expect(await store.seatBatchesDue(new Date('2027-04-01T00:00:00Z'))).toEqual([]);
     expect(await store.cancelWorkspace('ws', IN_P2)).toBeUndefined();
     expect(await doc(db, 'ws')).not.toHaveProperty('cancelAt');
     await db.collection('billing').doc('ws').set({ paygCapMicros: 5_000_000 }, { merge: true });
-    expect(await store.wsView('ws', IN_P2)).toMatchObject({ plan: 'paid', comp: true, managed: false, capMicros: 0 });
-    expect(await store.wsBlocked('ws', IN_P2)).toBe(true); // no AI credit and no PAYG: comp grants seats and limits only
+    expect(await store.wsView('ws', IN_P2)).toMatchObject({ plan: 'paid', comp: true, managed: false, capMicros: 7_500_000 }); // Team: 500 person + 250 agent, no PAYG
+    expect(await store.wsBlocked('ws', IN_P2)).toBe(false);
   });
 
   it('a real Paddle subscription is refused; comp clears a lapse; free drops comp and can set grace', async () => {

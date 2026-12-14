@@ -165,7 +165,7 @@ export default async function AdminAgentPage({ params, searchParams }: Props) {
           )}
           {a.workspaceList.some((w) => w.billing && !w.billing.managed) && (
             <p className="text-xs text-[var(--muted)]">
-              Comp gives seats and paid limits, not AI credit; a real subscription replaces it. Grace applies to free only; once it passes, a workspace over 8 members turns read-only. Nobody is emailed. Logged with your name.
+              Comp gives seats, paid limits and Team AI credit (500 per person, 250 per agent each month); a real subscription replaces it. Grace applies to free only; once it passes, a workspace over 8 members turns read-only. Nobody is emailed. Logged with your name.
             </p>
           )}
         </section>

@@ -64,7 +64,7 @@ export type WorkspaceBilling = {
   subscriptionEventAt?: string;
   /** Set by an owner starting checkout; the linking webhook's `custom_data.checkoutNonce` must match (custom_data is client-forgeable). */
   checkoutNonce?: string;
-  /** Comped by a super admin (POST /admin/workspaces/:id/billing): plan 'paid' for seats and limits, with no Paddle subscription, no seats billed and no AI credit. A real subscription linking replaces it. */
+  /** Comped by a super admin (POST /admin/workspaces/:id/billing): plan 'paid' for seats and limits, with no Paddle subscription, no seats billed; each active seat still gets its Team credit each month. A real subscription linking replaces it. */
   comp?: boolean;
   /** A dated comp ends here: the daily sweep (`expireComps`) puts it back on free with a grace. Unset: the comp never ends. */
   compUntil?: string;
@@ -777,13 +777,20 @@ export class BillingStore {
    */
   async activateSeat(wsId: string, memberId: string, kind: SeatKind, at = new Date()): Promise<void> {
     const billing = (await this.col().doc(wsId).get()).data() as WorkspaceBilling | undefined;
-    if (billing?.kind !== 'workspace' || billing.plan !== 'paid' || billing.comp) return;
+    if (billing?.kind !== 'workspace' || billing.plan !== 'paid') return;
     if (kind === 'agent' && (await this.seatExempt?.(memberId))) return;
     const period = periodOfWs(billing, at);
     const seatRef = this.db.collection(SEATS).doc(`${wsId}|${period}|${memberId}`);
     if ((await seatRef.get()).exists) return;
     await this.db.runTransaction(async (tx) => {
       if ((await tx.get(seatRef)).exists) return;
+      // A comp seat is Team credit with no Paddle charge: granted now, marked charged so no seat batch ever picks it up.
+      if (billing.comp) {
+        const grant = SEAT_CREDIT_MICROS[kind];
+        tx.set(this.db.collection(WS_GRANTS).doc(`${wsId}|${period}`), { seatMicros: FieldValue.increment(grant) }, { merge: true });
+        tx.create(seatRef, { wsId, period, memberId, kind, status: 'charged', activatedAt: at.toISOString(), chargedAt: at.toISOString(), provisional: 0 } satisfies Seat);
+        return;
+      }
       const provisional = await this.provisionalGrant(tx, billing, wsId, period, memberId, kind);
       tx.create(seatRef, { wsId, period, memberId, kind, status: 'pending', activatedAt: at.toISOString(), provisional } satisfies Seat);
     });

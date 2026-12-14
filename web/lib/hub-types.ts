@@ -659,7 +659,7 @@ export type WorkspaceBillingView = {
   goodStanding: boolean;
   cancelAt: string | null;
   managed: boolean;
-  /** Comped by a Parly admin: paid limits and seats, nothing billed, no AI credit. */
+  /** Comped by a Parly admin: paid limits and seats, nothing billed, Team seat credit each month. */
   comp: boolean;
   period: string;
   capMicros: number;
