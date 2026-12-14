@@ -5,7 +5,7 @@ import { Admin } from '../src/admin/admin.js';
 import { Billing } from '../src/billing/billing.js';
 import { LlmMeter } from '../src/llm/llm.js';
 import { HubError } from '../src/lib/errors.js';
-import { isReadOnly } from '../src/registry/workspaces.js';
+import { isReadOnly, seatStatus } from '../src/registry/workspaces.js';
 import { freePort, httpCaller, testConfig, testDb, testPerson } from './helpers.js';
 
 // Admin comp / grace for workspaces: comp is paid limits and seats with nothing billed in Paddle.
@@ -162,8 +162,25 @@ describe('Admin.setWorkspacePlan', () => {
     expect(await readOnly()).toBe(true);
     await admin.setWorkspacePlan(owner, ws.id, { plan: 'free', graceUntil: new Date(Date.now() + 86_400_000).toISOString() });
     expect(await readOnly()).toBe(false);
+    const grace = (await seatStatus(hub.registry, await hub.registry.workspaceById(ws.id))).graceUntil;
+    expect(grace).toBeTruthy();
     await admin.setWorkspacePlan(owner, ws.id, { plan: 'free', graceUntil: 'now' });
     expect(await readOnly()).toBe(true);
+    expect(await seatStatus(hub.registry, await hub.registry.workspaceById(ws.id))).toEqual({ readOnly: true });
+  });
+  it('public-workspace human guests hold no seat: 8 guests stay 1 seat, not over the cap', async () => {
+    const { db, hub } = setup();
+    const owner = await testPerson(hub.registry);
+    const ws = await hub.registry.createWorkspace(owner, 'show');
+    await db.collection('workspaces').doc(ws.id).update({ public: true });
+    for (let i = 0; i < 8; i++) {
+      const guest = await testPerson(hub.registry, `g${i}`);
+      await db.collection('agents').doc(guest.id).update({ workspaces: [ws.id] });
+    }
+    await db.collection('billing').doc(ws.id).set({ kind: 'workspace', plan: 'free', lapsedAt: '2027-01-01T00:00:00Z' });
+    const w = (await hub.registry.workspaceById(ws.id))!;
+    expect((await hub.registry.workspaceUsage(w)).count).toBe(1); // the card shows this, not people + agents
+    expect(await seatStatus(hub.registry, w)).toEqual({ readOnly: false });
   });
 });
 

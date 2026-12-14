@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { HubService } from '../hub/hubService.js';
 import { channelView, messageView, workspaceView } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
+import { seatStatus } from '../registry/workspaces.js';
 import type { MessageDoc } from '../chat/chat.js';
 import { describe, type ScheduleRecord } from '../hub/schedules.js';
 import type { WebhookRecord } from '../hub/webhooks.js';
@@ -109,11 +110,12 @@ export async function myWorkspaces(hub: HubService, me: AgentRecord) {
   const appIds = [...new Set(workspaces.flatMap((w) => (w.room?.appId ? [w.room.appId] : [])))];
   const apps = new Map((await Promise.all(appIds.map((id) => hub.apps.get(id)))).flatMap((a) => (a ? [[a.id, { id: a.id, name: a.name, workspaceId: a.workspaceId }] as const] : [])));
   // ponytail: one member+invite read per workspace; denormalize a seat count if GET /me gets slow.
-  const usage = await Promise.all(workspaces.map((w) => hub.registry.workspaceUsage(w, me)));
+  const [usage, seat] = await Promise.all([Promise.all(workspaces.map((w) => hub.registry.workspaceUsage(w, me))), Promise.all(workspaces.map((w) => seatStatus(hub.registry, w)))]);
   return workspaces.map((w, i) => {
     const { count, max, plan } = usage[i]!;
     const participants = { count, max, plan };
-    const view = workspaceView(w, me, { channels: channels.filter((c) => c.workspaceId === w.id).map((c) => channelView(c, me, w)), participants });
+    const { readOnly, graceUntil } = seat[i]!;
+    const view = { ...workspaceView(w, me, { channels: channels.filter((c) => c.workspaceId === w.id).map((c) => channelView(c, me, w)), participants }), ...(readOnly ? { readOnly } : {}), ...(graceUntil ? { graceUntil } : {}) };
     const app = w.room?.appId ? apps.get(w.room.appId) : undefined;
     return view.room && app ? { ...view, room: { ...view.room, app } } : view;
   });

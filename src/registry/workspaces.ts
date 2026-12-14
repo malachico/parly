@@ -115,6 +115,16 @@ export async function isReadOnly(registry: Registry, ws: WorkspaceRecord | undef
   return rec?.kind === 'workspace' && rec.plan === 'free' && over && (await seats(registry, ws)).count > FREE_MEMBERS;
 }
 
+/** isReadOnly (kept separate: it's on every write and skips the seat read during grace), plus the grace end while a free workspace over the cap still writes (so the web can warn before it locks). */
+export async function seatStatus(registry: Registry, ws: WorkspaceRecord | undefined): Promise<{ readOnly: boolean; graceUntil?: string }> {
+  if (!ws || ws.room || !registry.plans) return { readOnly: false };
+  const rec = (await registry.db.collection(BILLING).doc(ws.id).get()).data() as { kind?: string; plan?: string; lapsedAt?: string; graceUntil?: string } | undefined;
+  if (rec?.kind !== 'workspace' || rec.plan !== 'free' || (!rec.lapsedAt && !rec.graceUntil)) return { readOnly: false };
+  if ((await seats(registry, ws)).count <= FREE_MEMBERS) return { readOnly: false };
+  const over = Boolean(rec.lapsedAt) || Date.parse(rec.graceUntil!) <= Date.now();
+  return over ? { readOnly: true } : { readOnly: false, graceUntil: rec.graceUntil };
+}
+
 export async function assertWritable(registry: Registry, ws: WorkspaceRecord | undefined): Promise<void> {
   if (await isReadOnly(registry, ws))
     throw new HubError('forbidden', `Workspace ${ws!.name} is read-only: its subscription ended with more than ${FREE_MEMBERS} members. Remove members or re-subscribe.`);

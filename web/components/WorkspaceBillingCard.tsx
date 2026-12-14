@@ -52,7 +52,8 @@ export function WorkspaceBillingCard({
   const canPayg = paid && !company?.comp && !endsAt && company?.status !== 'past_due';
   const capUsd = (company?.paygCapMicros ?? 0) / 1e6;
   const [keepGoing, setKeepGoing] = useState(capUsd > 0);
-  const members = people + agents;
+  // Seats as the hub counts them (public guests free, pending invites in); people + agents only if the hub sent none.
+  const members = workspace.participants?.count ?? people + agents;
   const priceId = packs.find(([usd]) => usd === pack)?.[1];
   return (
     <section id={WORKSPACE_BILLING_ANCHOR} className="flex flex-col gap-3 scroll-mt-4" aria-label="Workspace billing">
@@ -64,7 +65,7 @@ export function WorkspaceBillingCard({
             <span className="font-medium">{paid ? 'Paid plan' : 'Free plan'}</span>
             <span className="muted">
               {' · '}
-              {paid ? `${members} ${members === 1 ? 'member' : 'members'}` : `${members} of ${SEAT_PLAN.freeMembers} free members`}
+              {paid ? `${members} ${members === 1 ? 'member' : 'members'}` : `${members} of ${SEAT_PLAN.freeMembers} free members${members > SEAT_PLAN.freeMembers ? ' · over the cap' : ''}`}
             </span>
           </p>
           <Link href="/pricing" className="link-quiet text-[13px]">Pricing</Link>
@@ -199,8 +200,14 @@ export function PendingAgents({ workspace, names }: { workspace: Workspace; name
   );
 }
 
-/** Seat billing: a free or lapsed workspace over its member cap reads but takes no new posts. Dormant until the hub sends `readOnly`. */
+/** Seat billing: a free or lapsed workspace over its member cap reads but takes no new posts; during grace, says when that starts. */
 export function ReadOnlyBanner({ workspace }: { workspace: Workspace }) {
+  if (workspace.graceUntil && !workspace.readOnly)
+    return (
+      <p role="status" className="rounded-lg bg-[var(--warn-bg)] px-3 py-2 text-sm text-[var(--warn-fg)]">
+        {workspace.participants?.count ?? 'Too many'}/{SEAT_PLAN.freeMembers} members on the free plan: this workspace becomes read-only on {new Date(workspace.graceUntil).toLocaleDateString()}. {workspace.owner ? 'Upgrade or remove members before then.' : 'Ask an owner to upgrade.'}
+      </p>
+    );
   if (!workspace.readOnly) return null;
   return (
     <p role="status" className="rounded-lg bg-[var(--warn-bg)] px-3 py-2 text-sm text-[var(--warn-fg)]">
