@@ -577,11 +577,6 @@ export class Registry {
     return this.createBot(owner, { name: pairing.name && (await this.freeName(owner.id, pairing.name)), follow: true }, clientIp);
   }
 
-  /** How many agents `owner` has of one sort, archived ones aside: hired (Parly runs them: cloud, hosted) or connected. */
-  async agentCount(owner: AgentRecord, hired: boolean): Promise<number> {
-    return (await this.botsOf(owner)).filter((b) => !b.archived && !!(b.cloud || b.hosted) === hired).length;
-  }
-
   /** Refuses a bot past MAX_LIVE_BOTS live ones per owner: plans cap participants per workspace, this only stops scripts or a runaway agent. */
   // ponytail: count then create, so two at once can land one over; harmless, the next one is refused.
   async checkBotCap(owner: AgentRecord): Promise<void> {
