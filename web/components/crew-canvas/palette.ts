@@ -92,7 +92,6 @@ export function buildPaletteItems({
   joinableChannels,
   canUseNotes,
   guest,
-  activity = false,
   pushPanel,
   pushNewChannel,
   flyToBox,
@@ -113,8 +112,6 @@ export function buildPaletteItems({
   joinableChannels: { id: string; name: string }[];
   canUseNotes: boolean;
   guest: boolean;
-  /** The agentActivity flag (#861): offers "What are my agents doing". */
-  activity?: boolean;
   pushPanel: (href: string, opts?: { scroll?: boolean }) => void;
   pushNewChannel: () => void;
   flyToBox: (box: CanvasBox, targetScale?: number) => void;
@@ -179,7 +176,7 @@ export function buildPaletteItems({
       }),
     ...(canUseNotes ? [{ id: 'act:note', group: 'Actions' as const, title: 'Add note', icon: '＋', run: () => addNote() }] : []),
     { id: 'act:connect', group: 'Actions', title: 'Add an agent', icon: '＋', run: () => connectAgent() },
-    ...(activity ? [{ id: 'act:agents', group: 'Actions' as const, title: 'What are my agents doing', subtitle: 'Every agent here: working on what, or idle', icon: '●', run: () => pushPanel(myAgentsHref(ws)) }] : []),
+    { id: 'act:agents', group: 'Actions', title: 'What are my agents doing', subtitle: 'Every agent here: working on what, or idle', icon: '●', run: () => pushPanel(myAgentsHref(ws)) },
     { id: 'act:knowledge', group: 'Actions', title: 'Knowledge', subtitle: 'Decisions, people, topics and docs from your conversations', icon: '🧠', run: () => pushPanel(knowledgeHref(ws)) },
     { id: 'act:skills', group: 'Actions', title: 'Skills & Processes library', subtitle: 'Create reusable playbooks and team workflows', icon: '📘', run: () => pushPanel(skillsHref(ws)) },
     { id: 'act:team', group: 'Actions', title: 'New team', icon: '▢', run: () => startNewTeam() },

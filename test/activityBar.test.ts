@@ -5,14 +5,14 @@ import { createElement } from '../web/node_modules/react/index.js';
 import { renderToStaticMarkup } from '../web/node_modules/react-dom/server.node.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error TSX outside the root tsconfig's JSX settings
-import { ActivityBar, AgentActivityProvider } from '../web/components/ActivityBar.js';
+import { ActivityBar } from '../web/components/ActivityBar.js';
 
 const now = Date.parse('2026-12-13T12:00:00Z');
 const ago = (s: number) => new Date(now - s * 1000).toISOString();
 const render = (items: unknown[]): string =>
-  renderToStaticMarkup(createElement(AgentActivityProvider, { on: true }, createElement(ActivityBar, { items, people: { a1: { id: 'a1', name: 'Compi' } } })));
+  renderToStaticMarkup(createElement(ActivityBar, { items, people: { a1: { id: 'a1', name: 'Compi' } } }));
 
-describe('ActivityBar (flag on)', () => {
+describe('ActivityBar', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(now);

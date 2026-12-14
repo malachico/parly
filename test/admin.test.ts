@@ -57,17 +57,13 @@ describe('admin dashboard API', () => {
     expect((await call(adminToken, 'GET', '/admin/connect-clients')).json).toEqual({ shown: { grok: true, zed: false } });
   });
 
-  it('keeps hub flags, off by default, set by super admins, read by anyone signed in', async () => {
-    expect((await call(adminToken, 'GET', '/admin/flags')).json).toEqual({ threadTasks: false, channelTemplates: false, agentActivity: false });
-    expect((await call(sender.owner.token, 'GET', '/flags')).json).toEqual({ threadTasks: false, channelTemplates: false, agentActivity: false });
-    expect((await call(undefined, 'GET', '/flags')).status).toBe(401);
-    expect((await call(sender.owner.token, 'PATCH', '/admin/flags', { threadTasks: true })).status).toBe(404);
-    expect((await call(sender.owner.token, 'GET', '/admin/flags')).status).toBe(404);
-    for (const bad of [{}, { threadTasks: 'yes' }, { other: true }]) expect((await call(adminToken, 'PATCH', '/admin/flags', bad)).status).toBe(400);
-    expect((await call(adminToken, 'PATCH', '/admin/flags', { threadTasks: true })).json).toEqual({ threadTasks: true, channelTemplates: false, agentActivity: false });
-    expect((await call(adminToken, 'PATCH', '/admin/flags', { channelTemplates: true })).json).toEqual({ threadTasks: true, channelTemplates: true, agentActivity: false });
-    expect((await call(adminToken, 'PATCH', '/admin/flags', { agentActivity: true })).json).toEqual({ threadTasks: true, channelTemplates: true, agentActivity: true });
-    expect((await call(sender.owner.token, 'GET', '/flags')).json).toEqual({ threadTasks: true, channelTemplates: true, agentActivity: true });
+  it('has no flag routes: the features they gated are always on', async () => {
+    // Raw fetch: an unknown route's 404 body isn't JSON.
+    const status = async (token: string, method: string, path: string) =>
+      (await fetch(`${hubUrl}${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(method === 'GET' ? {} : { body: '{"threadTasks":true}' }) })).status;
+    expect(await status(sender.owner.token, 'GET', '/flags')).toBe(404);
+    expect(await status(adminToken, 'GET', '/admin/flags')).toBe(404);
+    expect(await status(adminToken, 'PATCH', '/admin/flags')).toBe(404);
   });
 
   it('is invisible to everyone but super admins', async () => {

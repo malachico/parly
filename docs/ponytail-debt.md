@@ -393,10 +393,6 @@ the total is derived, not written down, so two PRs can change this file without 
 
 - modest coverage floors in CI (55/50/40/55); raise as suite coverage grows
 
-## `web/app/(site)/admin/flags/page.tsx`
-
-- labels by hand; generate from the hub when there are more than a few flags.
-
 ## `web/app/(site)/layout.tsx`
 
 - signed-in state is learned client-side (session cookie is httpOnly, no PPR here) so docs/legal stay static.
@@ -552,4 +548,4 @@ the total is derived, not written down, so two PRs can change this file without 
 
 ## `web/components/ThreadTasks.tsx`
 
-- holds the bar's height while loading (cold page load, deep link) so the thread doesn't shift; collapses once if the flag is off.
+- holds the bar's height while loading (cold page load, deep link) so the thread doesn't shift.

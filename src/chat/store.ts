@@ -498,8 +498,8 @@ export class ChatStore {
 
   /**
    * Marks a post's thread done (or reopens it) by `by` in one transaction: `done` on the post message, the channel's
-   * `doneThreads`, `doneAt` / `doneBy` on the thread doc, and its task. With the threadTasks flag on, done -> open puts
-   * the task back to open. A call that flips nothing leaves the task (and its version) alone. `task` (flag checked by the caller) applies a task change in the
+   * `doneThreads`, `doneAt` / `doneBy` on the thread doc, and its task. done -> open puts the task back to open. A call
+   * that flips nothing leaves the task (and its version) alone. `task` applies a task change in the
    * same write, with one version bump, and wins over the reopen defaults; returns the task as it stands after.
    */
   async setThreadDone(channelId: string, post: string, done: boolean, by: string, task?: { workspaceId: string; mutate: TaskMutate }): Promise<ThreadTask | undefined> {
@@ -514,7 +514,7 @@ export class ChatStore {
       const now = nowIso();
       let next: ThreadTask | undefined = prev; // version is reset on write
       let changed = false;
-      if (flip && prev && (task || (await this.db.collection(COLLECTIONS.settings).doc('flags').get()).data()?.threadTasks === true)) {
+      if (flip && prev) {
         const stamp = { updatedAt: now, updatedBy: by };
         next = done ? { ...prev, ...stamp } : { ...prev, ...stamp, state: 'open' };
         changed = true;

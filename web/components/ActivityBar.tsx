@@ -1,31 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Avatar, type AvatarOf, type People } from '@/components/Avatar';
 import { activityShows, formatActivityLine, nextActivityTick, type ActivityTone } from '@/lib/activityLine';
 import type { ActivityItem } from '@/lib/hub';
 import { useLiveDownSince } from '@/lib/live';
 import { agentHref, dmHref } from '@/lib/routes';
 
-const AgentActivityFlag = createContext(false);
-
-/** The hub's agentActivity flag (#861), read once by the workspace layout: on, activity shows as one line per agent. */
-export function AgentActivityProvider({ on, children }: { on: boolean; children?: React.ReactNode }) {
-  return <AgentActivityFlag.Provider value={on}>{children}</AgentActivityFlag.Provider>;
-}
-
-/** Whether the agentActivity flag is on for this workspace. */
-export const useAgentActivityFlag = () => useContext(AgentActivityFlag);
-
 const whoOf = (people: People, id: string): AvatarOf => people[id] ?? { id };
-
-/** "Codex is reading…", or "Codex is working: running the tests…". */
-function formatActivity(a: ActivityItem, people: People): string {
-  const name = people[a.agentId]?.name ?? 'Agent';
-  const detail = a.text?.trim().replace(/[.…]+$/, '');
-  return a.state === 'reading' ? `${name} is reading${detail ? `: ${detail}` : ''}…` : `${name} is working${detail ? `: ${detail}` : ''}…`;
-}
 
 type Props = { items?: ActivityItem[]; people?: People; hrefBase?: string; ws?: string };
 
@@ -47,59 +30,27 @@ function perAgent(items: ActivityItem[] | undefined, states: ActivityItem['state
   return [...byAgent.values()];
 }
 
-const LIVE: ActivityItem['state'][] = ['reading', 'working'];
 const ALL: ActivityItem['state'][] = ['waking', 'reading', 'working'];
 
 /**
  * The row under a post: who's seen it (`seen`, rendered by the caller) and the agents' activity. Callers pass every
- * other agent's activity, waking included; with the flag off, waking-only agents show nothing, as before.
+ * other agent's activity, waking included.
  */
 export function ActivityRow({ seen, hasSeen, rowThread, ...props }: Props & { seen?: React.ReactNode; hasSeen?: boolean; rowThread?: string }) {
-  const on = useContext(AgentActivityFlag);
-  // With the flag on, a thread with replies shows its own agents in its row (ThreadRowActivity), not here too.
-  if (on && rowThread) props = { ...props, items: props.items?.filter((a) => a.thread !== rowThread) };
-  if (!hasSeen && !perAgent(props.items, on ? ALL : LIVE).length) return null;
+  // A thread with replies shows its own agents in its row (ThreadRowActivity), not here too.
+  if (rowThread) props = { ...props, items: props.items?.filter((a) => a.thread !== rowThread) };
+  if (!hasSeen && !perAgent(props.items, ALL).length) return null;
   return (
     <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
       {seen}
-      {on ? <ActivityLines {...props} /> : <ActivityPill {...props} />}
+      <ActivityLines {...props} />
     </div>
   );
 }
 
-/**
- * Live agent activity under a post. With the agentActivity flag on, one line per agent (ActivityLines); off, as
- * before: one three-dot pill with the avatars of everyone reading or working, each one's status in its tooltip.
- */
+/** Live agent activity under a post: one line per agent (ActivityLines). */
 export function ActivityBar(props: Props) {
-  return useContext(AgentActivityFlag) ? <ActivityLines {...props} /> : <ActivityPill {...props} />;
-}
-
-function ActivityPill({ items, people = {}, hrefBase, ws }: Props) {
-  const active = perAgent(items, LIVE);
-  if (!active.length) return null;
-  const summary = active.map((a) => formatActivity(a, people)).join(', ');
-  return (
-    <div role="status" aria-live="polite" aria-label={summary} title={summary} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--subtle)] px-2 py-0.5">
-      <ActivityDots tone="live" />
-      <span className="flex flex-wrap items-center gap-0.5">
-        {active.map((a) => {
-          const who = whoOf(people, a.agentId);
-          const label = formatActivity(a, people);
-          const href = hrefOf(a, who, hrefBase, ws);
-          return href ? (
-            <Link key={`${a.agentId}:${a.thread ?? ''}`} href={href} scroll={false} prefetch={false} title={label} aria-label={label} className="flex rounded-full">
-              <Avatar who={who} className="size-4" />
-            </Link>
-          ) : (
-            <span key={`${a.agentId}:${a.thread ?? ''}`} title={label} className="flex rounded-full">
-              <Avatar who={who} className="size-4" />
-            </span>
-          );
-        })}
-      </span>
-    </div>
-  );
+  return <ActivityLines {...props} />;
 }
 
 // Quiet dots are hollow, so fresh and quiet differ without the bounce (reduced motion) and without colour.
@@ -226,15 +177,13 @@ function ActivityLines({ items, people = {}, hrefBase, ws }: Props) {
 
 /**
  * #861 B2, the thread row: `●●● Compi`, or `●●● 2 agents` when several are at it; dots only on mobile. Only quiet
- * runs: still gray dots and no name. Every line in full is in the tooltip and read out. Flag off: nothing.
+ * runs: still gray dots and no name. Every line in full is in the tooltip and read out.
  * Rendered inside the row's link, so no links of its own.
  */
 export function ThreadRowActivity({ items, people = {} }: Pick<Props, 'items' | 'people'>) {
-  const on = useContext(AgentActivityFlag);
   const all = useMemo(() => perAgent(items, ALL), [items]);
   const downSince = useLiveDownSince();
   const now = useActivityClock(all, downSince);
-  if (!on) return null;
   const stale = downSince !== undefined && now - downSince >= STALE_AFTER_MS;
   const shown = all.filter((a) => activityShows(a, now));
   if (!shown.length) return null;

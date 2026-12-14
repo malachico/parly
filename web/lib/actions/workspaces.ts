@@ -108,7 +108,6 @@ export async function createChannelFromTemplate(
   tools: Record<string, string[]> = {},
 ): Promise<{ ok: true; channelId: string; failed: TemplateFailure[] } | { ok: false; error: string }> {
   // A built-in by id, or one changed with "Change the team…" (the hub bounded it; everything below runs as the caller anyway).
-  if (!(await channelTemplatesEnabled())) return { ok: false, error: 'Templates are not available on this hub' };
   const template = typeof chosen === 'string' ? CHANNEL_TEMPLATES.find((t) => t.id === chosen) : boundTemplate(chosen);
   if (!template || !template.roles.length) return { ok: false, error: 'Unknown template' };
   let channel: Channel;
@@ -203,26 +202,6 @@ function boundTemplate(t: ChannelTemplate): ChannelTemplate | undefined {
 // The model call takes up to a minute; the default hub timeout is 15s.
 const MODEL_TIMEOUT_MS = 70_000;
 
-/** Whether the hub's channelTemplates flag is on: off, "Add channel" asks for a name only. */
-export async function channelTemplatesEnabled(): Promise<boolean> {
-  return hubFlag('channelTemplates');
-}
-
-/** Whether the hub's agentActivity flag is on (#861): on, activity shows as one line per agent, waking included. */
-export async function agentActivityEnabled(): Promise<boolean> {
-  return hubFlag('agentActivity');
-}
-
-/** One hub flag; off when the hub can't say. */
-async function hubFlag(name: string): Promise<boolean> {
-  try {
-    return (await hub<Record<string, boolean | undefined>>('/flags'))[name] === true;
-  } catch (err) {
-    if (err instanceof HubError) return false;
-    throw err;
-  }
-}
-
 /** "Describe your team" in the new-channel modal: the hub's model builds a whole team template from a free-text description. */
 export async function generateTeamTemplate(description: string): Promise<{ ok: true; template: ChannelTemplate } | { ok: false; error: string }> {
   try {
@@ -293,7 +272,7 @@ export async function setThreadPublic(ws: string, channelId: string, post: strin
 export type ThreadTask = { owner?: string; state: 'open' | 'in_progress' | 'waiting' | 'stuck'; status?: string; updatedAt: string };
 export type ThreadTaskRow = { post: string; task: ThreadTask; done: boolean; text?: string };
 
-/** A channel's thread tasks (one with `post`); `enabled` is false while the hub's threadTasks flag is off. */
+/** A channel's thread tasks (one with `post`); the hub always sends `enabled: true` (kept for older clients). */
 export async function threadTasks(channelId: string, post?: string): Promise<{ enabled: boolean; tasks: ThreadTaskRow[] } | { error: string }> {
   try {
     return await hub(`/channels/${encodeURIComponent(channelId)}/tasks${post ? `?post=${encodeURIComponent(post)}` : ''}`);

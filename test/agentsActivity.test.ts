@@ -2,13 +2,11 @@ import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { dmKey, threadKey } from '../src/chat/chat.js';
-import { COLLECTIONS } from '../src/db/types.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { freePort, httpCaller, testConfig, testDb } from './helpers.js';
 
-async function start(flag: boolean): Promise<{ hub: HubService; server: Server; url: string; db: ReturnType<typeof testDb> }> {
+async function start(): Promise<{ hub: HubService; server: Server; url: string; db: ReturnType<typeof testDb> }> {
   const db = testDb();
-  if (flag) await db.collection(COLLECTIONS.settings).doc('flags').set({ agentActivity: true }, { merge: true });
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: url }) });
@@ -37,33 +35,10 @@ async function office(hub: HubService, name: string) {
   return { owner, ownerToken, workspace, open, hidden, viewer, idle, busy, secret };
 }
 
-describe('GET /agents/activity, flag off', () => {
+describe('GET /agents/activity', () => {
   let ctx: Awaited<ReturnType<typeof start>>;
   const call = httpCaller(() => ctx.url);
-  beforeAll(async () => { ctx = await start(false); });
-  afterAll(() => new Promise<void>((done) => ctx.server.close(() => done())));
-
-  it('is not found, and the day has no live', async () => {
-    const o = await office(ctx.hub, 'aa-off');
-    expect((await call(o.viewer.token, 'GET', `/agents/activity?workspace=${o.workspace.id}`)).status).toBe(404);
-    const day = await call(o.viewer.token, 'GET', `/agents/${o.busy.agent.id}/day`);
-    expect(day.status).toBe(200);
-    expect(day.json).not.toHaveProperty('live');
-  });
-
-  it('the canvas carries no live', async () => {
-    const o = await office(ctx.hub, 'aa-cv-off');
-    await ctx.hub.setStatus(o.busy.agent, `channel:${o.open.id}`, 'reviewing');
-    const res = await call(o.viewer.token, 'GET', `/workspaces/${o.workspace.id}/canvas`);
-    expect(res.status).toBe(200);
-    for (const a of res.json.agents) expect(a).not.toHaveProperty('live');
-  });
-});
-
-describe('GET /agents/activity, flag on', () => {
-  let ctx: Awaited<ReturnType<typeof start>>;
-  const call = httpCaller(() => ctx.url);
-  beforeAll(async () => { ctx = await start(true); });
+  beforeAll(async () => { ctx = await start(); });
   afterAll(() => new Promise<void>((done) => ctx.server.close(() => done())));
 
   it('needs a workspace', async () => {
@@ -136,23 +111,10 @@ describe('GET /agents/activity, flag on', () => {
 });
 
 describe('local work: POST /agents/me/activity and PUT /agents/:id/local-work (#861 PR 11)', () => {
-  describe('flag off', () => {
+  describe('endpoints', () => {
     let ctx: Awaited<ReturnType<typeof start>>;
     const call = httpCaller(() => ctx.url);
-    beforeAll(async () => { ctx = await start(false); });
-    afterAll(() => new Promise<void>((done) => ctx.server.close(() => done())));
-
-    it('both are not found', async () => {
-      const o = await office(ctx.hub, 'lw-off');
-      expect((await call(o.busy.token, 'POST', '/agents/me/activity', { class: 'edit' })).status).toBe(404);
-      expect((await call(o.ownerToken, 'PUT', `/agents/${o.busy.agent.id}/local-work`, { on: true })).status).toBe(404);
-    });
-  });
-
-  describe('flag on', () => {
-    let ctx: Awaited<ReturnType<typeof start>>;
-    const call = httpCaller(() => ctx.url);
-    beforeAll(async () => { ctx = await start(true); });
+    beforeAll(async () => { ctx = await start(); });
     afterAll(() => new Promise<void>((done) => ctx.server.close(() => done())));
 
     it('only the owner turns it on or off, and only the owner and the bot see that it is on', async () => {

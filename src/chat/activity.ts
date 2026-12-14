@@ -51,12 +51,10 @@ export interface ActivityDoc {
 /** How long each state lasts unless renewed. A Routine can take a while to start; reading is quick. */
 const TTL_MS: Record<ActivityState, number> = { waking: 5 * 60_000, reading: 2 * 60_000, working: 5 * 60_000 };
 /**
- * With the agentActivity flag on, working lasts this long: fresh for FRESH_MS after its last write, then quiet (no
- * update for a while, the run never closed) until it's gone. waking and reading keep their TTLs.
+ * Working lasts this long: fresh for FRESH_MS after its last write, then quiet (no update for a while, the run
+ * never closed) until it's gone. waking and reading keep their TTLs.
  */
 export const QUIET_MS = 30 * 60_000;
-/** How long the agentActivity flag is cached: it's read on every signal. */
-const FLAG_CACHE_MS = 30_000;
 export const ACTIVITY_TEXT_MAX = 120;
 /**
  * Status text from outside the hub (an endpoint's pushed task status, #861 A12): no control or bidi-override
@@ -85,7 +83,7 @@ export const HANDOVER_RUN_MS = 5 * 60_000;
 /** Fresh: written within this long (dots bounce; where a tool-run log goes). Older but still live is quiet. */
 export const FRESH_MS = 5 * 60_000;
 /**
- * The write limit (#861 A10), flag on, for hub-made signals (tool) on a live doc: a new text needs the last write
+ * The write limit (#861 A10), for hub-made signals (tool) on a live doc: a new text needs the last write
  * this old, the same text this old. Part of the same transaction as the write, so it holds across instances; a
  * signal that misses it is dropped, never held.
  */
@@ -120,29 +118,12 @@ export const isFresh = (a: Pick<ActivityDoc, 'atMs'>, now = Date.now()): boolean
 /** Live agent activity: set from what the hub already sees (wakes, check_inbox, pushes, set_status), cleared when the agent posts. */
 export class Activity {
   private readonly store: ChatStore;
-  private readonly enabled?: () => Promise<boolean>;
-  private flag?: { on: boolean; atMs: number };
 
-  /** `enabled`: the agentActivity flag. Off (or missing), activity behaves as before #861 PR 2. */
-  constructor(dbOrStore: Database | ChatStore, opts: { enabled?: () => Promise<boolean> } = {}) {
+  constructor(dbOrStore: Database | ChatStore) {
     this.store = dbOrStore instanceof ChatStore ? dbOrStore : new ChatStore(dbOrStore);
-    this.enabled = opts.enabled;
   }
 
-  /** The agentActivity flag, cached. */
-  async on(): Promise<boolean> {
-    if (!this.enabled) return false;
-    const now = Date.now();
-    if (!this.flag || now - this.flag.atMs >= FLAG_CACHE_MS) {
-      const on = await this.enabled().catch(() => this.flag?.on ?? false);
-      this.flag = { on, atMs: now };
-    }
-    return this.flag.on;
-  }
-
-  private async ttls(): Promise<Record<ActivityState, number>> {
-    return (await this.on()) ? { ...TTL_MS, working: QUIET_MS } : TTL_MS;
-  }
+  private readonly ttl: Record<ActivityState, number> = { ...TTL_MS, working: QUIET_MS };
 
   /** One doc per agent per conversation: each thread keeps its own, so two threads in a channel don't overwrite each other. */
   private docId(agentId: string, conversationId: string): string {
@@ -169,8 +150,8 @@ export class Activity {
   /**
    * A signal: `run` marks a handover (wake, inbox, push), which starts a run and is the only thing that sets the
    * run fields. Starts a new doc (or revives a dead one, `sinceMs` from now); a signal older than the doc's last
-   * write is dropped. tool signals only update a live, fresh doc: they never revive a quiet one; flag on, they
-   * also pass the write limit, and leave a set_status text younger than FRESH_MS in place (only atMs moves).
+   * write is dropped. tool signals only update a live, fresh doc: they never revive a quiet one; they also pass
+   * the write limit, and leave a set_status text younger than FRESH_MS in place (only atMs moves).
    * Given `runId`, only while the doc is still that run (a late step of run A leaves run B alone).
    */
   async set(
@@ -181,8 +162,7 @@ export class Activity {
   ): Promise<SetResult> {
     const at = Date.now();
     const p = parseKey(conversationId);
-    const ttl = await this.ttls();
-    const flagOn = await this.on();
+    const ttl = this.ttl;
     let limited = false;
     const written = await this.store.mutateActivity(this.docId(agentId, conversationId), (cur) => {
       limited = false; // the transaction may run this more than once
@@ -192,12 +172,12 @@ export class Activity {
       // Inside its run counts as going too: a set_status at minute 3 of a 5 min inbox run keeps sinceMs.
       const going = live(cur, now) || inRun(cur, now);
       const tool = opts.source === 'tool';
-      if (tool && !(live(cur, now) && (!flagOn || isFresh(cur, now)))) return undefined;
+      if (tool && !(live(cur, now) && isFresh(cur, now))) return undefined;
       // A tool signal keeps a fresh set_status text (and so its source): the agent's own words win for FRESH_MS.
-      const keepStatus = flagOn && tool && cur?.source === 'status' && !!cur.text && now - (cur.textAtMs ?? cur.atMs) < FRESH_MS;
+      const keepStatus = tool && cur?.source === 'status' && !!cur.text && now - (cur.textAtMs ?? cur.atMs) < FRESH_MS;
       const text = keepStatus ? cur!.text : opts.text?.slice(0, ACTIVITY_TEXT_MAX) || undefined;
       // cur is live here (the gate above).
-      if (flagOn && tool && !opts.run && cur) {
+      if (tool && !opts.run && cur) {
         if (now - cur.atMs < ((text ?? '') === (cur.text ?? '') ? SAME_GAP_MS : CHANGE_GAP_MS)) {
           limited = true;
           return undefined;
@@ -231,10 +211,9 @@ export class Activity {
 
   /**
    * A cloud run's step (#861 A6): "Thinking" or a tool's label, as a tool signal, so it only updates a live, fresh
-   * doc and passes the write limit. Given `runId`, only while the doc is still that run. Flag off: nothing.
+   * doc and passes the write limit. Given `runId`, only while the doc is still that run.
    */
   async step(agentId: string, conversationId: string, text: string, runId?: string): Promise<SetResult> {
-    if (!(await this.on())) return 'dropped';
     return this.set(agentId, conversationId, 'working', { source: 'tool', text, runId });
   }
 
@@ -242,11 +221,9 @@ export class Activity {
    * A mailbox agent's tool call (#861 A6), reported by the MCP layer: refreshes the fresh doc it is about with the
    * tool's label. `about`: the call's conversation, thread or channel id when it names one; that conversation's
    * fresh doc or nothing (a name, or a conversation with no fresh doc, matches nothing). A call that names none
-   * counts only when exactly one doc is fresh. Never starts or revives a doc, never moves the run fields. Flag off:
-   * nothing.
+   * counts only when exactly one doc is fresh. Never starts or revives a doc, never moves the run fields.
    */
   async toolCall(agentId: string, about: { conversation?: string; channel?: string; thread?: string }, label: string): Promise<SetResult> {
-    if (!(await this.on())) return 'dropped';
     const fresh = await this.ofAgent(agentId, { freshOnly: true });
     const named = about.conversation ?? about.thread ?? about.channel;
     // A DM as the tools take it ("agent:<id>") is stored as dm:<a>_<b>.
@@ -262,15 +239,13 @@ export class Activity {
   }
 
   /**
-   * Still at it (an endpoint's A2A task being polled). After a clear it's a no-op. Flag off: keeps the state and its
-   * words alive longer, nothing else. Flag on (#861 A6, A10): a true "still alive" signal, so it moves `atMs` and
+   * Still at it (an endpoint's A2A task being polled). After a clear it's a no-op. A true "still alive" signal (#861 A6, A10): so it moves `atMs` and
    * notifies, at most once per SAME_GAP_MS (CHANGE_GAP_MS when `text` is new); never moves the run fields. `text`,
    * the task's status message, becomes the doc's text with source `status`, trimmed and capped as set_status's.
    * Given `runId`, only while the doc is still that run.
    */
   async renew(agentId: string, conversationId: string, opts: { text?: string; runId?: string } = {}): Promise<SetResult> {
-    const ttl = await this.ttls();
-    const flagOn = await this.on();
+    const ttl = this.ttl;
     const text = opts.text?.trim().slice(0, ACTIVITY_TEXT_MAX) || undefined;
     let limited = false;
     let said = false;
@@ -278,7 +253,6 @@ export class Activity {
       limited = false; said = false; // the transaction may run this more than once
       const now = Date.now();
       if (!live(a, now)) return undefined;
-      if (!flagOn) return { ...a, untilMs: now + ttl[a.state] };
       if (opts.runId !== undefined && (a.runId ?? '') !== opts.runId) return undefined;
       said = !!text && text !== a.text;
       if (now - a.atMs < (said ? CHANGE_GAP_MS : SAME_GAP_MS)) {
@@ -294,7 +268,6 @@ export class Activity {
       };
     });
     if (!done) return limited ? 'limited' : 'dropped';
-    if (!flagOn) return 'written';
     count(said ? 'status' : 'renew');
     changed({ ...done, activity: true });
     return 'written';
@@ -311,10 +284,9 @@ export class Activity {
   /**
    * A wait (wait_for_message, wait_for_events) came back with nothing for the agent: it's blocked waiting, not
    * working, so its live docs end (given `conversation`, a scoped session's wait, only that one's). `beforeMs` is
-   * when the wait last looked: a signal written after it (a handover racing the return) is kept. Flag-gated.
+   * when the wait last looked: a signal written after it (a handover racing the return) is kept.
    */
   async idle(agentId: string, conversation: string | undefined, beforeMs: number): Promise<void> {
-    if (!(await this.on())) return;
     const now = Date.now();
     const docs = await this.store.listActivityByAgent(agentId, { orInRun: true });
     await Promise.all(

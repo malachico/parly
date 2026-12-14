@@ -58,7 +58,7 @@ export async function AgentProfile({ agent, ws, meId, children }: { agent: Agent
   const id = encodeURIComponent(agent.id);
   const [all, day] = await Promise.all([
     hub<Conversation[]>(`/agents/${id}/conversations`).catch(() => [] as Conversation[]),
-    // With the agentActivity flag the day log carries `live`: the profile's Now and Recent (#861).
+    // The day log carries `live`: the profile's Now and Recent (#861).
     meId ? hub<AgentDayView>(`/agents/${id}/day?limit=${RECENT_UPDATES}`).catch(() => undefined) : undefined,
   ]);
   const recent = all.slice(0, RECENT);

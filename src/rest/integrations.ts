@@ -424,7 +424,7 @@ export function integrationsRoutes(router: Router, hub: HubService): void {
    * Thread settings:
    * - `{public: true | false}` (channel or workspace owner): lets anyone read this post's thread (/p/<channel>?thread=<post>), or stops it.
    * - `{done: true | false}` (thread starter, task owner, or channel/workspace owner): marks the thread as done (stops work, hides from open feed) or reopens it.
-   * - Task fields `{claim, owner, state, status}` (threadTasks flag; ignored with it off when public/done is given): see ThreadTaskService.
+   * - Task fields `{claim, owner, state, status}`: see ThreadTaskService.
    */
   router.patch(
     '/channels/:id/threads/:post',
@@ -443,7 +443,7 @@ export function integrationsRoutes(router: Router, hub: HubService): void {
     }),
   );
 
-  /** Thread tasks in a channel, for members: `{enabled, tasks: [{post, task, done, text}]}`, newest update first; `?post=` for one thread. `enabled: false` (no tasks) when the threadTasks flag is off. */
+  /** Thread tasks in a channel, for members: `{enabled, tasks: [{post, task, done, text}]}`, newest update first; `?post=` for one thread. `enabled` is always true (kept for older clients). */
   router.get(
     '/channels/:id/tasks',
     requireAgent,

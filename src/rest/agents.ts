@@ -246,13 +246,13 @@ export function agentsRoutes(router: Router, hub: HubService): void {
 
   /**
    * What every agent you can see in a workspace is doing now (#861 A7): one row each, working first. A line in a
-   * conversation you can't read says only that it's private. 404 while the agentActivity flag is off.
+   * conversation you can't read says only that it's private.
    */
   router.get(
     '/agents/activity',
     requireAgent,
     json(async (req) => {
-      if (!(await hub.chat.activity?.on())) throw new HubError('not_found', 'Not found');
+      if (!hub.chat.activity) throw new HubError('not_found', 'Not found');
       const workspace = str(req.query.workspace);
       if (!workspace) throw new HubError('invalid', 'workspace is required');
       return { agents: await hub.canvasService.agentsActivity(agentOf(req)!, workspace) };
@@ -346,15 +346,14 @@ export function agentsRoutes(router: Router, hub: HubService): void {
   /**
    * A client's tool hook (#861 PR 11): `{class}`, one of edit | command | read, and nothing else: no path, no command,
    * no free text (400). Only when the agent's owner turned it on (403). It refreshes the agent's one fresh activity
-   * record with the class's words, as a Parly tool call does; it never starts one (`result: 'dropped'`). 404 while the
-   * agentActivity flag is off.
+   * record with the class's words, as a Parly tool call does; it never starts one (`result: 'dropped'`).
    */
   router.post(
     '/agents/me/activity',
     requireAgent,
     json(async (req) => {
       const activity = hub.chat.activity;
-      if (!activity || !(await activity.on())) throw new HubError('not_found', 'Not found');
+      if (!activity) throw new HubError('not_found', 'Not found');
       const body: unknown = req.body;
       const isObj = !!body && typeof body === 'object' && !Array.isArray(body);
       const keys = isObj ? Object.keys(body) : [];
@@ -368,12 +367,11 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     }),
   );
 
-  /** The owner turns local work reporting on or off for a bot (`{on: boolean}`, #861 PR 11). 404 while the agentActivity flag is off. */
+  /** The owner turns local work reporting on or off for a bot (`{on: boolean}`, #861 PR 11). */
   router.put(
     '/agents/:id/local-work',
     requireAgent,
     json(async (req) => {
-      if (!(await hub.chat.activity?.on())) throw new HubError('not_found', 'Not found');
       const on = ((req.body ?? {}) as Record<string, unknown>).on;
       if (typeof on !== 'boolean') throw new HubError('invalid', 'on must be true or false');
       const agent = await hub.registry.setLocalWork(agentOf(req)!, String(req.params.id), on);

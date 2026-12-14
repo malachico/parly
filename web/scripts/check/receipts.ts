@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Avatar } from '../../components/Avatar';
 import { pruneOptimisticMessages } from '../../components/Composer';
-import { ActivityBar, AgentActivityProvider } from '../../components/ActivityBar';
+import { ActivityBar } from '../../components/ActivityBar';
 import { Timeline, ThreadView } from '../../components/Thread';
 import assert from 'node:assert/strict';
 import { readBy, seenMarks } from '../../lib/receipts';
@@ -44,28 +44,8 @@ assert.match(thread, /Seen by Other/);
 assert.match(thread, /href="\/w\/ws1\/c\/agent%3Abot"/);
 assert.match(thread, /href="\/w\/ws1\/c\/agent%3Aother"/);
 
-// Live agent activity: compact 3-dot + avatar group under the post, with tooltip/aria-label and no waking or per-agent text lines.
-const barHtml = renderToStaticMarkup(
-  createElement(ActivityBar, {
-    items: [
-      { agentId: 'waker', state: 'waking', at: post.at },
-      { agentId: 'other', state: 'reading', at: post.at },
-      { agentId: 'bot', state: 'working', text: 'running tests...', thread: 'm1', at: post.at },
-    ],
-    people: { ...people, waker: { id: 'waker', name: 'Waker' } },
-    hrefBase: '/c',
-  }),
-);
-assert.doesNotMatch(barHtml, /Waker|Waking|⚡|👀|✍️/);
-assert.equal(barHtml.match(/activity-dot/g)?.length, 3);
-assert.match(barHtml, /\[animation-delay:400ms\]/);
-assert.match(barHtml, /\[animation-delay:800ms\]/);
-assert.match(barHtml, /aria-label="Other is reading…, Bot is working: running tests…"/);
-assert.match(barHtml, /title="Other is reading…"/);
-assert.match(barHtml, /title="Bot is working: running tests…"/);
-assert.match(barHtml, /href="\/c\?thread=m1"/);
-assert.equal(renderToStaticMarkup(createElement(ActivityBar, { items: [{ agentId: 'bot', state: 'waking', at: post.at }], people })), '');
-
+// Activity fixtures are fresh: an old `at` reads as quiet or gone.
+const fresh = new Date(Date.now() - 1_000).toISOString();
 const channelWithActivity = renderToStaticMarkup(
   createElement(Timeline, {
     messages: [post],
@@ -76,13 +56,14 @@ const channelWithActivity = renderToStaticMarkup(
     channel: true,
     threads: {},
     activity: [
-      { agentId: 'other', state: 'waking', thread: 'm1', at: post.at },
-      { agentId: 'bot', state: 'working', text: 'fixing bug', thread: 'm1', at: post.at },
+      { agentId: 'other', state: 'waking', thread: 'm1', at: fresh },
+      { agentId: 'bot', state: 'working', text: 'fixing bug', thread: 'm1', at: fresh },
     ],
   }),
 );
-assert.equal(channelWithActivity.match(/activity-dot/g)?.length, 3);
-assert.match(channelWithActivity, /title="Bot is working: fixing bug…"/);
+assert.equal(channelWithActivity.match(/data-activity-line/g)?.length, 2); // one line per agent, waking included
+assert.equal(channelWithActivity.match(/activity-dot/g)?.length, 6);
+assert.match(channelWithActivity, /title="Bot is working: fixing bug\. Last update just now\."/);
 assert.match(channelWithActivity, /aria-label="Seen by Other"/);
 assert.doesNotMatch(channelWithActivity, /Seen by Bot/);
 const channelAfterActivity = renderToStaticMarkup(createElement(Timeline, {
@@ -91,7 +72,8 @@ const channelAfterActivity = renderToStaticMarkup(createElement(Timeline, {
 assert.match(channelAfterActivity, /aria-label="Seen by Bot"/);
 assert.doesNotMatch(channelAfterActivity, /activity-dot/);
 
-assert.doesNotMatch(channelWithActivity, /Waking|· ✍️|· 👀|>Bot is working/);
+assert.match(channelWithActivity, /title="Waking Other\."/);
+assert.doesNotMatch(channelWithActivity, /· ✍️|· 👀/); // the line view has no emoji
 
 // Active agents appear only in ActivityBar, whether or not their read cursor has arrived.
 const channelActiveBeforeSeen = renderToStaticMarkup(
@@ -103,11 +85,11 @@ const channelActiveBeforeSeen = renderToStaticMarkup(
     seen: {},
     channel: true,
     threads: {},
-    activity: [{ agentId: 'bot', state: 'working', text: 'fixing bug', thread: 'm1', at: post.at }],
+    activity: [{ agentId: 'bot', state: 'working', text: 'fixing bug', thread: 'm1', at: fresh }],
   }),
 );
 assert.doesNotMatch(channelActiveBeforeSeen, /Seen by Bot/);
-assert.match(channelActiveBeforeSeen, /title="Bot is working: fixing bug…"/);
+assert.match(channelActiveBeforeSeen, /title="Bot is working: fixing bug\. Last update just now\."/);
 
 // Channel-level activity (!a.thread, e.g. agent reading/working on a new channel post before a thread exists) attaches to the latest post.
 const post2 = { ...message(2), conversation: 'channel:c', channelId: 'c' };
@@ -120,12 +102,12 @@ const channelLevelActivity = renderToStaticMarkup(
     seen: { bot: 1 },
     channel: true,
     threads: {},
-    activity: [{ agentId: 'bot', state: 'reading', at: post2.at }],
+    activity: [{ agentId: 'bot', state: 'reading', at: fresh }],
   }),
 );
 assert.equal(channelLevelActivity.match(/activity-dot/g)?.length, 3);
 assert.ok(
-  channelLevelActivity.indexOf('Bot is reading…') > channelLevelActivity.indexOf('m2'),
+  channelLevelActivity.indexOf('Bot picked this up') > channelLevelActivity.indexOf('m2'),
   'Channel-level (!a.thread) activity must render under the latest channel post',
 );
 assert.doesNotMatch(channelLevelActivity, /Seen by Bot/);
@@ -137,12 +119,12 @@ const dmActivity = renderToStaticMarkup(
     meId: 'me',
     hrefBase: '/c',
     people,
-    activity: [{ agentId: 'bot', state: 'working', text: 'drafting reply', at: three[2].at }],
+    activity: [{ agentId: 'bot', state: 'working', text: 'drafting reply', at: fresh }],
   }),
 );
 assert.equal(dmActivity.match(/activity-dot/g)?.length, 3);
 assert.ok(
-  dmActivity.indexOf('Bot is working: drafting reply…') > dmActivity.indexOf('m3'),
+  dmActivity.indexOf('Bot is working: drafting reply.') > dmActivity.indexOf('m3'),
   'DM activity must render under the latest message in the DM timeline',
 );
 assert.doesNotMatch(dmActivity, /Seen by Bot/);
@@ -156,16 +138,16 @@ const threadWithActivity = renderToStaticMarkup(
     people,
     seen: { bot: 3, other: 3 },
     activity: [
-      { agentId: 'other', state: 'waking', thread: 'm1', at: post.at },
-      { agentId: 'bot', state: 'reading', thread: 'm1', at: post.at },
+      { agentId: 'other', state: 'waking', thread: 'm1', at: fresh },
+      { agentId: 'bot', state: 'reading', thread: 'm1', at: fresh },
     ],
   }),
 );
-assert.equal(threadWithActivity.match(/activity-dot/g)?.length, 3);
-assert.match(threadWithActivity, /title="Bot is reading…"/);
-assert.doesNotMatch(threadWithActivity, /Waking/);
+assert.equal(threadWithActivity.match(/activity-dot/g)?.length, 6);
+assert.match(threadWithActivity, /title="Bot picked this up just now\."/);
+assert.match(threadWithActivity, /title="Waking Other\."/);
 assert.ok(
-  threadWithActivity.indexOf('Bot is reading…') > threadWithActivity.indexOf('r2'),
+  threadWithActivity.indexOf('Bot picked this up') > threadWithActivity.indexOf('r2'),
   'When a thread has replies, ActivityBar must render under the latest reply',
 );
 assert.doesNotMatch(threadWithActivity, /Seen by Bot/);
@@ -177,20 +159,19 @@ const emptyThreadWithActivity = renderToStaticMarkup(
     meId: 'me',
     ws: 'ws1',
     people,
-    activity: [{ agentId: 'bot', state: 'reading', thread: 'm1', at: post.at }],
+    activity: [{ agentId: 'bot', state: 'reading', thread: 'm1', at: fresh }],
   }),
 );
 assert.equal(emptyThreadWithActivity.match(/activity-dot/g)?.length, 3);
 assert.doesNotMatch(emptyThreadWithActivity, /Seen by Bot/);
 assert.ok(
-  emptyThreadWithActivity.indexOf('Bot is reading…') < emptyThreadWithActivity.indexOf('0 replies'),
+  emptyThreadWithActivity.indexOf('Bot picked this up') < emptyThreadWithActivity.indexOf('0 replies'),
   'When a thread has no replies yet, ActivityBar must render under the root post',
 );
 
-// #861 agentActivity flag on: one line per agent, waking included; the sentence is the accessible name.
-const flagged = (el: React.ReactElement) => renderToStaticMarkup(createElement(AgentActivityProvider, { on: true }, el));
+// #861 live agent activity: one line per agent, waking included; the sentence is the accessible name.
 const nowIso = (ago: number) => new Date(Date.now() - ago).toISOString();
-const linesHtml = flagged(
+const linesHtml = renderToStaticMarkup(
   createElement(ActivityBar, {
     items: [
       { agentId: 'waker', state: 'waking', at: nowIso(5_000), source: 'wake' },
@@ -211,10 +192,9 @@ assert.match(linesHtml, /data-tone="quiet"/);
 assert.equal(linesHtml.match(/activity-dot/g)?.length, 6); // waking and working bounce; quiet doesn't
 assert.match(linesHtml, /href="\/w\/ws1\/agents\/other"[^>]*>What can I do\?/);
 assert.match(linesHtml, /href="\/c\?thread=m1"/);
-// Through the timeline: a waking-only agent shows with the flag on, nothing with it off (above).
+// Through the timeline: a waking-only agent shows.
 const wakingOnly = { messages: [post], meId: 'me', hrefBase: '/c', people, channel: true, threads: {}, activity: [{ agentId: 'bot', state: 'waking' as const, thread: 'm1', at: nowIso(1_000) }] };
-assert.match(flagged(createElement(Timeline, wakingOnly)), /Waking <span[^>]*>Bot<\/span>…/);
-assert.doesNotMatch(renderToStaticMarkup(createElement(Timeline, wakingOnly)), /Waking|activity-dot/);
+assert.match(renderToStaticMarkup(createElement(Timeline, wakingOnly)), /Waking <span[^>]*>Bot<\/span>…/);
 
 // A quote is a plain-text, keyboard-operable jump above the body, not a second thread.
 const quoteRef = { id: 'm1', fromId: 'bot', from: 'Bot', text: '<img onerror=bad()> quoted שלום' };

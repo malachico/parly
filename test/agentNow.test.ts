@@ -5,7 +5,7 @@ import { createElement } from '../web/node_modules/react/index.js';
 import { renderToStaticMarkup } from '../web/node_modules/react-dom/server.node.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error TSX outside the root tsconfig's JSX settings
-import { AgentActivityProvider, ThreadRowActivity } from '../web/components/ActivityBar.js';
+import { ThreadRowActivity } from '../web/components/ActivityBar.js';
 // @ts-expect-error TSX outside the root tsconfig's JSX settings
 import { AgentNow } from '../web/components/AgentNow.js';
 // @ts-expect-error TSX outside the root tsconfig's JSX settings
@@ -85,8 +85,7 @@ describe('ThreadRowActivity (#861 thread rows)', () => {
   });
   afterEach(() => vi.useRealTimers());
   const people = { a1: { id: 'a1', name: 'Compi' }, a2: { id: 'a2', name: 'Codex' } };
-  const render = (items: unknown[], on = true) =>
-    renderToStaticMarkup(createElement(AgentActivityProvider, { on }, createElement(ThreadRowActivity, { items, people })));
+  const render = (items: unknown[]) => renderToStaticMarkup(createElement(ThreadRowActivity, { items, people }));
 
   it('one agent: dots and its name, hidden on mobile', () => {
     const html = render([{ agentId: 'a1', state: 'working', at: ago(10), thread: 'p1' }]);
@@ -108,9 +107,5 @@ describe('ThreadRowActivity (#861 thread rows)', () => {
     expect(html).not.toContain('activity-dot');
     expect(html).not.toMatch(/sm:inline[^"]*">Compi</);
     expect(html).toContain('title="Compi is working, no update for');
-  });
-
-  it('flag off: nothing', () => {
-    expect(render([{ agentId: 'a1', state: 'working', at: ago(10), thread: 'p1' }], false)).toBe('');
   });
 });

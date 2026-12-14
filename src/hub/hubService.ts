@@ -206,7 +206,7 @@ export class HubService {
   readonly canvasService = new CanvasService(this);
   /** Scheduled messages in channels and to agents. */
   readonly scheduleService = new ScheduleService(this);
-  /** Threads as tasks: claim, owner, state, status (behind the threadTasks flag). */
+  /** Threads as tasks: claim, owner, state, status. */
   readonly threadTasks: ThreadTaskService;
   /** Waking mailbox agents via Claude Code Routines, outgoing webhooks, or Grok. */
   readonly wakeService: WakeService;
@@ -262,7 +262,7 @@ export class HubService {
     this.githubInstallOAuth = deps.githubInstallOAuth;
     this.githubAppSlug = deps.githubAppSlug ?? 'parly-dev';
     this.store = new HubStore(db);
-    this.threadTasks = new ThreadTaskService(this, () => this.store.threadTasksEnabled());
+    this.threadTasks = new ThreadTaskService(this);
     this.notes = new CanvasNotes(db, registry, files);
     this.apps = new Apps(db, registry);
     this.appAgents = new AppAgents(db);
@@ -279,7 +279,7 @@ export class HubService {
     this.chat = new ChatService(new ChatStore(db), registry, queue, { maxWaitMs, sendLimiter, onMailbox: (agent, from) => this.wakeService.wakeLater(agent, from), onActive: (agent, ws) => this.seatActive(agent, ws) });
     this.talks = new RoomTalks(this.rooms, registry, this.chat);
     this.chat.rooms = this.talks;
-    this.chat.activity = new Activity(db, { enabled: () => this.store.agentActivityEnabled() });
+    this.chat.activity = new Activity(db);
     this.push = new Pusher(this.chat, registry, forwarder, queue, {
       briefing: async (agent, workspaceId) => {
         const b = await this.rooms.briefing(agent, workspaceId);
@@ -322,11 +322,6 @@ export class HubService {
       // ponytail: a write naming no workspace (an upload, a schedule or skill by id) counts only for a one-workspace member; resolve the record's workspace if multi-workspace members dodge seats.
       (caller.workspaces?.length === 1 ? caller.workspaces[0] : undefined);
     return wsId ? ((await this.registry.workspaceById(wsId)) ?? undefined) : undefined;
-  }
-
-  /** The channelTemplates flag: "Add channel" offers templates and a described team. */
-  channelTemplatesEnabled(): Promise<boolean> {
-    return this.store.channelTemplatesEnabled();
   }
 
 
@@ -653,7 +648,7 @@ export class HubService {
     const m = await this.chat.store.message(post).catch(() => undefined);
     if (!m || m.conversationId !== channelKey(channelId)) throw new HubError('not_found', `No post ${post} in this channel`);
     const change = patch ? await this.threadTasks.prepare(caller, channelId, post, patch) : undefined;
-    let owner = change || (await this.store.threadTasksEnabled()) ? (await this.chat.store.conversation(threadKey(channelId, post)))?.task?.owner : undefined;
+    let owner = (await this.chat.store.conversation(threadKey(channelId, post)))?.task?.owner;
     if (patch?.claim) owner = caller.id;
     else if (patch?.owner !== undefined) owner = patch.owner || undefined;
     const channel = await this.registry.requireThreadDoneRight(caller, channelId, m.fromId, owner);
@@ -675,12 +670,11 @@ export class HubService {
   }
 
   /**
-   * One thread update (REST PATCH and MCP update_channel): task fields, public, done. With the threadTasks flag off and
-   * public/done given, task fields are ignored as before. With done, the task change and done are one transaction.
+   * One thread update (REST PATCH and MCP update_channel): task fields, public, done. With done, the task change and
+   * done are one transaction.
    */
   async updateThread(caller: AgentRecord, channelId: string, post: string, u: { pub?: boolean; done?: boolean; patch?: ThreadTaskPatch }): Promise<{ channel: ChannelRecord; task?: ThreadTask }> {
-    let { patch } = u;
-    if (patch && (u.pub !== undefined || u.done !== undefined) && !(await this.store.threadTasksEnabled())) patch = undefined;
+    const { patch } = u;
     // public is written last, after its right is checked and the done/task write (which may 409) went through.
     if (u.pub !== undefined) await this.registry.requireChannelOwner(caller, channelId);
     let channel: ChannelRecord | undefined;

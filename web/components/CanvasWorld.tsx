@@ -165,7 +165,7 @@ export const CanvasWorld = memo(function CanvasWorld({
         const botMembers = memberObjs.filter((a) => a.kind !== 'human');
         const peopleCount = memberObjs.length - botMembers.length;
         const displayMembers = [...memberObjs].sort((a, b) => Number(a.kind === 'human') - Number(b.kind === 'human'));
-        // Fresh live lines in this team first (#861, the agentActivity flag), then the posted status.
+        // Fresh live lines in this team first (#861), then the posted status.
         const isBusy = (a: CanvasAgent) => (a.live ? workingInChannel({ agentId: a.id, live: a.live }, t.channelId, now) : false) || workingIn(a.status, t.channelId);
         const busy = botMembers.filter(isBusy);
         const idle = botMembers.filter((a) => !isBusy(a));

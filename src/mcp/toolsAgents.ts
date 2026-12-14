@@ -114,7 +114,6 @@ export function registerAgentTools(server: McpServer, { hub, me, manager, tool, 
     },
     (args) =>
       tool(async () => {
-        if (!(await hub.channelTemplatesEnabled())) throw new HubError('unsupported', 'Templates are not available on this hub');
         const t = cleanTeamTemplate(args.template);
         if (!t.roles.length) throw new HubError('invalid', 'The template needs at least one role');
         if (new Set(t.roles.map((r) => r.name)).size < t.roles.length) throw new HubError('invalid', 'Each role needs its own name');

@@ -15,7 +15,6 @@ describe('thread tasks', () => {
     db = testDb();
     hub = createHub({ db, config: testConfig(), forwarder: noForward, fetchCard: async () => ({ name: 'x', description: '', skills: [] }) });
   });
-  const flag = (on: boolean) => db.collection(COLLECTIONS.settings).doc('flags').set({ threadTasks: on }, { merge: true });
 
   // byBot: a third bot starts the thread, so a and b (bots of the owner) aren't thread starters.
   async function setup(name: string, byBot = false) {
@@ -23,12 +22,6 @@ describe('thread tasks', () => {
     const root = (await hub.send(byBot ? c.members[2]! : c.owner, { channel: c.channel.id }, say('fix the build'))).message;
     return { ...c, a: c.members[0]!, b: c.members[1]!, post: root.id };
   }
-
-  it('is off by default', async () => {
-    const { a, channel, post } = await setup('tt-off');
-    await expect(hub.threadTasks.update(a, channel.id, post, { claim: true })).rejects.toThrow('thread tasks are not enabled');
-    await flag(true);
-  });
 
   it('creates the thread doc on the first write, before any reply', async () => {
     const { a, channel, post } = await setup('tt-first');
@@ -42,7 +35,6 @@ describe('thread tasks', () => {
   });
 
   it('opens a thread that has a task but no replies yet, empty instead of failing', async () => {
-    await flag(true);
     const { a, channel, post } = await setup('tt-empty');
     await hub.threadTasks.update(a, channel.id, post, { claim: true });
     const page = await hub.chat.page(a, threadKey(channel.id, post), 20);
@@ -231,23 +223,7 @@ describe('thread tasks', () => {
     expect((await hub.registry.channelDoc(channel.id))!.doneThreads ?? []).toEqual([]);
   });
 
-  it('with the flag off, leaves setThreadDone as before and ignores task fields given with done', async () => {
-    const { owner, a, channel, post } = await setup('tt-flagoff', true);
-    await hub.threadTasks.update(a, channel.id, post, { claim: true });
-    const before = (await hub.chat.store.conversation(threadKey(channel.id, post)))!.task!;
-    await flag(false);
-    try {
-      // The task owner gets no done right, and done leaves the task alone.
-      await expect(hub.setThreadDone(a, channel.id, post, true)).rejects.toMatchObject({ code: 'forbidden' });
-      const { task } = await hub.updateThread(owner, channel.id, post, { done: true, patch: { status: 'ignored' } });
-      expect(task).toBeUndefined();
-      expect((await hub.chat.store.conversation(threadKey(channel.id, post)))!.task).toEqual(before);
-    } finally {
-      await flag(true);
-    }
-  });
-
-  it('lists a channel\'s thread tasks for members, one with ?post, and nothing with the flag off', async () => {
+  it('lists a channel\'s thread tasks for members, one with ?post', async () => {
     const { owner, a, channel, post } = await setup('tt-list');
     const other = (await hub.send(owner, { channel: channel.id }, say('no task here'))).message.id;
     const stranger = (await crew(hub.registry, 'tt-list-other', ['tt-list-x'])).members[0]!;
@@ -259,9 +235,6 @@ describe('thread tasks', () => {
     await hub.setThreadDone(a, channel.id, post, true);
     expect((await hub.threadTasks.list(a, channel.id, post)).tasks[0]).toMatchObject({ post, done: true });
     await expect(hub.threadTasks.list(stranger, channel.id)).rejects.toBeTruthy();
-    await flag(false);
-    expect(await hub.threadTasks.list(owner, channel.id)).toEqual({ enabled: false, tasks: [] });
-    await flag(true);
   });
 
 });

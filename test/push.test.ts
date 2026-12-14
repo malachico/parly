@@ -377,7 +377,7 @@ describe('pushing to endpoint agents', () => {
 
   it("a working task's status message is the agent's live text (at most a write a minute), and done clears it (#861 PR 5)", async () => {
     const { owner, channel, ep } = await room('push-status');
-    const act = new Activity(chat.store, { enabled: async () => true });
+    const act = new Activity(chat.store);
     chat.activity = act;
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

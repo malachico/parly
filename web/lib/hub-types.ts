@@ -271,9 +271,9 @@ export interface ActivityItem {
   at: string;
   /** On a channel page: the post id when the activity is in a thread. */
   thread?: string;
-  /** What last set it (agentActivity flag): wake, inbox, push, tool or status. */
+  /** What last set it: wake, inbox, push, tool or status. */
   source?: string;
-  /** When this stretch of work began (agentActivity flag). */
+  /** When this stretch of work began. */
   since?: string;
 }
 /** A page of a conversation (GET /conversations/:key/messages), oldest first. */
@@ -380,7 +380,7 @@ export interface CanvasAgent {
   scheduler?: boolean;
   /** The viewer's own cloud agent: it can be given tools. */
   myCloud?: boolean;
-  /** Its live lines, with the agentActivity flag; absent with it off or from an older hub. */
+  /** Its live lines; absent from an older hub. */
   live?: LiveItem[];
   /** Not in any of the viewer's teams, but in a team they aren't in (the web sets it from `CanvasView.inOtherTeams`). */
   otherTeams?: boolean;
@@ -413,7 +413,7 @@ export interface CanvasView {
   roster?: { id: string; name: string; kind: Agent['kind']; avatar: string; lastSeen: string }[];
 }
 
-/** One live line of an agent, as the hub sends it with the agentActivity flag (#861 B2): titled, or redacted. */
+/** One live line of an agent, as the hub sends it (#861 B2): titled, or redacted. */
 export type LiveItem =
   | { conversation: string; thread?: string; title: string; state: string; text?: string; source?: string; at: string; since?: string; private?: undefined }
   | { private: true; state: string; source?: string; at: string; since?: string };
@@ -424,7 +424,7 @@ export interface AgentDayView {
   updates: AgentStatus[];
   /** More, older updates: pass it as `before` for the next page. */
   next?: string;
-  /** What it's on now, with the agentActivity flag; absent with it off or from an older hub. */
+  /** What it's on now; absent from an older hub. */
   live?: LiveItem[];
 }
 

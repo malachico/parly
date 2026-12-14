@@ -106,7 +106,7 @@ describe('⌘K entry', async () => {
   // A computed path: palette.ts's web/ aliases are outside the root tsconfig.
   const palettePath = '../web/components/crew-canvas/palette.js';
   const { buildPaletteItems } = await import(palettePath);
-  const build = (activity: boolean): { id: string }[] =>
+  const build = (): { id: string }[] =>
     buildPaletteItems({
       teams: [],
       attention: { waiting: [], unread: [], recent: [] } as never,
@@ -116,7 +116,6 @@ describe('⌘K entry', async () => {
       joinableChannels: [],
       canUseNotes: false,
       guest: false,
-      activity,
       pushPanel: () => {},
       pushNewChannel: () => {},
       flyToBox: () => {},
@@ -129,8 +128,7 @@ describe('⌘K entry', async () => {
       tidyUp: () => {},
       fitAll: () => {},
     });
-  it('shows only with the flag on', () => {
-    expect(build(false).some((i) => i.id === 'act:agents')).toBe(false);
-    expect(build(true).some((i) => i.id === 'act:agents')).toBe(true);
+  it('is always offered', () => {
+    expect(build().some((i) => i.id === 'act:agents')).toBe(true);
   });
 });

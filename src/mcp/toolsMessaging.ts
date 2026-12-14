@@ -73,11 +73,11 @@ export const fieldsArg = z.array(z.string()).optional().describe('Only these fie
 export const project = (result: unknown, fields?: string[]) => (fields?.length ? pick(result, fields) : result);
 
 /** Registers send_message…wait_for_message (moved out of server.ts). */
-/** Said with items handed out, agentActivity flag on (#861 A6). */
+/** Said with items handed out (#861 A6). */
 export const STATUS_HINT = 'Call set_status if this will take more than a few seconds.';
 
 export function registerMessagingTools(server: McpServer, { hub, me, tool, publicNote, whenToReply, calls, scope }: MessagingToolDeps): void {
-  /** check_inbox / wait_for_message's note when they hand items out: the reply rules (first views; after that, for thread items, the short rule) and, flag on, the set_status hint (#861). */
+  /** check_inbox / wait_for_message's note when they hand items out: the reply rules (first views; after that, for thread items, the short rule) and the set_status hint (#861). */
   const inboxNote = (r: unknown, fresh: boolean, thread: boolean, hint: boolean): string | undefined =>
     [fresh ? whenToReply(r) : thread ? THREAD_REPLY_RULE : undefined, hint && Array.isArray(r) && r.length ? STATUS_HINT : undefined].filter(Boolean).join(' ') || undefined;
   /** The public-channel warning for where a sent message landed (its post's thread). */
@@ -263,7 +263,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
       let hint = false;
       return tool(async () => {
         const caller = await me();
-        hint = !!(await hub.chat.activity?.on());
+        hint = !!hub.chat.activity;
         const max = args.max ?? 20;
         const items = await hub.chat.take(caller, max, scope ?? args.conversation);
         const ctx = calls.getStore();
@@ -296,7 +296,7 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
       let hint = false;
       return tool(async () => {
         const caller = await me();
-        hint = !!(await hub.chat.activity?.on());
+        hint = !!hub.chat.activity;
         await hub.registry.markListening(caller);
         const items = await hub.chat.waitAndTake(caller, (args.timeoutSeconds ?? 25) * 1000, scope ?? args.conversation);
         const ctx = calls.getStore();

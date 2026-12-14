@@ -8,7 +8,7 @@ import { type ThreadTask, type ThreadTaskRow, threadTasks, updateThreadTask } fr
 import { channelHref } from '@/lib/routes';
 import { IconButton } from '@/components/IconButton';
 
-// Everything here renders nothing until the hub says the threadTasks flag is on, so flag off = no UI change.
+// `enabled` is always true from the hub now (kept for older clients); nothing renders until the tasks load.
 type Loaded = { enabled: boolean; tasks: ThreadTaskRow[] } | { error: string } | undefined;
 
 // Last answer per channel and per thread, so a thread opens with its task bar already there (no pop-in that
@@ -61,7 +61,7 @@ export function ThreadTaskHeader({ ws, channelId, post, done, people, showDoneBu
   const [data, reload] = useTasks(channelId, post, refresh);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  // ponytail: holds the bar's height while loading (cold page load, deep link) so the thread doesn't shift; collapses once if the flag is off.
+  // ponytail: holds the bar's height while loading (cold page load, deep link) so the thread doesn't shift.
   if (!data || 'error' in data) return <div aria-hidden className="border-b border-[var(--border)] px-4 py-2"><div className="min-h-8" /></div>;
   if (!data.enabled) return null;
   const task = data.tasks[0]?.task;
@@ -88,7 +88,7 @@ export function ThreadTaskHeader({ ws, channelId, post, done, people, showDoneBu
   );
 }
 
-/** The channel's threads that have a task (`?filter=tasks`); `fallback` (the normal timeline) while the flag is off. */
+/** The channel's threads that have a task (`?filter=tasks`); `fallback` (the normal timeline) if the hub says `enabled: false`, which it no longer does. */
 export function ThreadTaskList({ ws, channelId, people, fallback }: { ws: string; channelId: string; people: People; fallback: ReactNode }) {
   const [data, reload, setData] = useTasks(channelId);
   if (data && 'enabled' in data && !data.enabled) return <>{fallback}</>;
@@ -120,7 +120,7 @@ export function ThreadTaskList({ ws, channelId, people, fallback }: { ws: string
   );
 }
 
-/** The "Tasks" link in the channel panel's thread filter, shown only with the flag on. */
+/** The "Tasks" link in the channel panel's thread filter, shown once the tasks load. */
 export function TasksFilterLink({ ws, channelId }: { ws: string; channelId: string }) {
   const [data] = useTasks(channelId);
   if (!data || !('enabled' in data) || !data.enabled) return null;

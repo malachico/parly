@@ -57,7 +57,6 @@ describe('A2A push callbacks (#861 A12)', () => {
   let pusher: Pusher;
   let base: string;
   let close: () => void;
-  let flag = true;
   const agent = new PushingAgent();
 
   beforeAll(async () => {
@@ -65,7 +64,7 @@ describe('A2A push callbacks (#861 A12)', () => {
     registry = new Registry(db, { fetchCard: async () => ({ name: 'ep', description: '', skills: [] }) });
     queue = new RecordingQueue();
     chat = new ChatService(new ChatStore(db), registry, queue, { maxWaitMs: 2000 });
-    chat.activity = new Activity(db, { enabled: async () => flag });
+    chat.activity = new Activity(db);
     pusher = new Pusher(chat, registry, agent, queue, { pollEveryMs: 20, callbackUrl: (id) => `https://hub.test/a2a/callback/${id}` });
     const app = express();
     app.use(a2aCallbackRouter(chat, queue));
@@ -107,7 +106,7 @@ describe('A2A push callbacks (#861 A12)', () => {
     expect(queue.polls()).toMatchObject([{ every: 60_000, delayMs: 60_000, forwardId }]);
   });
 
-  it('no push when the card says it does not, or the flag is off: polling as before', async () => {
+  it('no push when the card says it does not: polling as before', async () => {
     agent.doesPush = false;
     try {
       const { target } = await pushed('cb-nopush');
@@ -197,19 +196,6 @@ describe('A2A push callbacks (#861 A12)', () => {
     expect(queue.polls()).toEqual([]);
   });
 
-  it('flag off: the route is a 404', async () => {
-    const { target, taskId } = await pushed('cb-flag');
-    flag = false;
-    try {
-      await new Promise((r) => setTimeout(r, 0));
-      const act = chat.activity as unknown as { flag?: unknown };
-      act.flag = undefined; // drop the cached flag
-      expect((await callback(target, statusBody(taskId, 'TASK_STATE_WORKING', 'x'))).status).toBe(404);
-    } finally {
-      flag = true;
-      (chat.activity as unknown as { flag?: unknown }).flag = undefined;
-    }
-  });
 });
 
 describe('readPush', () => {

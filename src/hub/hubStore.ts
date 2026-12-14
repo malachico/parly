@@ -24,21 +24,6 @@ export class HubStore {
     return (snap.data()?.shown as Record<string, boolean> | undefined)?.hire !== false;
   }
 
-  /** The threadTasks flag (`settings/flags`), off unless an admin turned it on. */
-  async threadTasksEnabled(): Promise<boolean> {
-    return (await this.db.collection(COLLECTIONS.settings).doc('flags').get()).data()?.threadTasks === true;
-  }
-
-  /** The channelTemplates flag (`settings/flags`), off unless an admin turned it on. */
-  async channelTemplatesEnabled(): Promise<boolean> {
-    return (await this.db.collection(COLLECTIONS.settings).doc('flags').get()).data()?.channelTemplates === true;
-  }
-
-  /** The agentActivity flag (`settings/flags`), off unless an admin turned it on. */
-  async agentActivityEnabled(): Promise<boolean> {
-    return (await this.db.collection(COLLECTIONS.settings).doc('flags').get()).data()?.agentActivity === true;
-  }
-
   // Workspace canvas notes (`workspaces/{workspaceId}/notes/{id}`).
 
   private notesOf(workspaceId: string) {

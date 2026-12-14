@@ -28,7 +28,7 @@ export function a2aCallbackRouter(chat: ChatService, queue: PushQueue): Router {
   router.post('/a2a/callback/:forwardId', express.json({ limit: '64kb' }), async (req, res, next) => {
     try {
       const activity = chat.activity;
-      if (!activity || !(await activity.on())) return void res.status(404).json({ error: 'not_found' });
+      if (!activity) return void res.status(404).json({ error: 'not_found' });
       const forwardId = String(req.params.forwardId);
       const token = req.header('x-a2a-notification-token') ?? '';
       const forward = /^[0-9a-f]{32}$/.test(forwardId) ? await chat.store.forward(forwardId) : undefined;

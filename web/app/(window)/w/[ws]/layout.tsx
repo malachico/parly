@@ -1,7 +1,6 @@
 import { cookies } from 'next/headers';
 import { Suspense } from 'react';
 import { notFound, redirect } from 'next/navigation';
-import { AgentActivityProvider } from '@/components/ActivityBar';
 import { CanvasBoundary } from '@/components/CanvasBoundary';
 import { CanvasHome } from '@/components/CanvasHome';
 import { CanvasSkeleton } from '@/components/CanvasSkeleton';
@@ -14,7 +13,6 @@ import { Notifier } from '@/components/Notifier';
 import { RememberWorkspace } from '@/components/RememberWorkspace';
 import { RoomBar } from '@/components/RoomBar';
 import { meOrLogin } from '@/lib/hub';
-import { agentActivityEnabled } from '@/lib/actions/workspaces';
 import { WORKSPACE_COOKIE } from '@/lib/routes';
 
 type Props = { children: React.ReactNode; params: Promise<{ ws: string }> };
@@ -29,7 +27,7 @@ export const maxDuration = 90;
  */
 export default async function WorkspaceLayout({ children, params }: Props) {
   const { ws } = await params;
-  const [user, activityLines] = await Promise.all([meOrLogin(), agentActivityEnabled()]);
+  const user = await meOrLogin();
   const workspace = user.workspaces.find((w) => w.id === ws);
   if (!workspace) {
     // proxy.ts sends "/" and "/connect" here from the cookie alone: a stale one (removed from it) falls back to /home's pick.
@@ -37,7 +35,7 @@ export default async function WorkspaceLayout({ children, params }: Props) {
     notFound();
   }
   return (
-    <AgentActivityProvider on={activityLines}>
+    <>
       <RememberWorkspace workspaceId={workspace.id} />
       <Notifier meId={user.id} ws={workspace.id} channels={(workspace.channels ?? []).map((c) => c.id)} />
       {workspace.room ? (
@@ -74,7 +72,7 @@ export default async function WorkspaceLayout({ children, params }: Props) {
       )}
       {!workspace.room && <NewChannelDialog workspaceId={workspace.id} workspaceName={workspace.name} />}
       <NewWorkspaceDialog />
-    </AgentActivityProvider>
+    </>
   );
 }
 

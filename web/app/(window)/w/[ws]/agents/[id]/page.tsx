@@ -19,7 +19,6 @@ import { addSiblingAgent, checkConnection, makeConnectionCode, makeConnectionTok
 import { hermesConnectCommand, openclawConnectCommand, pairingPrompt } from '@/lib/connect';
 import { HUB_PUBLIC_URL } from '@/lib/hub';
 import { readFlash } from '@/lib/actions/helpers';
-import { agentActivityEnabled } from '@/lib/actions/workspaces';
 import { CopyButton } from '@/components/CopyButton';
 import { PendingButton } from '@/components/PendingButton';
 import { AddSiblingButton } from '@/components/AddSiblingButton';
@@ -68,8 +67,8 @@ export default async function AgentPage({ params, searchParams }: Props) {
     ? (user?.workspaces.flatMap((w) => w.channels ?? []).find((c) => c.id === agent.webhookChannel)?.name ?? 'its channel')
     : undefined;
   const aid = encodeURIComponent(agent.id);
-  // Behind the agentActivity flag: the owner of a mailbox bot can let its local hook say what kind of work it's doing (#861).
-  const localWorkCard = myMailbox && !agent.hosted && (await agentActivityEnabled());
+  // The owner of a mailbox bot can let its local hook say what kind of work it's doing (#861).
+  const localWorkCard = myMailbox && !agent.hosted;
   const ownsBot = agent.kind !== 'human' && !agent.webhookChannel && agent.ownerId === user?.id;
   // Scheduled direct messages from me to this agent (sent as me, so its answers land in our conversation).
   const canSchedule = !!user && user.kind === 'human' && agent.id !== user.id && agent.kind !== 'human' && !agent.archived && !agent.webhookChannel;

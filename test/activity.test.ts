@@ -3,7 +3,7 @@ import { createHub } from '../src/app.js';
 import { Activity, activityWritesTotal, type ActivityDoc } from '../src/chat/activity.js';
 import { threadKey } from '../src/chat/chat.js';
 import { ChatStore } from '../src/chat/store.js';
-import { COLLECTIONS, type Database } from '../src/db/types.js';
+import type { Database } from '../src/db/types.js';
 import { RunSteps, toolLabel } from '../src/hub/cloudAgent.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { crew, testConfig, testDb } from './helpers.js';
@@ -281,12 +281,11 @@ describe('live agent activity, the quiet window and idle waits (#861 PR 2)', () 
   const run = (runId: string, ms = 10 * MIN) => ({ runId, runUntilMs: Date.now() + ms });
   const doc = async (store: ChatStore, agentId: string, conv: string) => (await (store as unknown as { db: Database }).db.collection('activity').doc(`${agentId}|${conv}`).get()).data() as ActivityDoc | undefined;
   const at = (ms: number) => vi.setSystemTime(Date.now() + ms);
-  const on = async () => true;
   afterEach(() => vi.useRealTimers());
 
-  it('flag on: working is fresh to 5 min, quiet to 30, then gone', async () => {
+  it('working is fresh to 5 min, quiet to 30, then gone', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    const act = new Activity(new ChatStore(testDb()), { enabled: on });
+    const act = new Activity(new ChatStore(testDb()));
     await act.set('q1', 'channel:c1', 'working', { source: 'status', text: 'deploying' });
     at(4 * MIN);
     expect(await act.ofAgent('q1', { freshOnly: true })).toHaveLength(1);
@@ -297,32 +296,10 @@ describe('live agent activity, the quiet window and idle waits (#861 PR 2)', () 
     expect(await act.ofAgent('q1')).toEqual([]);
   });
 
-  it('flag off: working still lasts 5 min, and waits clear nothing', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    const act = new Activity(new ChatStore(testDb()), { enabled: async () => false });
-    await act.set('q2', 'channel:c1', 'working', { source: 'status' });
-    await act.idle('q2', undefined, Date.now());
-    expect(await act.ofAgent('q2')).toHaveLength(1);
-    at(5 * MIN + 1);
-    expect(await act.ofAgent('q2')).toEqual([]);
-  });
-
-  it('flag off: a renewed doc past 5 min still takes tool signals, as before', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: async () => false });
-    await act.set('q7', 'channel:c1', 'working', { source: 'push' });
-    at(4 * MIN);
-    await act.renew('q7', 'channel:c1');
-    at(2 * MIN); // 6 min since its atMs, still live through the renew
-    await act.set('q7', 'channel:c1', 'working', { source: 'tool', text: 'Running gh' });
-    expect(await doc(store, 'q7', 'channel:c1')).toMatchObject({ source: 'tool', text: 'Running gh' });
-  });
-
   it('a tool signal refreshes only a fresh doc: it never revives a quiet one', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('q3', 'channel:c1', 'working', { source: 'push', text: 'Thinking' });
     at(2 * MIN);
     await act.set('q3', 'channel:c1', 'working', { source: 'tool', text: 'Running gh' });
@@ -335,7 +312,7 @@ describe('live agent activity, the quiet window and idle waits (#861 PR 2)', () 
 
   it('an idle wait clears every live doc of the agent; a scoped one only its conversation; a later signal stays', async () => {
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('q4', 'channel:c1', 'working', { source: 'status' });
     await act.set('q4', 'channel:c2', 'reading', { source: 'inbox', run: run('r') });
     await act.idle('q4', 'channel:c1', Date.now());
@@ -353,7 +330,7 @@ describe('live agent activity, the quiet window and idle waits (#861 PR 2)', () 
   it('an inbox run is gate-live at 3 min after reading ends, and a status then keeps sinceMs', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('q5', 'channel:c1', 'reading', { source: 'inbox', run: run('r', 5 * MIN) });
     const since = (await doc(store, 'q5', 'channel:c1'))!.sinceMs;
     at(3 * MIN);
@@ -366,7 +343,7 @@ describe('live agent activity, the quiet window and idle waits (#861 PR 2)', () 
   it('a clear does not rewrite a doc whose run has run out', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('q6', 'channel:c1', 'reading', { source: 'inbox', run: run('r', 3 * MIN) });
     at(4 * MIN);
     const faded = (await doc(store, 'q6', 'channel:c1'))!;
@@ -376,7 +353,6 @@ describe('live agent activity, the quiet window and idle waits (#861 PR 2)', () 
 
   it('on the hub: an empty wait clears the agent, one that returns items keeps reading', async () => {
     const db = testDb();
-    await db.collection(COLLECTIONS.settings).doc('flags').set({ agentActivity: true }, { merge: true });
     const hub = createHub({ db, config: testConfig() });
     const { owner, channel, members } = await crew(hub.registry, 'act-idle', ['waiter']);
     const coder = members[0]!;
@@ -410,7 +386,6 @@ describe('live agent activity, the quiet window and idle waits (#861 PR 2)', () 
 describe('live agent activity, the write limit and cloud steps (#861 PR 3)', () => {
   const doc = async (store: ChatStore, agentId: string, conv: string) => (await (store as unknown as { db: Database }).db.collection('activity').doc(`${agentId}|${conv}`).get()).data() as ActivityDoc | undefined;
   const at = (ms: number) => vi.setSystemTime(Date.now() + ms);
-  const on = async () => true;
   const run = (runId: string) => ({ runId, runUntilMs: Date.now() + 10 * 60_000 });
   const tools = () => activityWritesTotal().tool ?? 0;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -419,8 +394,8 @@ describe('live agent activity, the write limit and cloud steps (#861 PR 3)', () 
   it('20 tool signals in 60s from two hubs on one store write at most 21 times: 3s for new text, 60s for the same', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const db = testDb();
-    const one = new Activity(new ChatStore(db), { enabled: on });
-    const two = new Activity(new ChatStore(db), { enabled: on });
+    const one = new Activity(new ChatStore(db));
+    const two = new Activity(new ChatStore(db));
     await one.set('w1', 'channel:c1', 'working', { source: 'push', text: 'Thinking', run: run('r1') });
     const before = tools();
     const results: string[] = [];
@@ -449,20 +424,10 @@ describe('live agent activity, the write limit and cloud steps (#861 PR 3)', () 
     expect(await one.set('w1', 'channel:c1', 'working', { source: 'status', text: 'mine' })).toBe('written');
   });
 
-  it('flag off: tool signals are not limited, and a cloud step writes nothing', async () => {
-    const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: async () => false });
-    await act.set('w2', 'channel:c1', 'working', { source: 'push', run: run('r1') });
-    expect(await act.set('w2', 'channel:c1', 'working', { source: 'tool', text: 'a' })).toBe('written');
-    expect(await act.set('w2', 'channel:c1', 'working', { source: 'tool', text: 'b' })).toBe('written');
-    expect(await act.step('w2', 'channel:c1', 'Thinking')).toBe('dropped');
-    expect(await doc(store, 'w2', 'channel:c1')).toMatchObject({ text: 'b' });
-  });
-
   it('a cloud run with two tools shows Thinking, label, Thinking, label, then clears', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     const shown: (string | undefined)[] = [];
     const look = async () => {
       const d = (await doc(store, 'w3', 'thread:c1:t1'))!;
@@ -491,7 +456,7 @@ describe('live agent activity, the write limit and cloud steps (#861 PR 3)', () 
   it('a step inside the 3s window is written once the window passes; a later one replaces it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('w4', 'channel:c1', 'working', { source: 'push', text: 'Thinking', run: run('r1') });
     const steps = new RunSteps((text) => act.step('w4', 'channel:c1', text));
     at(2900);
@@ -507,7 +472,7 @@ describe('live agent activity, the write limit and cloud steps (#861 PR 3)', () 
   it('no trailing write after the run clears, or after the run stops', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('w5', 'channel:c1', 'working', { source: 'push', text: 'Thinking', run: run('r1') });
     const steps = new RunSteps((text) => act.step('w5', 'channel:c1', text));
     at(2900);
@@ -542,7 +507,7 @@ describe('live agent activity, the write limit and cloud steps (#861 PR 3)', () 
   });
 
   it('counts writes by source, ends as clear', async () => {
-    const act = new Activity(new ChatStore(testDb()), { enabled: on });
+    const act = new Activity(new ChatStore(testDb()));
     const start = activityWritesTotal();
     await act.set('w6', 'channel:c1', 'working', { source: 'status', text: 'x' });
     await act.clear('w6', 'channel:c1');
@@ -557,7 +522,6 @@ describe('live agent activity, endpoint renewals and A2A status text (#861 PR 5)
   const MIN = 60_000;
   const doc = async (store: ChatStore, agentId: string, conv: string) => (await (store as unknown as { db: Database }).db.collection('activity').doc(`${agentId}|${conv}`).get()).data() as ActivityDoc | undefined;
   const at = (ms: number) => vi.setSystemTime(Date.now() + ms);
-  const on = async () => true;
   const run = (runId: string) => ({ runId, runUntilMs: Date.now() + 10 * MIN });
   const renews = () => activityWritesTotal().renew ?? 0;
   afterEach(() => vi.useRealTimers());
@@ -565,7 +529,7 @@ describe('live agent activity, endpoint renewals and A2A status text (#861 PR 5)
   it('an idle renew writes at most once a minute, and moves only atMs (never askedAtMs or the run)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('e1', 'channel:c1', 'working', { source: 'push', text: 'Thinking', run: run('m1') });
     const first = (await doc(store, 'e1', 'channel:c1'))!;
     const before = renews();
@@ -589,7 +553,7 @@ describe('live agent activity, endpoint renewals and A2A status text (#861 PR 5)
   it("a running task's status message becomes the text, as status, trimmed and capped like set_status", async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('e2', 'channel:c1', 'working', { source: 'push', text: 'Thinking', run: run('m1') });
     at(1_000);
     expect(await act.renew('e2', 'channel:c1', { text: 'compiling', runId: 'm1' })).toBe('limited');
@@ -607,7 +571,7 @@ describe('live agent activity, endpoint renewals and A2A status text (#861 PR 5)
   it("another run's renew, or one after a clear, writes nothing", async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('e3', 'channel:c1', 'working', { source: 'push', run: run('m2') });
     at(2 * MIN);
     const cur = (await doc(store, 'e3', 'channel:c1'))!;
@@ -620,9 +584,9 @@ describe('live agent activity, endpoint renewals and A2A status text (#861 PR 5)
     expect(await act.ofAgent('e3')).toEqual([]);
   });
 
-  it('flag on: renewals keep a long task fresh past 5 min', async () => {
+  it('renewals keep a long task fresh past 5 min', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    const act = new Activity(new ChatStore(testDb()), { enabled: on });
+    const act = new Activity(new ChatStore(testDb()));
     await act.set('e4', 'channel:c1', 'working', { source: 'push', run: run('m1') });
     for (let i = 0; i < 4; i++) {
       at(2 * MIN);

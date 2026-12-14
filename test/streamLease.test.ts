@@ -88,7 +88,7 @@ describe('SSE stream lease (#861 A12)', () => {
     registry = new Registry(db, { fetchCard: async () => ({ name: 'ep', description: '', skills: [] }) });
     queue = new RecordingQueue();
     chat = new ChatService(new ChatStore(db), registry, queue, { maxWaitMs: 2000 });
-    chat.activity = new Activity(db, { enabled: async () => true });
+    chat.activity = new Activity(db);
     a = new Pusher(chat, registry, agent, queue, { pollEveryMs: 20, instanceId: 'A', streamLeaseMs: 300, streamRenewMs: 50 });
     b = new Pusher(chat, registry, agent, queue, { pollEveryMs: 20, instanceId: 'B', streamLeaseMs: 300, streamRenewMs: 50 });
   });
@@ -152,7 +152,7 @@ describe('SSE stream lease (#861 A12)', () => {
     await expect.poll(async () => (await fwd(forwardId))!.streamOwner).toBeUndefined();
   });
 
-  it('no stream when the card does not say so, or the flag is off: polling as before', async () => {
+  it('no stream when the card does not say so: polling as before', async () => {
     agent.doesStream = false;
     try {
       const { backstop } = await streamed('st-nostream');
@@ -160,16 +160,6 @@ describe('SSE stream lease (#861 A12)', () => {
       expect(backstop!.forwardId).toBeUndefined();
     } finally {
       agent.doesStream = true;
-    }
-    const act = chat.activity;
-    chat.activity = new Activity(db, { enabled: async () => false }); // a fresh one: the flag is cached
-    try {
-      const subs = agent.subs.length;
-      const { backstop } = await streamed('st-flagoff');
-      expect(backstop!.forwardId).toBeUndefined();
-      expect(agent.subs.length).toBe(subs);
-    } finally {
-      chat.activity = act;
     }
   });
 

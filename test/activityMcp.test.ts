@@ -7,7 +7,7 @@ import { createHub } from '../src/app.js';
 import { Activity, type ActivityDoc } from '../src/chat/activity.js';
 import { dmKey, threadKey } from '../src/chat/chat.js';
 import { ChatStore } from '../src/chat/store.js';
-import { COLLECTIONS, type Database } from '../src/db/types.js';
+import type { Database } from '../src/db/types.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { buildServer } from '../src/mcp/server.js';
 import { STATUS_HINT } from '../src/mcp/toolsMessaging.js';
@@ -17,15 +17,12 @@ import { crew, testConfig, testDb } from './helpers.js';
 const MIN = 60_000;
 const say = (text: string) => [{ text }];
 const at = (ms: number) => vi.setSystemTime(Date.now() + ms);
-const on = async () => true;
 const docOf = async (store: ChatStore, agentId: string, conv: string) =>
   (await (store as unknown as { db: Database }).db.collection('activity').doc(`${agentId}|${conv}`).get()).data() as ActivityDoc | undefined;
 const textOf = (r: CallToolResult) => r.content.map((c) => (c as { text?: string }).text ?? '').join('\n');
 
-async function flagged(flag: boolean): Promise<HubService> {
-  const db = testDb();
-  await db.collection(COLLECTIONS.settings).doc('flags').set({ agentActivity: flag }, { merge: true });
-  return createHub({ db, config: testConfig() });
+async function newHub(): Promise<HubService> {
+  return createHub({ db: testDb(), config: testConfig() });
 }
 
 async function connect(hub: HubService, agent: AgentRecord) {
@@ -41,7 +38,7 @@ describe('activity: tool signals from mailbox agents (#861 PR 4)', () => {
   afterEach(() => vi.useRealTimers());
 
   it('read_thread refreshes the record it is about with its label; never creates one', async () => {
-    const hub = await flagged(true);
+    const hub = await newHub();
     const { owner, channel, members } = await crew(hub.registry, 'pr4-read', ['mailer']);
     const agent = members[0]!;
     const post = (await hub.send(owner, { channel: channel.id }, say(`@${agent.name} look`))).message;
@@ -60,29 +57,14 @@ describe('activity: tool signals from mailbox agents (#861 PR 4)', () => {
     await vi.waitFor(async () => expect((await hub.chat.page(owner, key, 20)).activity).toMatchObject([{ agentId: agent.id, state: 'working', text: 'Reading the thread' }]));
   });
 
-  it('flag off: tool calls write nothing', async () => {
-    const hub = await flagged(false);
-    const { owner, channel, members } = await crew(hub.registry, 'pr4-off', ['offer']);
+  it('check_inbox hands items out with the set_status hint', async () => {
+    const hub = await newHub();
+    const { owner, channel, members } = await crew(hub.registry, 'pr4-hint', ['hinted']);
     const agent = members[0]!;
-    const post = (await hub.send(owner, { channel: channel.id }, say('hi'))).message;
-    const key = threadKey(channel.id, post.id);
-    await hub.chat.activity!.set(agent.id, key, 'reading', { source: 'push' });
     const call = await connect(hub, agent);
-    await call('read_thread', { channel: channel.id, thread: post.id });
-    await new Promise((r) => setTimeout(r, 50));
-    expect((await hub.chat.page(owner, key, 20)).activity).toMatchObject([{ state: 'reading' }]);
-  });
-
-  it('check_inbox hands items out with the set_status hint, flag on only', async () => {
-    for (const flag of [true, false]) {
-      const hub = await flagged(flag);
-      const { owner, channel, members } = await crew(hub.registry, `pr4-hint-${flag}`, ['hinted']);
-      const agent = members[0]!;
-      const call = await connect(hub, agent);
-      expect(textOf(await call('check_inbox'))).not.toContain(STATUS_HINT); // nothing handed out
-      await hub.send(owner, { channel: channel.id }, say(`@${agent.name} ping`));
-      expect(textOf(await call('check_inbox')).includes(STATUS_HINT)).toBe(flag);
-    }
+    expect(textOf(await call('check_inbox'))).not.toContain(STATUS_HINT); // nothing handed out
+    await hub.send(owner, { channel: channel.id }, say(`@${agent.name} ping`));
+    expect(textOf(await call('check_inbox'))).toContain(STATUS_HINT);
   });
 });
 
@@ -92,7 +74,7 @@ describe('activity: toolCall, the status text and run ids (#861 PR 4)', () => {
   it('refreshes a fresh record; never revives a quiet one; askedAtMs and runUntilMs stay', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     const runUntilMs = Date.now() + 20 * MIN;
     await act.set('t1', 'channel:c1', 'reading', { source: 'push', run: { runId: 'm1', runUntilMs } });
     const before = (await docOf(store, 't1', 'channel:c1'))!;
@@ -113,7 +95,7 @@ describe('activity: toolCall, the status text and run ids (#861 PR 4)', () => {
   it('a fresh status text stays: only atMs moves; past 5 min the tool label wins', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('t3', 'channel:c1', 'working', { source: 'status', text: 'Running the tests' });
     const first = (await docOf(store, 't3', 'channel:c1'))!;
     at(4 * MIN);
@@ -129,7 +111,7 @@ describe('activity: toolCall, the status text and run ids (#861 PR 4)', () => {
   it('a call naming no conversation ties only to a single fresh record; a named one by thread or channel', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('t4', 'thread:c1:p1', 'working', { source: 'push' });
     at(5000);
     expect(await act.toolCall('t4', {}, 'Using gh')).toBe('written');
@@ -148,7 +130,7 @@ describe('activity: toolCall, the status text and run ids (#861 PR 4)', () => {
   it('a DM named the way the tools take it ("agent:<id>") hits the dm:<a>_<b> record', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('t7', dmKey('t7', 'boss'), 'working', { source: 'push' });
     at(5000);
     expect(await act.toolCall('t7', { conversation: 'agent:boss' }, 'Reading the thread')).toBe('written');
@@ -160,7 +142,7 @@ describe('activity: toolCall, the status text and run ids (#861 PR 4)', () => {
   it("a step from an old run does nothing to a newer run's record", async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('t5', 'channel:c1', 'working', { source: 'push', text: 'Thinking', run: { runId: 'b', runUntilMs: Date.now() + 10 * MIN } });
     at(5000);
     expect(await act.step('t5', 'channel:c1', 'late from a', 'a')).toBe('dropped');
@@ -171,7 +153,7 @@ describe('activity: toolCall, the status text and run ids (#861 PR 4)', () => {
   it('a write after a limited one is not marked limited', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = new ChatStore(testDb());
-    const act = new Activity(store, { enabled: on });
+    const act = new Activity(store);
     await act.set('t6', 'channel:c1', 'working', { source: 'push' });
     at(3000);
     expect(await act.step('t6', 'channel:c1', 'one')).toBe('written');

@@ -31,18 +31,14 @@ export function taskPatchOf(body: Record<string, unknown>): ThreadTaskPatch | un
   return Object.fromEntries(fields.map((k) => [k, body[k]])) as ThreadTaskPatch;
 }
 
-/** Threads as tasks (the `threadTasks` flag): who owns a thread's work, where it stands. MCP update_channel and REST PATCH threads/:post both land here. */
+/** Threads as tasks: who owns a thread's work, where it stands. MCP update_channel and REST PATCH threads/:post both land here. */
 export class ThreadTaskService {
-  constructor(
-    private readonly hub: HubService,
-    private readonly enabled: () => Promise<boolean>,
-  ) {}
+  constructor(private readonly hub: HubService) {}
 
-  /** Any member: the channel's thread tasks (or just `post`'s), each with its done state and root post text. `enabled: false` when the flag is off. */
-  async list(caller: AgentRecord, channelId: string, post?: string): Promise<{ enabled: boolean; tasks: { post: string; task: ThreadTask; done: boolean; text?: string }[] }> {
+  /** Any member: the channel's thread tasks (or just `post`'s), each with its done state and root post text. `enabled` is always true (kept for older clients). */
+  async list(caller: AgentRecord, channelId: string, post?: string): Promise<{ enabled: true; tasks: { post: string; task: ThreadTask; done: boolean; text?: string }[] }> {
     const { registry, chat } = this.hub;
     const channel = await registry.requireChannelMembership(caller, channelId).catch(() => registry.requireChannelOwner(caller, channelId));
-    if (!(await this.enabled())) return { enabled: false, tasks: [] };
     const docs = post ? [...(await chat.store.conversations([threadKey(channelId, post)])).values()] : await chat.store.tasksIn(channelId, STATES);
     const done = new Set(channel.doneThreads ?? []);
     const tasks = await Promise.all(
@@ -65,7 +61,6 @@ export class ThreadTaskService {
 
   /** Checks `patch` and returns the change it makes, to apply in a store transaction (alone, or with done). */
   async prepare(caller: AgentRecord, channelId: string, post: string, patch: ThreadTaskPatch): Promise<{ workspaceId: string; mutate: TaskMutate }> {
-    if (!(await this.enabled())) throw new HubError('invalid', 'thread tasks are not enabled');
     const { registry, chat } = this.hub;
     const m = await chat.store.message(post).catch(() => undefined);
     if (!m || m.conversationId !== channelKey(channelId)) throw new HubError('not_found', `No post ${post} in this channel`);

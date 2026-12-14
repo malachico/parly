@@ -12,7 +12,7 @@ import { createHub } from '../src/app.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { listMcpTools } from '../src/mcp/inProcess.js';
 import { buildServer, pendingNote } from '../src/mcp/server.js';
-import { THREAD_REPLY_RULE } from '../src/mcp/toolsMessaging.js';
+import { STATUS_HINT, THREAD_REPLY_RULE } from '../src/mcp/toolsMessaging.js';
 import { DEFAULT_WORKSPACE_SKILL_IDS } from '../src/registry/defaultSkills.js';
 import type { AgentRecord } from '../src/registry/types.js';
 import { crew, newAgent, testConfig, testDb, testPerson } from './helpers.js';
@@ -238,7 +238,7 @@ describe('MCP tool results', () => {
     expect(item.channelContext).toBeUndefined();
     expect(item.skills).toBeUndefined();
     // A thread item keeps the short reply rule on every view, so the agent answers in the thread instead of posting anew.
-    expect(again.content.map((c) => (c as Block).text).slice(1)).toEqual([THREAD_REPLY_RULE]);
+    expect(again.content.map((c) => (c as Block).text).slice(1)).toEqual([`${THREAD_REPLY_RULE} ${STATUS_HINT}`]);
     await ownerCall('update_channel', { channel: channel.id, context: 'v2' });
     await ownerCall('send_message', { channel: channel.id, thread: post.message.id, text: 'changed', wait: false });
     const changed = await reader('check_inbox');

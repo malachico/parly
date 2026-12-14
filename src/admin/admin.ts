@@ -88,14 +88,6 @@ function adminRow(a: AgentRecord) {
   };
 }
 
-/** Hub-wide feature flags. threadTasks: threads carry a task (owner, state, status) set through update_channel and PATCH threads. channelTemplates: "Add channel" offers templates and a described team. agentActivity: the richer live activity line (#861). */
-interface HubFlags {
-  threadTasks: boolean;
-  channelTemplates: boolean;
-  agentActivity: boolean;
-}
-const FLAG_DEFAULTS: HubFlags = { threadTasks: false, channelTemplates: false, agentActivity: false };
-
 export class Admin {
   constructor(
     private readonly db: Database,
@@ -410,21 +402,6 @@ export class Admin {
   /** Which clients the Connect page shows, by key, where an admin chose (`settings/connect`); unset keys keep the page's default. */
   async connectClients(): Promise<Record<string, boolean>> {
     return this.store.connectShown();
-  }
-
-  /** Hub-wide feature flags (`settings/flags`), each off until an admin turns it on. */
-  async flags(): Promise<HubFlags> {
-    const f = await this.store.flags();
-    return { threadTasks: f.threadTasks === true, channelTemplates: f.channelTemplates === true, agentActivity: f.agentActivity === true };
-  }
-
-  /** `{threadTasks?: boolean, channelTemplates?: boolean, agentActivity?: boolean}`: sets the given flags, leaves the rest. */
-  async setFlags(patch: unknown): Promise<HubFlags> {
-    const body = (patch ?? {}) as Record<string, unknown>;
-    const keys = Object.keys(body);
-    if (!keys.length || keys.some((k) => !(k in FLAG_DEFAULTS) || typeof body[k] !== 'boolean')) throw new HubError('invalid', `flags: ${Object.keys(FLAG_DEFAULTS).join(', ')}, each true or false`);
-    await this.store.setFlags(body as Record<string, boolean>);
-    return this.flags();
   }
 
   /** Shows or hides one client on the Connect page. */

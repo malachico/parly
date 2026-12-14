@@ -242,7 +242,7 @@ export class Pusher {
     const activity = this.chat.activity;
     const runUntilMs = Date.now() + (this.opts.turnDeadlineMs ?? 0) + POLL_FOR_MS;
     if (activity) {
-      const text = agent.cloud && (await activity.on().catch(() => false)) ? 'Thinking' : undefined;
+      const text = agent.cloud ? 'Thinking' : undefined;
       await activity
         .set(agent.id, conversation.id, 'working', { source: 'push', ...(text ? { text } : {}), run: { runId: newest.id, runUntilMs } })
         .catch((err) => console.error('activity not recorded', err));
@@ -286,7 +286,6 @@ export class Pusher {
     const activity = this.chat.activity;
     if (!activity || !(url && this.forwarder.pushes) && !(this.forwarder.streams && this.forwarder.subscribe)) return;
     try {
-      if (!(await activity.on())) return;
       const pushes = !!url && !!this.forwarder.pushes && (await this.forwarder.pushes(agent));
       const stream = !pushes && !!this.forwarder.subscribe && !!this.forwarder.streams && (await this.forwarder.streams(agent));
       if (!pushes && !stream) return;

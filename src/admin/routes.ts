@@ -53,17 +53,6 @@ export function adminRouter(admin: Admin, billing: Billing, viewAsSecret?: Buffe
   /** Anyone: which clients the Connect page shows (an admin's choices; the page has the defaults). */
   router.get('/connect-clients', json(async () => ({ shown: await admin.connectClients() })));
 
-  /** Anyone signed in: the hub's feature flags, so the web knows what to show. */
-  router.get(
-    '/flags',
-    json(async (req) => {
-      if (!agentOf(req)) throw new HubError('unauthorized', 'Sign in first');
-      return admin.flags();
-    }),
-  );
-  router.get('/admin/flags', json(async () => admin.flags()));
-  router.patch('/admin/flags', json(async (req) => admin.setFlags(req.body)));
-
   /** `{targetId}`: a signed marker to view the hub as that person, read-only, for 30 minutes (lib/viewAs.ts). */
   router.post('/admin/view-as', json(async (req) => admin.startViewAs(agentOf(req)!, bearer(req) ?? '', String(req.body?.targetId ?? ''), viewAsSecret)));
 

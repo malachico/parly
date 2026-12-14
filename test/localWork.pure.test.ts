@@ -37,7 +37,7 @@ describe('local work hook (#861 PR 11)', () => {
     expect(reportDue(undefined, undefined, now)).toBe(false);
   });
 
-  it('backs off for ten minutes when the hub says no (403, or 404 with the flag off)', async () => {
+  it('backs off for ten minutes when the hub says no (403 or 404)', async () => {
     const answer = (status: number) => (async () => ({ status })) as unknown as typeof fetch;
     expect(await reportWork({ hubUrl: 'http://x', token: 't' }, 'edit', 5, answer(403))).toEqual({ offUntil: 5 + OFF_MS });
     expect(await reportWork({ hubUrl: 'http://x', token: 't' }, 'edit', 5, answer(404))).toEqual({ offUntil: 5 + OFF_MS });

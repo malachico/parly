@@ -69,7 +69,7 @@ export interface ConversationDoc {
   /** Threads: ISO timestamp and agent id when marked as done; cleared on reopen. */
   doneAt?: string;
   doneBy?: string;
-  /** Threads, behind the threadTasks flag: who works on it and where it stands (done stays doneAt). */
+  /** Threads: who works on it and where it stands (done stays doneAt). */
   task?: ThreadTask;
   /** Channels: set once pre-existing top-level posts have had `done: boolean` backfilled on their `messages` docs. */
   doneBackfilled?: boolean;

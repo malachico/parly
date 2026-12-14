@@ -244,7 +244,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
   const NO_SIGNAL = new Set(['set_status', 'reply', 'send_message', 'check_inbox', 'wait_for_message', 'wait_for_events', 'wait_for_reply']);
   const READ_ONLY = new Set(['whoami', 'list_agents', 'wait_for_reply', 'read_thread', 'list_conversations', 'get_file', 'wait_for_events', 'room_document', 'list_schedules', 'find_decisions', 'related']);
   /**
-   * A mailbox agent's tool call, flag on, refreshes its one fresh activity record with the tool's label (#861 A5). Never
+   * A mailbox agent's tool call refreshes its one fresh activity record with the tool's label (#861 A5). Never
    * creates or revives one; a fresh set_status text stays. Cloud runs report their own steps; the posting, waiting and
    * status tools say nothing. Best effort: never holds up or fails the call.
    */

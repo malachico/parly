@@ -37,7 +37,6 @@ import {
   hasFrameMoved,
   type UndoAction,
 } from '@/components/crew-canvas/helpers';
-import { useAgentActivityFlag } from '@/components/ActivityBar';
 import { buildContextMenuItems, buildPaletteItems, type CanvasContextMenu } from '@/components/crew-canvas/palette';
 import { IconButton } from '@/components/IconButton';
 
@@ -713,7 +712,6 @@ export function CrewCanvas({
   const needsYouCount = attentionCount(attention);
 
   // ⌘K: everything on the canvas, and what you can do here.
-  const activityFlag = useAgentActivityFlag();
   // biome-ignore lint/correctness/useExhaustiveDependencies: the camera/action closures (connectAgent, flyToBox, tidyUp, startNewTeam, fitAll, pushPanel, router.push) are recreated every render and read the latest state when run; depending on them would rebuild the palette on every render. State values are the real triggers.
   const paletteItems = useMemo(
     (): PaletteItem[] =>
@@ -726,7 +724,6 @@ export function CrewCanvas({
         joinableChannels,
         canUseNotes,
         guest,
-        activity: activityFlag,
         pushPanel,
         // The template flow, not the name-only ?channel=new dialog (still there for createChannel's error redirect).
         pushNewChannel: () => onNewTeam(), // lazy: onNewTeam is defined below
@@ -741,7 +738,7 @@ export function CrewCanvas({
         fitAll,
       }),
     // camera functions read the latest state when run
-    [teams, attention, agentsById, me.id, ws, joinableChannels, canUseNotes, notes, guest, cards, activityFlag],
+    [teams, attention, agentsById, me.id, ws, joinableChannels, canUseNotes, notes, guest, cards],
   );
 
   // "Tidy up": every team in rows, none overlapping, sizes kept; saved, with Undo.

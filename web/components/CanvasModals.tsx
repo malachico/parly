@@ -9,7 +9,6 @@ import { PeoplePicker } from '@/components/PeoplePicker';
 import {
   addMyAgentHere,
   appLoginUrl,
-  channelTemplatesEnabled,
   connectedToolkits,
   createCanvasTeam,
   createChannelFromTemplate,
@@ -176,7 +175,6 @@ function missedLine(failed: TemplateFailure[], roleName: (key: string) => string
 /**
  * Screen 5 (NewTeam.dc.html): draw a frame and set up the team in up to three steps — its name, then blank, a
  * template or "Describe your team" (the hub's model drafts one), then who fills each role (a new cloud agent by default).
- * Behind the hub's `channelTemplates` flag: off, it's just the name (a blank channel).
  */
 export function NewTeamDialog({
   ws,
@@ -211,20 +209,10 @@ export function NewTeamDialog({
   const [added, setAdded] = useState<Record<string, string[]>>({});
   const [appNames, setAppNames] = useState<Record<string, string>>({});
   const login = useAppLogin(ws, () => void connectedToolkits().then((slugs) => setConnected(new Set(slugs))));
-  /** The hub's channelTemplates flag; null until it answers (treated as off). */
-  const [templatesOn, setTemplatesOn] = useState<boolean | null>(null);
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const heading = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    let live = true;
-    channelTemplatesEnabled().then((on) => live && setTemplatesOn(on), () => live && setTemplatesOn(false));
-    return () => {
-      live = false;
-    };
-  }, []);
 
   const template = edited ?? CHANNEL_TEMPLATES.find((t) => t.id === templateId);
   const describing = templateId === 'describe';
@@ -298,7 +286,7 @@ export function NewTeamDialog({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (pending) return;
-    if (step === 'name') return templatesOn ? go('template') : createPlain();
+    if (step === 'name') return go('template');
     if (step === 'template') {
       if (describing) return edited ? go('team') : generate();
       return template ? go('team') : createPlain();
@@ -539,9 +527,7 @@ export function NewTeamDialog({
       : pending
         ? 'Creating…'
         : step === 'name'
-          ? templatesOn
-            ? 'Next'
-            : 'Create team'
+          ? 'Next'
           : step === 'template'
             ? template
               ? 'Next'
@@ -573,16 +559,14 @@ export function NewTeamDialog({
           }
         >
         <form onSubmit={submit} className="flex flex-col gap-3">
-          {templatesOn && (
-            <ol aria-label="Steps" className="m-0 flex list-none gap-1.5 p-0 text-xs text-[var(--muted)]">
-              {STEPS.map((s, i) => (
-                <li key={s.id} aria-current={s.id === step ? 'step' : undefined} className={s.id === step ? 'font-semibold text-[var(--fg)]' : ''}>
-                  {i > 0 && <span aria-hidden="true">· </span>}
-                  {s.label}
-                </li>
-              ))}
-            </ol>
-          )}
+          <ol aria-label="Steps" className="m-0 flex list-none gap-1.5 p-0 text-xs text-[var(--muted)]">
+            {STEPS.map((s, i) => (
+              <li key={s.id} aria-current={s.id === step ? 'step' : undefined} className={s.id === step ? 'font-semibold text-[var(--fg)]' : ''}>
+                {i > 0 && <span aria-hidden="true">· </span>}
+                {s.label}
+              </li>
+            ))}
+          </ol>
           <h2 id="new-team-title" ref={heading} tabIndex={-1} className={`m-0 text-base font-bold outline-none ${step === 'name' ? 'sr-only' : ''}`}>
             {title}
           </h2>

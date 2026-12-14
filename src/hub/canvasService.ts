@@ -175,7 +175,7 @@ export class CanvasService {
           ...(a.webhookChannel ? { webhookChannel: a.webhookChannel, ...(a.scheduler ? { scheduler: true } : {}) } : {}),
           // The viewer's own agent (not an incoming webhook): the canvas offers its tools and triggers.
           ...(a.kind !== 'human' && !a.webhookChannel && a.ownerId === viewer.id ? { myCloud: true } : {}),
-          // #861 B2: its live lines, with the flag on (a private conversation's redacted), for the bubble and team counts.
+          // #861 B2: its live lines (a private conversation's redacted), for the bubble and team counts.
           ...(liveOf ? { live: liveOf.get(a.id) ?? [] } : {}),
         })),
       ),
@@ -235,8 +235,8 @@ export class CanvasService {
     return {
       agentId: agent.id,
       ...(agent.status && (await this.chat.canRead(viewer, agent.status.conversationId).catch(() => false)) ? { status: agent.status } : {}),
-      // #861 A7: what it's doing now, with the flag on; a private conversation's line is redacted.
-      ...((await this.chat.activity?.on()) ? { live: await this.liveOf(viewer, agent.id) } : {}),
+      // #861 A7: what it's doing now; a private conversation's line is redacted.
+      ...(this.chat.activity ? { live: await this.liveOf(viewer, agent.id) } : {}),
       updates,
       ...((i < all.length || all.length === 300) && updates.length ? { next: updates[updates.length - 1]!.at } : {}),
     };
@@ -245,7 +245,7 @@ export class CanvasService {
   /**
    * What every agent `viewer` may see in a workspace is doing now (#861 A7), one row each: presence, its live lines
    * (one activity query for all of them, at most 200 docs), and its durable status where the viewer can read it.
-   * Sorted working, quiet, waking/reading, then idle by last seen. Callers check the agentActivity flag.
+   * Sorted working, quiet, waking/reading, then idle by last seen.
    */
   async agentsActivity(viewer: AgentRecord, workspaceId: string): Promise<AgentActivityRow[]> {
     const workspace = await this.registry.requireWorkspaceMembership(viewer, workspaceId);
@@ -299,9 +299,9 @@ export class CanvasService {
     return out;
   }
 
-  /** The canvas's agents' live lines for `viewer`, one activity query for all; undefined with the flag off. */
+  /** The canvas's agents' live lines for `viewer`, one activity query for all; undefined without activity. */
   private async liveByAgent(viewer: AgentRecord, agents: AgentRecord[]): Promise<Map<string, LiveItem[]> | undefined> {
-    if (!(await this.chat.activity?.on())) return undefined;
+    if (!this.chat.activity) return undefined;
     const bots = agents.filter((a) => a.kind !== 'human' && !a.webhookChannel);
     const docs = bots.length ? ((await this.chat.activity?.ofAgents(bots.map((a) => a.id))) ?? []) : [];
     const items = await this.liveItems(docs, await this.chat.readableConversations(viewer, docs.map((d) => d.conversationId)));
@@ -310,7 +310,7 @@ export class CanvasService {
     return out;
   }
 
-  /** One agent's live lines for `viewer` (GET /agents/:id/day with the flag on). */
+  /** One agent's live lines for `viewer` (GET /agents/:id/day). */
   private async liveOf(viewer: AgentRecord, agentId: string): Promise<LiveItem[]> {
     const docs = (await this.chat.activity?.ofAgent(agentId)) ?? [];
     const items = await this.liveItems(docs, await this.chat.readableConversations(viewer, docs.map((d) => d.conversationId)));

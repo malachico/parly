@@ -5,19 +5,18 @@ import { BackToConversations } from '@/components/BackToConversations';
 import { EscClose } from '@/components/EscClose';
 import { MyAgents } from '@/components/MyAgents';
 import { Empty, PageHeader } from '@/components/ui';
-import { agentActivityEnabled } from '@/lib/actions/workspaces';
 import { type Agent, hub, meOrLogin } from '@/lib/hub';
 import type { AgentActivityRow } from '@/lib/myAgents';
 import { hireHref, myAgentsHref, wsHref } from '@/lib/routes';
 
 type Props = { params: Promise<{ ws: string }> };
 
-/** #861 B4, "What are my agents doing": every agent in the workspace, working first. Behind the agentActivity flag. */
+/** #861 B4, "What are my agents doing": every agent in the workspace, working first. */
 export default async function MyAgentsPage({ params }: Props) {
   const { ws } = await params;
-  const [user, on] = await Promise.all([meOrLogin(), agentActivityEnabled()]);
+  const user = await meOrLogin();
   const workspace = user.workspaces.find((w) => w.id === ws);
-  if (!workspace || !on) notFound();
+  if (!workspace) notFound();
 
   const q = `workspace=${encodeURIComponent(ws)}`;
   const [activity, agents] = await Promise.all([
