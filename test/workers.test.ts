@@ -335,6 +335,7 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
         let body = '';
         req.on('data', (d) => (body += d));
         req.on('end', () => {
+          if (req.method !== 'POST') return res.writeHead(404).end('{}'); // nothing it said yet
           replies.push(`${req.url} ${JSON.parse(body || '{}').text}`);
           res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
         });
@@ -378,6 +379,51 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
       const { replies } = await setup(() => false, { id: 'm1', conversation: 'thread:c1:p1', mentions: ['a'] });
       expect(replies).toHaveLength(1);
       expect(replies[0]).toMatch(/couldn't reach its Parly tools/);
+    });
+  });
+
+  describe('a run that fails', () => {
+    /** A DM with one message, a run that ends as `result` says, and a hub where `answered` decides whether the agent ('a') already replied. */
+    async function failing(result: { status: number; stdout: string; stderr: string }, answered = false) {
+      const dir = tmp();
+      process.env.A2A_HUB_CONFIG_DIR = dir;
+      const replies: string[] = [];
+      const hub = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', (d) => (body += d));
+        req.on('end', () => {
+          const send = (v: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+          if (req.method === 'POST') return replies.push(`${req.url} ${JSON.parse(body || '{}').text}`), send({});
+          if (req.url === '/messages/m1') return send({ message: { id: 'm1', conversation: 'dm:a_b', seq: 4, fromId: 'b' } });
+          if (req.url?.startsWith('/conversations/dm%3Aa_b/messages')) {
+            return send({ messages: [{ id: 'm1', seq: 4, fromId: 'b' }, ...(answered ? [{ id: 'm2', seq: 5, fromId: 'a' }] : [])] });
+          }
+          res.writeHead(404).end('{}');
+        });
+      });
+      await new Promise<void>((r) => hub.listen(0, '127.0.0.1', r));
+      fs.writeFileSync(path.join(dir, 'claude-code.json'), JSON.stringify({ hubUrl: `http://127.0.0.1:${(hub.address() as AddressInfo).port}`, token: 't', agentId: 'a', workers: settings }));
+      const router = createRouter('claude-code', { exec: () => result, retryWaitMs: 1 });
+      router.add([{ id: 'm1', conversation: 'dm:a_b' }], settings, '/work');
+      await router.drained();
+      hub.close();
+      return replies;
+    }
+
+    it('says in plain words that the usage limit was hit, even when claude prints no JSON', async () => {
+      const replies = await failing({ status: 1, stdout: '', stderr: "Claude AI usage limit reached. You've hit your weekly limit · resets Mon 9am\n" });
+      expect(replies).toHaveLength(1);
+      expect(replies[0]).toMatch(/usage limit/i);
+      expect(replies[0]).not.toMatch(/exited with/);
+    });
+
+    it('passes on the error claude gave', async () => {
+      const replies = await failing({ status: 1, stdout: '{"is_error":true,"result":"API Error: 529 Overloaded","session_id":"s1"}', stderr: '' });
+      expect(replies).toEqual([expect.stringMatching(/\/messages\/m1\/reply .*API Error: 529 Overloaded/)]);
+    });
+
+    it('posts nothing when it already answered the message', async () => {
+      expect(await failing({ status: 1, stdout: '{"is_error":true,"result":"Claude AI usage limit reached","session_id":"s1"}', stderr: '' }, true)).toEqual([]);
     });
   });
 });
