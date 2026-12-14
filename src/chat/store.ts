@@ -608,10 +608,6 @@ export class ChatStore {
     return this.db.collection('activity');
   }
 
-  async getActivity(docId: string): Promise<ActivityDoc | undefined> {
-    return (await this.activityCol.doc(docId).get()).data() as ActivityDoc | undefined;
-  }
-
   /** Writes a doc as is. Tests seed with it; the hub goes through mutateActivity. */
   async setActivity(docId: string, doc: ActivityDoc): Promise<void> {
     await this.activityCol.doc(docId).set(doc);
