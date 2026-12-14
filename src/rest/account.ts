@@ -9,7 +9,6 @@ import { isSuperAdmin } from '../lib/admin.js';
 import { agentView } from '../lib/present.js';
 import { CREDIT_MICROS } from '../lib/plans.js';
 import { delegatedActions } from '../hub/managementActor.js';
-import { MAX_LIVE_BOTS } from '../registry/registry.js';
 import type { AgentRecord } from '../registry/types.js';
 import { json, manager, myWorkspaces, str } from './helpers.js';
 import { SharedRateLimiter } from '../lib/rateLimit.js';
@@ -174,7 +173,7 @@ export function accountRoutes(router: Router, hub: HubService): void {
     }),
   );
 
-  /** Your plan: what it gives you, what you've used, and (when the hub takes payments) how to pay through Paddle. */
+  /** Your credits: what you get, what you've used, and (when the hub takes payments) how to pay through Paddle. */
   router.get(
     '/me/billing',
     requireAgent,
@@ -182,8 +181,7 @@ export function accountRoutes(router: Router, hub: HubService): void {
       // Nothing here costs credits (a self-hosted hub: no cloud agents, no payments): no plan to show.
       if (!hub.cloudAgents && !hub.billing.paddle) throw new HubError('unsupported', "This hub doesn't bill");
       const me = agentOf(req)!;
-      const [rec, limits, { spentMicros, capMicros }, hired] = await Promise.all([hub.billing.get(me.id), hub.llm.limits(me.id), hub.llm.balance(me.id), hub.registry.agentCount(me, true)]);
-      const connected = await hub.registry.agentCount(me, false);
+      const [rec, limits, { spentMicros, capMicros }] = await Promise.all([hub.billing.get(me.id), hub.llm.limits(me.id), hub.llm.balance(me.id)]);
       const owned = await hub.registry.ownedWorkspaceUsage(me);
       const used = capMicros > 0 ? spentMicros / capMicros : 1;
       // Why work stops, if it does: my credits ran out, or a monthly budget was reached (no amounts).
@@ -191,21 +189,13 @@ export function accountRoutes(router: Router, hub: HubService): void {
       const p = hub.billing.paddle;
       return {
         plan: limits.plan,
-        ownPlan: limits.plan,
         monthlyUsd: limits.monthlyMicros / 1e6,
         extraUsd: limits.extraMicros / 1e6,
         leftUsd: Math.max(0, capMicros - spentMicros) / 1e6,
         used: Math.min(1, used),
         workspaces: { count: owned.count, max: owned.max },
-        // Legacy, for one release: bot counts against the flat per-person bot guard.
-        hired,
-        maxHired: MAX_LIVE_BOTS,
-        connected,
-        maxConnected: MAX_LIVE_BOTS,
         referrals: rec?.referrals ?? 0,
         ...(blockedBy ? { blockedBy } : {}),
-        ...(rec?.periodEnd ? { periodEnd: rec.periodEnd } : {}),
-        ...(rec?.cancelAtPeriodEnd ? { cancelAtPeriodEnd: true } : {}),
         // Only the top-up prices reach the browser: PADDLE_PRICES may still carry the retired Pro/Team ids.
         ...(p?.clientToken ? { paddle: { clientToken: p.clientToken, environment: p.environment, prices: { topups: p.prices.topups } } } : {}),
       };

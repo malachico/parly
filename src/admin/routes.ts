@@ -105,8 +105,7 @@ export function adminRouter(admin: Admin, billing: Billing, viewAsSecret?: Buffe
     }),
   );
 
-  /** `{plan, allowanceUsd?, maxWorkspaces?, maxParticipants?}`: a person's plan and any limit overrides (null clears one).
-   * The old `maxHired`/`maxConnected` keys still work, as maxWorkspaces/maxParticipants, until the admin page sends the new ones. */
+  /** `{plan, allowanceUsd?, maxWorkspaces?, maxParticipants?}`: a person's plan and any limit overrides (null clears one). */
   router.post(
     '/admin/agents/:id/billing',
     json(async (req) => {
@@ -114,7 +113,7 @@ export function adminRouter(admin: Admin, billing: Billing, viewAsSecret?: Buffe
       const plan = String(body.plan ?? '');
       if (!['free', 'pro', 'team'].includes(plan)) throw new HubError('invalid', 'plan must be free, pro or team');
       const amount = (v: unknown) => (v === null || v === '' ? null : v === undefined ? undefined : Number(v));
-      return admin.setPlan(agentOf(req)!, String(req.params.id), { plan: plan as 'free' | 'pro' | 'team', allowanceUsd: amount(body.allowanceUsd), maxWorkspaces: amount('maxWorkspaces' in body ? body.maxWorkspaces : body.maxHired), maxParticipants: amount('maxParticipants' in body ? body.maxParticipants : body.maxConnected) });
+      return admin.setPlan(agentOf(req)!, String(req.params.id), { plan: plan as 'free' | 'pro' | 'team', allowanceUsd: amount(body.allowanceUsd), maxWorkspaces: amount(body.maxWorkspaces), maxParticipants: amount(body.maxParticipants) });
     }),
   );
 

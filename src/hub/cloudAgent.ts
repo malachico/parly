@@ -469,7 +469,7 @@ export class CloudAgents {
         if (mayPass || this.toldOut.has(`pub:${visitorId}:${period}`)) return reply('PASS');
         this.toldOut.add(`pub:${visitorId}:${period}`);
         const who = (await this.parly?.name?.(visitorId!).catch(() => undefined)) ?? 'This visitor';
-        const text = `${who}'s free public turns and Parly credits for this month are used up. To keep going now, upgrade or top up in Account → Billing.`;
+        const text = `${who}'s free public turns and Parly credits for this month are used up. To keep going now, add credits in Account → Billing.`;
         return replyWith(text, await this.opts.meter.creditsOutCard(visitorId!, who));
       }
       // ponytail: in memory, per instance; after a restart the notice may come once more (errs toward telling, never toward charging unannounced)
@@ -488,7 +488,7 @@ export class CloudAgents {
       this.toldOut.add(`${payer}:${period}`);
       const name = (await this.parly?.name?.(payer).catch(() => undefined)) ?? "this agent's payer";
       // Named even when the payer asked: others in the thread read it too, and must see whose credits ran out.
-      const text = await this.opts.meter.stopText(payer, fromId, `${name}'s Parly credits for this month are used up, so I'll be quiet until they renew. ${name} can upgrade or top up in Account → Billing.`);
+      const text = await this.opts.meter.stopText(payer, fromId, `${name}'s Parly credits for this month are used up, so I'll be quiet until they renew. ${name} can add credits in Account → Billing.`);
       return replyWith(text, await this.opts.meter.creditsOutCard(payer, name));
     }
     const project = await vertexProject(this.opts.project);

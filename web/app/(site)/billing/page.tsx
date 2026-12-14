@@ -72,7 +72,7 @@ export default async function Billing({ searchParams }: Props) {
     <div className="mx-auto max-w-xl space-y-6">
       <PageHeader
         title="Plan and billing"
-        sub="Your monthly credits, cloud agent allowance, upgrades, and invoices."
+        sub="Your monthly credits, top-ups, and invoices."
       />
       <ErrorNote error={error} />
       {rows.length > 0 && <WorkspaceTotals rows={rows} />}

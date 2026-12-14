@@ -23,8 +23,8 @@ export interface CreditsOutCard {
   /** The person or workspace whose credits (or budget) ran out, by name. */
   who: string;
   reason: 'credits' | 'budget';
-  /** The button `actors` see: Get more credits, Add credits, or Raise budget. */
-  action: 'upgrade' | 'topup' | 'budget';
+  /** The button `actors` see: Add credits or Raise budget. */
+  action: 'topup' | 'budget';
   /** Who gets the button: the payer, or a pool's owners. */
   actors: string[];
   /** Set when `who` is a workspace pool, so its owners don't read "Your credits". */
@@ -153,11 +153,10 @@ export class LlmMeter {
       const actors = [...new Set([ws.ownerId, ...(ws.ownerIds ?? [])].filter((id): id is string => !!id))];
       return { cta: 'credits_out', who: ws.name ?? payerName, reason, action: reason === 'budget' ? 'budget' : 'topup', actors, workspace: true };
     }
-    const { plan } = await this.limits(payerId);
-    return { cta: 'credits_out', who: payerName, reason, action: plan === 'free' ? 'upgrade' : 'topup', actors: [payerId] };
+    return { cta: 'credits_out', who: payerName, reason, action: reason === 'budget' ? 'budget' : 'topup', actors: [payerId] };
   }
 
-  /** With seat plans, a blocked workspace's stop: its name, and a card whose button its owners see (Upgrade on Free, else Add credits). */
+  /** With seat plans, a blocked workspace's stop: its name, and a card whose button its owners see (Add credits). */
   async wsCreditsOut(wsId: string): Promise<{ text: string; card: CreditsOutCard }> {
     const ws = await this.store.workspace(wsId);
     const name = ws?.name ?? 'This workspace';

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { type CreditsOutData, creditsOutOf, creditsOutView } from '../web/lib/creditsOut.js';
 
-const card: CreditsOutData = { cta: 'credits_out', who: 'Eli', reason: 'credits', action: 'upgrade', actors: ['eli'] };
+const card: CreditsOutData = { cta: 'credits_out', who: 'Eli', reason: 'credits', action: 'topup', actors: ['eli'] };
 
 it('finds the card among a message data parts, and ignores other data', () => {
   expect(creditsOutOf([{ x: 1 }, card])).toEqual(card);
@@ -10,8 +10,10 @@ it('finds the card among a message data parts, and ignores other data', () => {
 });
 
 it('gives only the payer the button; others in the thread see whose credits ran out', () => {
-  expect(creditsOutView(card, 'eli')).toEqual({ title: 'Your credits ran out this month', detail: 'Cloud agents paused until next month.', button: { href: '/billing', label: 'Get more credits' } });
+  expect(creditsOutView(card, 'eli')).toEqual({ title: 'Your credits ran out this month', detail: 'Cloud agents paused until next month.', button: { href: '/billing', label: 'Add credits' } });
   expect(creditsOutView({ ...card, action: 'topup' }, 'eli').button?.label).toBe('Add credits');
+  // Cards stored before piece F may still say action: 'upgrade'.
+  expect(creditsOutView({ ...card, action: 'upgrade' as never }, 'eli').button).toEqual({ href: '/billing', label: 'Add credits' });
   expect(creditsOutView(card, 'dana')).toEqual({ title: "Eli's credits ran out this month", detail: 'Cloud agents paused until next month · Only Eli can add credits.' });
 });
 

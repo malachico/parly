@@ -535,28 +535,18 @@ export type MyApp = {
 };
 export type MyTools = { available: boolean; searchable?: boolean; triggers?: boolean; connected: MyApp[]; popular: MyApp[]; results?: MyApp[] };
 
-/** GET /me/billing: your plan, what it gives you and what you've used; with `paddle`, the hub takes payments. */
+/** GET /me/billing: your credits, what you get and what you've used; with `paddle`, the hub takes payments. */
 export type BillingView = {
   plan: 'free' | 'pro' | 'team';
-  /** Your own dollars; absent when a company pays (its balance is on GET /companies/:id, for its owners). */
   monthlyUsd?: number;
   extraUsd?: number;
   used: number;
-  /** Dollars of AI use left: this month's allowance plus top-ups, less what's been spent. Absent when a company pays. */
+  /** Dollars of AI use left: this month's allowance plus top-ups, less what's been spent. */
   leftUsd?: number;
   /** Workspaces you own vs plan cap; max null on self-host / unlimited. */
   workspaces?: { count: number; max: number | null };
   /** People you invited whose referral earned you credits (of at most 10). */
   referrals?: number;
-  periodEnd?: string;
-  cancelAtPeriodEnd?: boolean;
-  /** Your company pays: you are linked to it, so your agents spend its credit pool. */
-  /** `owner`: you own that workspace, so you set its budget. */
-  billedTo?: { workspaceId: string; name: string; owner?: boolean };
-  /** Your own plan when a company pays (`plan` is then the company's). */
-  ownPlan?: 'free' | 'pro' | 'team';
-  /** The company that pays for you (Team); `owner`: you own it. */
-  company?: { id: string; name: string; owner?: boolean };
   /** Why work stops when `used` reaches 1: the pool's monthly budget, or credits ran out. */
   blockedBy?: 'budget' | 'credits';
   paddle?: { clientToken: string; environment: 'sandbox' | 'production'; prices: { topups?: Record<string, string> } };

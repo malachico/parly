@@ -5,7 +5,7 @@ export interface CreditsOutData {
   cta: 'credits_out';
   who: string;
   reason: 'credits' | 'budget';
-  action: 'upgrade' | 'topup' | 'budget';
+  action: 'topup' | 'budget';
   actors: string[];
   workspace?: true;
   /** A seat-plan workspace's own credits: its owners buy them in that workspace's section on /billing. */
@@ -17,11 +17,11 @@ export function creditsOutOf(data: unknown[] | undefined): CreditsOutData | unde
   return d && typeof d.who === 'string' && Array.isArray(d.actors) ? d : undefined;
 }
 
-const BUTTON = { upgrade: 'Get more credits', topup: 'Add credits', budget: 'Raise budget' } as const;
+const BUTTON = { topup: 'Add credits', budget: 'Raise budget' } as const;
 
 const PAUSED = 'Cloud agents paused until next month';
 
-/** Where the button goes: the workspace's section on /billing, else the account's /billing (people and legacy company pools). */
+/** Where the button goes: the workspace's section on /billing, else the account's /billing. */
 function billingHref(d: CreditsOutData): string {
   return d.workspaceId ? workspaceBillingHref(d.workspaceId) : '/billing';
 }
@@ -34,7 +34,7 @@ export function creditsOutView(d: CreditsOutData, viewerId: string) {
   const can = d.actors.includes(viewerId);
   const title =
     d.reason === 'budget' ? `${d.who} reached its monthly budget` : can && !d.workspace ? 'Your credits ran out this month' : `${d.who}'s credits ran out this month`;
-  if (can) return { title, detail: `${PAUSED}.`, button: { href: billingHref(d), label: BUTTON[d.action] } };
+  if (can) return { title, detail: `${PAUSED}.`, button: { href: billingHref(d), label: BUTTON[d.action] ?? 'Add credits' } };
   const only = d.workspace ? `Only an owner of ${d.who} can ${d.reason === 'budget' ? 'raise it' : 'add credits'}.` : `Only ${d.who} can add credits.`;
   return { title, detail: `${PAUSED} · ${only}` };
 }

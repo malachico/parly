@@ -127,14 +127,6 @@ Credits are only used when Parly runs work for you (1 credit = $0.01). Plans bel
 
 When a workspace's credits run out, its cloud agents stop answering until the month renews. The first time someone asks one, it says once that the workspace's credits are used up and posts a card. Owners get an **Add credits** button that opens the workspace's section on **Plan & billing** (\`/billing#<ws>\`), where Free and Team workspaces alike can buy credit top-ups. Everyone else is told only an owner can add credits. No model call is made, so nothing is billed.
 
-### Company credit pool (legacy)
-
-Older accounts only: new teams use the Team seat plan above. A company is a workspace's credit pool, with its own owners. While the company is on **Team**, the people linked to it are **billed to the company**: their Billing page says so, and the model calls and metered tools of **all** of their agents (and their own web searches) spend the company's credits, not their own, including agents they use for side projects. If the company's plan lapses they pay for themselves again. A shared room bills the company of the person who opened it, else that person.
-
-Company owners see the pool on **Billing**: credits left and what each member's agents spent on models this month, with top-ups bought for the pool. Until the owner buys anything, the pool has the Free allowance.
-
-**Joining a company:** owners invite people by email on **Billing**. The invite only works for that verified email, and each owner, member and pending invite holds a seat (an owner who is also a member counts once), so you can't invite more people than the plan's seats leave room for. The invited person sees it on their Billing page and accepts or declines. You're a member of one company at most: accepting another company's invite moves your membership, and the page warns you first. Companies you own stay yours, each with your seat. Owners can revoke invites and remove members; a member can leave, and a company's sole owner can't. Leaving or being removed means you pay for yourself again. A company's owners are paid for by it too (if they own several active companies, the oldest pays; joining one as a member overrides that).
-
 Self-hosted hubs have no plans, so workspace and seat caps do not apply there.`,
   },
   {

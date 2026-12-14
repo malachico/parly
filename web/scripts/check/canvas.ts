@@ -147,15 +147,16 @@ assert.equal(recentOnly.recent.length, 1, 'Recent contains only read conversatio
 
 const navElement = createElement(CanvasChrome, {
   ws: 'ws1', workspaceName: 'Workspace one', me: { id: 'me', name: 'Dana' }, workspaces: navSpaces, logout: async () => {}, workspaceOwner: true,
-  billing: { plan: 'free', leftUsd: 5, used: 0.1 },
+  billing: { leftUsd: 0.5, used: 0.9 },
   botAgentsCount: 3, attentionCount: 1, showNewTeam: false, cards: true, showBench: false, overview: true, s: 1,
   onFitAll: noop, onSwitchLayout: noop, onToggleBench: noop, onNewTeam: noop, onTidyUp: noop, onZoomIn: noop, onZoomOut: noop,
 });
 const navHtml = renderToStaticMarkup(navElement);
 const billingNotice = navHtml.match(/<a[^>]*role="status"[^>]*class="([^"]*)"[^>]*>(.*?)<\/a>/);
-assert.ok(billingNotice, 'Free users retain a billing notice below 80% usage');
-assert.match(billingNotice[2], /Get more credits/);
+assert.ok(billingNotice, 'A billing notice shows at 80% usage');
+assert.match(billingNotice[2], /credits left this month · Add credits/);
 assert.doesNotMatch(billingNotice[1], /(?:^|\s)hidden(?:\s|$)/, 'Billing notice stays visible on mobile');
+assert.match(renderToStaticMarkup(createElement(CanvasChrome, { ...navElement.props, billing: { used: 0.1, blockedBy: 'budget' } })), /reached its monthly budget: cloud agents are paused · Billing/, 'A workspace budget stop shows on the canvas');
 assert.doesNotMatch(navHtml, /aria-label="New"/);
 assert.equal((navHtml.match(/data-tour="new-team"/g) ?? []).length, 1);
 assert.match(navHtml, /href="\/w\/ws1\/connect"/);
