@@ -33,13 +33,6 @@ export function meterColor(pct: number): string {
   return pct >= 100 ? 'bg-[var(--bad-fg)]' : pct >= 80 ? 'bg-amber-500' : 'bg-[var(--accent)]';
 }
 
-/** The budget form's value for the hub: null removes it (only an empty field), undefined is invalid. Same check as the hub's setBudget. */
-export function budgetCredits(raw: string): number | null | undefined {
-  if (raw === '') return null;
-  const c = Number(raw);
-  return Number.isFinite(c) && c >= 0 && Number.isSafeInteger(Math.round(c * 10_000)) ? c : undefined;
-}
-
 /** The room side a hub "X is asking its side" post is tagged with, if it is one. */
 export function askingSide(m: { data?: unknown[] }): string | undefined {
   const d = m.data?.find((d): d is { asking: unknown } => !!d && typeof d === 'object' && 'asking' in d);
