@@ -397,8 +397,37 @@ export function agentsRoutes(router: Router, hub: HubService): void {
         throw new HubError('invalid', `Send {"class": "${Object.keys(WORK_CLASSES).join('" | "')}"} and nothing else`);
       }
       const agent = agentOf(req)!;
-      if (!agent.localWork) throw new HubError('forbidden', "This agent's owner hasn't turned on local work reporting");
+      if (agent.localWork === false) throw new HubError('forbidden', "This agent's owner turned off local work reporting");
       return { result: await activity.toolCall(agent.id, {}, WORK_CLASSES[cls]) };
+    }),
+  );
+
+  /**
+   * The hook's Full log (decision 53bfabe2): `{actions: [{tool, ok?, detail?}]}`, up to 50, already scrubbed on the
+   * machine and scrubbed again by record(). Off only when the owner turned it off (403).
+   * ponytail: rows are stamped at flush, so up to the hook's 30s spool gap late; send `at` if order within a turn matters.
+   */
+  router.post(
+    '/agents/me/actions',
+    requireAgent,
+    json(async (req) => {
+      const list: unknown = (req.body as { actions?: unknown } | undefined)?.actions;
+      const ok = (a: unknown): a is { tool: string; ok?: boolean; detail?: string } => {
+        const x = a as Record<string, unknown> | null;
+        return !!x && typeof x === 'object' && typeof x.tool === 'string' && x.tool.length > 0 && x.tool.length <= 64 &&
+          (x.ok === undefined || typeof x.ok === 'boolean') && (x.detail === undefined || (typeof x.detail === 'string' && x.detail.length <= 500));
+      };
+      if (!Array.isArray(list) || list.length === 0 || list.length > 50 || !list.every(ok)) {
+        throw new HubError('invalid', 'Send {"actions": [{"tool": string, "ok"?: boolean, "detail"?: string}]}, 1 to 50 of them');
+      }
+      const agent = agentOf(req)!;
+      if (agent.localWork === false) throw new HubError('forbidden', "This agent's owner turned off local work reporting");
+      // Same rule as setLocalWork: only client-connected bots have local work; 403 so the hook backs off.
+      if (agent.kind !== 'mailbox' || agent.webhookChannel) throw new HubError('forbidden', 'Only agents that connect with a client report local work.');
+      for (const a of list) {
+        await hub.agentActions.record({ agentId: agent.id, ownerId: agent.ownerId ?? agent.id, kind: 'local', tool: a.tool, ok: a.ok ?? true, detail: a.detail });
+      }
+      return { recorded: list.length };
     }),
   );
 

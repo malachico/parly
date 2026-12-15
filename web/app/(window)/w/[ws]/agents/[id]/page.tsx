@@ -318,8 +318,8 @@ export default async function AgentPage({ params, searchParams }: Props) {
               <h2 className="font-medium">Show what it&apos;s working on</h2>
               <p className="muted text-[13px]">
                 {agent.localWork
-                  ? `${agent.name}'s Parly plugin reports the kind of work it's doing (editing files, running a command, reading files) while it works on a conversation. Never file names, commands or text.`
-                  : `Let ${agent.name}'s Parly plugin report the kind of work it's doing (editing files, running a command, reading files) while it works on a conversation. Only the kind is sent, never file names, commands or text.`}
+                  ? `${agent.name}'s Parly plugin logs each tool it runs on this machine, with a short detail (a command's first line, a file path), kept 90 days. Secrets are scrubbed on the machine before anything is sent.`
+                  : `Off: ${agent.name}'s Parly plugin sends nothing about its local work. Turn on to log each tool it runs, with a short scrubbed detail, kept 90 days.`}
               </p>
               <form action={setLocalWork.bind(null, agent.id, ws, !agent.localWork)}>
                 <PendingButton className="btn-ghost">{agent.localWork ? 'Turn off' : 'Turn on'}</PendingButton>

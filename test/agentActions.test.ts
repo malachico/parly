@@ -24,10 +24,25 @@ describe('scrub', () => {
     expect(long.length).toBe(140);
     expect(long.endsWith('…')).toBe(true);
     expect(scrub('   ')).toBeUndefined();
+    const path = 'cat /Users/me/workspace/parly/plugins/parly/bin/localWork.mjs';
+    expect(scrub(path)).toBe(path);
+    expect(scrub('curl -u admin:hunter2 x')).toBe('curl -u admin:[redacted] x');
+    expect(scrub('{"password":"hunter2"}')).not.toContain('hunter2');
+    expect(scrub('sshpass -p hunter2 ssh h')).toBe('sshpass -p [redacted] ssh h');
+    const url = scrub('git clone https://me:p@ss@github.com/a/b')!;
+    expect(url).not.toContain('ss@');
+    expect(url).toContain('github.com/a/b');
   });
 });
 
 describe('AgentActions', () => {
+  it('keeps different local commands in the same window as separate rows', async () => {
+    const log = new AgentActions(testDb(), () => Date.UTC(2026, 11, 14, 12, 0, 0));
+    await log.record({ ...base, kind: 'local', tool: 'Bash', ok: true, detail: 'npm test' });
+    await log.record({ ...base, kind: 'local', tool: 'Bash', ok: true, detail: 'git push' });
+    expect(await log.list('bot1', {}, { local: true })).toHaveLength(2);
+  });
+
   it('merges the same call within the window and starts a new row after it', async () => {
     let now = Date.UTC(2026, 11, 14, 12, 0, 0);
     const log = new AgentActions(testDb(), () => now);

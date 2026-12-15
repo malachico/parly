@@ -1136,8 +1136,9 @@ export class Registry {
     if (!target.ownerId || target.ownerId !== caller.id) throw new HubError('forbidden', "Only an agent's owner can turn local work reporting on or off.");
     if (target.archived) throw new HubError('forbidden', 'This bot is archived. Its owner can restore it.');
     if (target.kind !== 'mailbox' || target.webhookChannel) throw new HubError('invalid', 'Only agents that connect with a client (Claude Code, Codex…) report local work.');
-    target.localWork = on || undefined;
-    await this.agentStore.update(target.id, { localWork: on ? true : FieldValue.delete() });
+    // Default Full (decision 53bfabe2): unset = on, only an explicit false is off.
+    target.localWork = on ? undefined : false;
+    await this.agentStore.update(target.id, { localWork: on ? FieldValue.delete() : false });
     return target;
   }
 

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { channelKey, dmKey } from '../chat/chat.js';
 import { COLLECTIONS, type Database, FieldValue, type Op } from '../db/types.js';
 
@@ -48,11 +49,14 @@ export function scrub(text: string | undefined): string | undefined {
   if (!text) return undefined;
   const out = text
     .replace(/\b(bearer|basic)\s+[\w.~+/=-]+/gi, '$1 [redacted]')
-    .replace(/\b((?:api[_-]?)?key|token|secret|password|passwd|pwd|auth|authorization|access[_-]?token|client[_-]?secret)\s*[=:]\s*\S+/gi, '$1=[redacted]')
+    .replace(/(\w+:\/\/)[^\s/@:]+:[^\s/]*@/g, '$1[redacted]@')
+    .replace(/(?<![\w-])(-u|--user)(\s*=?\s*)([^\s:]+):\S+/g, '$1$2$3:[redacted]')
+    .replace(/\b(sshpass\s+-p)\s*\S+/g, '$1 [redacted]')
+    .replace(/\b((?:api[_-]?)?key|token|secret|password|passwd|pwd|auth|authorization|access[_-]?token|client[_-]?secret)["']?\s*[=:]\s*(?:"[^"]*"|'[^']*'|\S+)/gi, '$1=[redacted]')
     .replace(/\b(sk|pk|rk|ghp|gho|ghs|ghu|xox[abprs]|pat)[-_][\w-]{8,}/gi, '[redacted]')
     .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[redacted]')
     .replace(/\b[a-f0-9]{32,}\b/gi, '[redacted]')
-    .replace(/[A-Za-z0-9+/_-]{40,}={0,2}/g, '[redacted]')
+    .replace(/[A-Za-z0-9+_-]{40,}={0,2}/g, '[redacted]') // no '/': long paths survive (same ceiling as clientScrub)
     .trim();
   return out.length > DETAIL_MAX ? `${out.slice(0, DETAIL_MAX - 1)}…` : out || undefined;
 }
@@ -107,7 +111,9 @@ export class AgentActions {
   async record(input: ActionInput): Promise<void> {
     const now = this.now();
     const minute = Math.floor(now / 60_000);
-    const id = [input.agentId, input.kind, input.tool, input.conversationId ?? '', input.ok ? 1 : 0, Math.floor(now / MERGE_MS)].join('|');
+    // Local rows carry the command or path, so two different ones in 10s stay two rows.
+    const detailKey = input.kind === 'local' && input.detail ? createHash('sha1').update(input.detail).digest('hex').slice(0, 8) : '';
+    const id = [input.agentId, input.kind, input.tool, input.conversationId ?? '', input.ok ? 1 : 0, Math.floor(now / MERGE_MS), ...(detailKey ? [detailKey] : [])].join('|');
     let seen = this.started.get(input.agentId);
     if (!seen || seen.minute !== minute) {
       seen = { minute, rows: new Set() };

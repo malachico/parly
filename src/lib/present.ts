@@ -237,7 +237,7 @@ export function agentView(agent: AgentRecord, viewer?: Pick<AgentRecord, 'id'>) 
       ? { telegramBot: { configured: true } }
       : {}),
     /** Owner (or self) only: the owner let its tool hook report a coarse class of local work (#861 PR 11). */
-    ...((owner || (!!viewer && agent.id === viewer.id)) && agent.localWork ? { localWork: true } : {}),
+    ...(owner || (!!viewer && agent.id === viewer.id) ? { localWork: agent.localWork !== false } : {}),
     ...(owner && agent.modelTier ? { modelTier: agent.modelTier } : {}),
     ...(agent.archived ? { archived: true } : {}),
     /** Bots made from the web: the person who owns it (`owner` adds their name). */

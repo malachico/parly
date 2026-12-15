@@ -29,6 +29,11 @@ the total is derived, not written down, so two PRs can change this file without 
 - a router that dies replays all it hadn't finished, and `shown` (the last 200) skips what it had; a router never idle replays more, so keep done ids per conversation if that ever outgrows 200
 - two routers can start the same listener at once; listen's lock lets one through
 
+## `plugins/parly/bin/localWork.mjs`
+
+- no '/' here so long paths survive; a base64 secret split by '/' into <40-char runs leaks. Entropy check if that bites.
+- other servers' MCP tools log the name only; their arguments are anyone's guess
+
 ## `plugins/parly/bin/workers.mjs`
 
 - about 80k tokens; Claude Code fires 33k under this window (its 20k output and 13k summary reserves), so recheck if those move
@@ -350,6 +355,10 @@ the total is derived, not written down, so two PRs can change this file without 
 
 ## `src/rest/account.ts`
 
+
+## `src/rest/agents.ts`
+
+- rows are stamped at flush, so up to the hook's 30s spool gap late; send `at` if order within a turn matters.
 
 ## `src/rest/conversations.ts`
 

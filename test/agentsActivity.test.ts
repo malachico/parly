@@ -126,13 +126,14 @@ describe('local work: POST /agents/me/activity and PUT /agents/:id/local-work (#
       const on = await call(o.ownerToken, 'PUT', path, { on: true });
       expect(on.status).toBe(200);
       expect(on.json.agent.localWork).toBe(true);
-      expect((await ctx.hub.registry.get(o.busy.agent.id))!.localWork).toBe(true);
       expect((await call(o.busy.token, 'GET', `/agents/${o.busy.agent.id}`)).json.localWork).toBe(true);
       expect((await call(o.viewer.token, 'GET', `/agents/${o.busy.agent.id}`)).json).not.toHaveProperty('localWork');
+      expect((await ctx.hub.registry.get(o.busy.agent.id))!.localWork).toBeUndefined(); // on is the default (53bfabe2)
       const off = await call(o.ownerToken, 'PUT', path, { on: false });
       expect(off.status).toBe(200);
-      expect(off.json.agent).not.toHaveProperty('localWork');
-      expect((await ctx.hub.registry.get(o.busy.agent.id))!.localWork).toBeUndefined();
+      expect(off.json.agent.localWork).toBe(false);
+      expect((await ctx.hub.registry.get(o.busy.agent.id))!.localWork).toBe(false);
+      expect((await call(o.busy.token, 'POST', '/agents/me/actions', { actions: [{ tool: 'Bash' }] })).status).toBe(403);
     });
 
     it('only for agents with a client: a cloud or webhook bot has no local work', async () => {
@@ -149,11 +150,22 @@ describe('local work: POST /agents/me/activity and PUT /agents/:id/local-work (#
       }
     });
 
-    it('is refused until the owner turns it on; then it refreshes what the agent is shown doing, in the hub\'s words', async () => {
+    it('logs each local tool as an owner-only action row, and refuses anything off-shape', async () => {
+      const o = await office(ctx.hub, 'lw-actions');
+      for (const body of [{}, { actions: [] }, { actions: [{ tool: '' }] }, { actions: [{ tool: 'Bash', detail: 'x'.repeat(501) }] }, { actions: Array(51).fill({ tool: 'Bash' }) }]) {
+        expect((await call(o.busy.token, 'POST', '/agents/me/actions', body)).status).toBe(400);
+      }
+      const res = await call(o.busy.token, 'POST', '/agents/me/actions', { actions: [{ tool: 'Bash', detail: 'npm test' }, { tool: 'Edit', ok: false, detail: 'src/a.ts' }] });
+      expect(res.status).toBe(200);
+      expect(res.json.recorded).toBe(2);
+    });
+
+    it('is refused while the owner has it off; then it refreshes what the agent is shown doing, in the hub\'s words', async () => {
       const o = await office(ctx.hub, 'lw-on');
       const post = (await ctx.hub.send(o.owner, { channel: o.open.id }, [{ text: 'fix the build' }])).message;
       const key = threadKey(o.open.id, post.id);
       await ctx.hub.setStatus(o.busy.agent, key, 'looking at the build');
+      await call(o.ownerToken, 'PUT', `/agents/${o.busy.agent.id}/local-work`, { on: false });
       expect((await call(o.busy.token, 'POST', '/agents/me/activity', { class: 'edit' })).status).toBe(403);
       await call(o.ownerToken, 'PUT', `/agents/${o.busy.agent.id}/local-work`, { on: true });
       // The agent's own words win for FRESH_MS, so age them past that (the doc itself stays fresh).
