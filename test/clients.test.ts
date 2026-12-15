@@ -156,6 +156,31 @@ describe('clients (My computers)', () => {
     expect(c.pluginVersion).toBeNull();
   });
 
+  it('pauses one mailbox: owner only, agent on that computer, workers on; its check-in answers paused', async () => {
+    const email = `dev:pause-${randomUUID()}@clients.test`;
+    const a = await newAgentOverHttp(hubUrl, { name: 'pause-a' }, email);
+    const sib = await newAgentOverHttp(hubUrl, { name: 'pause-sib' }, email);
+    const stray = await newAgentOverHttp(hubUrl, { name: 'pause-stray' }, email);
+    const id = randomUUID();
+    const on = { clientId: id, kind: 'claude-code', pluginVersion: '1.0.0', workers: { on: true, max: 2, paused: false } };
+    expect((await call(a.token, 'POST', '/agents/me/client', on)).status).toBe(200);
+    expect((await call(sib.token, 'POST', '/agents/me/client', on)).status).toBe(200);
+    const route = (agentId: string) => `/clients/${id}/agents/${agentId}`;
+    expect((await call(other.owner.token, 'PATCH', route(a.agent.id), { paused: true })).status).toBe(404); // not the owner
+    expect((await call(a.owner.token, 'PATCH', route(stray.agent.id), { paused: true })).status).toBe(404); // not on that computer
+    expect((await call(a.owner.token, 'PATCH', route(a.agent.id), { paused: 'yes' })).status).toBe(400);
+    const set = await call(a.owner.token, 'PATCH', route(a.agent.id), { paused: true });
+    expect(set.status).toBe(200);
+    expect(set.json.agents.find((x: any) => x.id === a.agent.id)).toMatchObject({ paused: true, wantPaused: true });
+    expect(set.json.agents.find((x: any) => x.id === sib.agent.id)).toMatchObject({ paused: false, wantPaused: false });
+    expect((await call(a.token, 'POST', '/agents/me/client', on)).json.config).toMatchObject({ version: 1, paused: true });
+    expect((await call(sib.token, 'POST', '/agents/me/client', on)).json.config).toMatchObject({ version: 1, paused: false });
+    expect((await call(a.owner.token, 'PATCH', route(a.agent.id), { paused: false })).status).toBe(200);
+    expect((await call(a.token, 'POST', '/agents/me/client', on)).json.config).toMatchObject({ version: 2, paused: false });
+    expect((await call(a.token, 'POST', '/agents/me/client', { ...on, workers: { on: false, max: 2, paused: false } })).status).toBe(200);
+    expect((await call(a.owner.token, 'PATCH', route(a.agent.id), { paused: true })).status).toBe(409); // background sessions off
+  });
+
   it("a check-in paused after its read doesn't undo an edit made meanwhile", async () => {
     const b = await newAgentOverHttp(hubUrl, { name: 'race-existing' });
     const id = randomUUID();

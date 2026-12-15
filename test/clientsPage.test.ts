@@ -20,7 +20,7 @@ vi.mock('../web/node_modules/next/headers.js', () => ({ cookies: async () => ({ 
 
 const at = '2026-12-14T10:00:00Z';
 const agent = (more: Partial<ClientAgentView> = {}): ClientAgentView => ({
-  id: 'a1', name: 'Builder', ws: ['w1'], listening: true, hostsSiblings: false, workers: null, wantPaused: false, pending: false, ...more,
+  id: 'a1', name: 'Builder', ws: ['w1'], listening: true, hostsSiblings: false, workers: null, paused: false, wantPaused: false, pending: false, ...more,
 });
 const client = (id: string, more: Partial<ClientView> = {}): ClientView => ({
   id, kind: 'claude-code', label: id, pluginVersion: '1.2.3', online: false, config: { workersMax: null, paused: false }, pending: false, agents: [], ...more,
@@ -34,6 +34,7 @@ describe('clients', () => {
     expect(agentState(agent({ listening: false, lastSeen: at, workers: w(true) }), 'claude-code')).toEqual({ text: 'Background sessions not running · offline since', at });
     expect(agentState(agent({ listening: false }), 'codex')).toEqual({ text: 'Offline' });
     expect(agentState(agent({ workers: w(true, true) }), 'claude-code').text).toBe('Paused · messages wait until you resume');
+    expect(agentState(agent({ wantPaused: true, workers: w(true) }), 'claude-code').text).toBe('Paused · messages wait until you resume');
     expect(agentState(agent({ workers: w(true) }), 'claude-code').text).toBe('Online · background sessions on, up to 3');
     expect(agentState(agent(), 'claude-code').text).toBe('Online · background sessions off');
   });
@@ -95,6 +96,8 @@ describe('clients', () => {
     expect(html).toContain('name="workersMax"');
     expect(html).toContain('value="2"');
     expect(html).toContain('Pause');
+    const forms = (c: ClientView) => renderToStaticMarkup(createElement(Clients, { data: { clients: [c], unlinked: [] }, now: Date.parse(at) })).split('name="paused"').length;
+    expect(forms({ ...on, config: { workersMax: null, paused: true } })).toBe(forms(on) - 1); // mailbox pause hidden while computer paused
     hub.mockClear();
     const max = new FormData();
     max.set('workersMax', '4');

@@ -138,6 +138,8 @@ export interface AgentRecord {
   clientConfigVersion?: number;
   /** The client config version its owner last set from the web; /events hints `client_config` while it differs from clientConfigVersion. */
   clientConfigWanted?: number;
+  /** Its owner paused this one mailbox from the web (PATCH /clients/:id/agents/:agentId); its check-in answers paused. */
+  clientPaused?: boolean;
   tokenHash: string;
   createdAt: string;
   lastSeen: string;

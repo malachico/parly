@@ -27,7 +27,7 @@ export function agentState(a: ClientAgentView, kind: string): { text: string; at
   if (hooksOnly(kind)) return a.lastSeen ? { text: 'Last active', at: a.lastSeen } : { text: 'Not active yet' };
   const off = a.workers?.on ? 'Background sessions not running · offline' : 'Offline';
   if (!a.listening) return a.lastSeen ? { text: `${off} since`, at: a.lastSeen } : { text: off };
-  if (a.workers?.paused) return { text: 'Paused · messages wait until you resume' };
+  if (a.wantPaused || a.workers?.paused) return { text: 'Paused · messages wait until you resume' };
   if (a.workers?.on) return { text: `Online · background sessions on, up to ${a.workers.max}` };
   return { text: 'Online · background sessions off' };
 }

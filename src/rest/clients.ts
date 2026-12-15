@@ -26,7 +26,8 @@ function clientView(doc: ClientDoc, bots: AgentRecord[]) {
       lastSeen: b.lastSeen,
       hostsSiblings: !!b.hostsSiblings,
       workers: b.clientWorkers ?? null,
-      wantPaused: doc.config?.paused ?? false,
+      paused: !!b.clientPaused,
+      wantPaused: (doc.config?.paused ?? false) || !!b.clientPaused,
       // Only a mailbox running background sessions applies the config.
       pending: !!b.clientWorkers?.on && version > (b.clientConfigVersion ?? 0),
     }));
@@ -110,6 +111,32 @@ export function clientsRoutes(router: Router, hub: HubService): void {
       if (body.config !== undefined) {
         for (const b of bots.filter((b) => b.clientId === doc.id)) await hub.registry.agentStore.update(b.id, { clientConfigWanted: now.configVersion });
       }
+      return clientView(now, bots);
+    }),
+  );
+
+  /** `{paused}` → the computer: pauses or resumes one mailbox on it; bumps the version like a config change. */
+  router.patch(
+    '/clients/:id/agents/:agentId',
+    requireAgent,
+    json(async (req) => {
+      await gate();
+      const person = await manager(req, hub, 'change a computer');
+      changes.hit(person.id);
+      const doc = await owned(person, String(req.params.id));
+      if (!doc) throw new HubError('not_found', 'Not found');
+      const bots = await liveBots(person);
+      const agent = bots.find((b) => b.id === String(req.params.agentId) && b.clientId === doc.id);
+      if (!agent) throw new HubError('not_found', 'Not found');
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (Object.keys(body).some((k) => k !== 'paused') || typeof body.paused !== 'boolean') throw new HubError('invalid', 'Body is {paused: true or false}');
+      if (!agent.clientWorkers?.on) throw new HubError('conflict', 'Turn on background sessions on that computer first');
+      await hub.registry.agentStore.update(agent.id, { clientPaused: body.paused });
+      agent.clientPaused = body.paused;
+      await hub.clients.update(doc.id, { configVersion: FieldValue.increment(1) });
+      const now = await hub.clients.get(doc.id);
+      if (!now) throw new HubError('not_found', 'Not found');
+      for (const b of bots.filter((b) => b.clientId === doc.id)) await hub.registry.agentStore.update(b.id, { clientConfigWanted: now.configVersion });
       return clientView(now, bots);
     }),
   );

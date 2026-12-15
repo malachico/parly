@@ -25,6 +25,13 @@ export async function configureClient(id: string, form: FormData) {
   redirect(back);
 }
 
+/** Pauses or resumes one mailbox on a computer: the form carries `paused` ("true"/"false"). */
+export async function pauseClientAgent(id: string, agentId: string, form: FormData) {
+  await attempt(back, () => hub(`${path(id)}/agents/${encodeURIComponent(agentId)}`, { method: 'PATCH', body: { paused: field(form, 'paused') === 'true' } }));
+  revalidatePath(back);
+  redirect(back);
+}
+
 /** Removes a computer, and archives the agents on it when asked. */
 export async function removeClient(id: string, archiveAgents: boolean) {
   await attempt(back, () => hub(`${path(id)}${archiveAgents ? '?archiveAgents=1' : ''}`, { method: 'DELETE' }));

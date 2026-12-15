@@ -5,7 +5,7 @@ import { Icon } from '@/components/Icon';
 import { LocalTime } from '@/components/LocalTime';
 import { PendingButton } from '@/components/PendingButton';
 import { Empty } from '@/components/ui';
-import { configureClient, removeClient, renameClient } from '@/lib/actions/clients';
+import { configureClient, pauseClientAgent, removeClient, renameClient } from '@/lib/actions/clients';
 import { agentState, configurable, hooksOnly, pendingNote, showsListening, sortClients, toolOf, workersMaxOf } from '@/lib/clients';
 import type { ClientAgentView, ClientView, ClientsView } from '@/lib/hub-types';
 import { ago } from '@/lib/labels';
@@ -22,7 +22,8 @@ function AgentName({ a }: { a: { id: string; name: string; ws: string[] } }) {
   );
 }
 
-function AgentRow({ a, kind }: { a: ClientAgentView; kind: string }) {
+function AgentRow({ a, c }: { a: ClientAgentView; c: ClientView }) {
+  const kind = c.kind;
   const s = agentState(a, kind);
   return (
     <li className="flex items-center gap-3">
@@ -35,6 +36,12 @@ function AgentRow({ a, kind }: { a: ClientAgentView; kind: string }) {
           <LocalTime iso={s.at} date />
         </p>
       </div>
+      {!hooksOnly(kind) && a.workers?.on && !c.config.paused && (
+        <form action={pauseClientAgent.bind(null, c.id, a.id)} className="ml-auto">
+          <input type="hidden" name="paused" value={String(!a.paused)} />
+          <PendingButton className="btn-ghost min-h-11 whitespace-nowrap px-3 text-sm">{a.paused ? 'Resume' : 'Pause'}</PendingButton>
+        </form>
+      )}
     </li>
   );
 }
@@ -92,7 +99,7 @@ function ClientCard({ c }: { c: ClientView }) {
       {c.agents.length > 0 && (
         <ul className="space-y-3 border-t border-[var(--border)] pt-3">
           {c.agents.map((a) => (
-            <AgentRow key={a.id} a={a} kind={c.kind} />
+            <AgentRow key={a.id} a={a} c={c} />
           ))}
         </ul>
       )}

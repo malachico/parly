@@ -266,7 +266,7 @@ export function agentsRoutes(router: Router, hub: HubService): void {
       if (w && JSON.stringify(me.clientWorkers) !== JSON.stringify({ on: w.on, max: w.max, paused: w.paused })) patch.clientWorkers = { on: w.on, max: w.max, paused: w.paused };
       if (appliedConfigVersion !== undefined && me.clientConfigVersion !== appliedConfigVersion) patch.clientConfigVersion = appliedConfigVersion;
       if (Object.keys(patch).length) await hub.registry.agentStore.update(me.id, patch);
-      return { client: { id: doc.id, label: doc.label }, config: { version: doc.configVersion ?? 0, max: doc.config?.workersMax ?? null, paused: doc.config?.paused ?? false } };
+      return { client: { id: doc.id, label: doc.label }, config: { version: doc.configVersion ?? 0, max: doc.config?.workersMax ?? null, paused: (doc.config?.paused ?? false) || !!me.clientPaused } };
     }),
   );
 

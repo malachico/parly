@@ -247,6 +247,8 @@ export interface ClientAgentView {
   hostsSiblings: boolean;
   /** As the computer last reported; null when it never did. */
   workers: { on: boolean; max: number; paused: boolean } | null;
+  /** Paused from the web, this mailbox only. */
+  paused: boolean;
   wantPaused: boolean;
   pending: boolean;
 }
