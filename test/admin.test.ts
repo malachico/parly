@@ -60,13 +60,26 @@ describe('admin dashboard API', () => {
   it('lets super admins turn feature flags on and off, and nobody else see them', async () => {
     expect((await call(sender.owner.token, 'GET', '/admin/flags')).status).toBe(404);
     expect((await call(sender.owner.token, 'POST', '/admin/flags', { key: 'model-routing', on: true })).status).toBe(404);
-    expect((await call(adminToken, 'GET', '/admin/flags')).json).toEqual({ flags: [{ key: 'model-routing', description: expect.any(String), on: false }] });
+    expect((await call(adminToken, 'GET', '/admin/flags')).json).toEqual({
+      flags: [
+        { key: 'model-routing', description: expect.any(String), on: false },
+        { key: 'clients', description: expect.any(String), on: false },
+      ],
+    });
     expect((await call(adminToken, 'POST', '/admin/flags', { key: 'no-such-flag', on: true })).status).toBe(400);
     expect((await call(adminToken, 'POST', '/admin/flags', { key: 'model-routing', on: 'yes' })).status).toBe(400);
-    expect((await call(adminToken, 'POST', '/admin/flags', { key: 'model-routing', on: true })).json).toMatchObject({ flags: [{ key: 'model-routing', on: true }] });
-    expect((await call(adminToken, 'GET', '/admin/flags')).json).toMatchObject({ flags: [{ key: 'model-routing', on: true }] });
+    expect((await call(adminToken, 'POST', '/admin/flags', { key: 'model-routing', on: true })).json).toMatchObject({ flags: [{ key: 'model-routing', on: true }, { key: 'clients', on: false }] });
+    expect((await call(adminToken, 'GET', '/admin/flags')).json).toMatchObject({ flags: [{ key: 'model-routing', on: true }, { key: 'clients', on: false }] });
     await call(adminToken, 'POST', '/admin/flags', { key: 'model-routing', on: false });
-    expect((await call(adminToken, 'GET', '/admin/flags')).json).toMatchObject({ flags: [{ key: 'model-routing', on: false }] });
+    expect((await call(adminToken, 'GET', '/admin/flags')).json).toMatchObject({ flags: [{ key: 'model-routing', on: false }, { key: 'clients', on: false }] });
+  });
+
+  it('shows clients on /me only while the clients flag is on', async () => {
+    expect((await call(sender.token, 'GET', '/me')).json.clients).toBeUndefined();
+    await call(adminToken, 'POST', '/admin/flags', { key: 'clients', on: true });
+    expect((await call(sender.token, 'GET', '/me')).json.clients).toBe(true);
+    await call(adminToken, 'POST', '/admin/flags', { key: 'clients', on: false });
+    expect((await call(sender.token, 'GET', '/me')).json.clients).toBeUndefined();
   });
 
   it('is invisible to everyone but super admins', async () => {

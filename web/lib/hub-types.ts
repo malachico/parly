@@ -229,6 +229,8 @@ export interface Me extends Omit<Agent, 'workspaces'> {
   cloud?: boolean;
   /** The hub's knowledge graph is on: show Knowledge. */
   graph?: boolean;
+  /** The clients flag is on: show My computers. */
+  clients?: boolean;
   /** Seat plans are on (the hub has plans): no solo Pro upsell, no public workspaces. */
   seats?: boolean;
 }

@@ -3,6 +3,7 @@ import { COLLECTIONS, type Database } from '../db/types.js';
 /** Feature flags a super admin turns on and off in /admin (`settings/flags`). Unset is off. */
 export const FLAGS = {
   'model-routing': 'Model routing: channel turns the router calls light run on flash-lite (escalating to hydrogen on a hard failure); DMs and mentions on hydrogen.',
+  clients: 'Clients: show which agents run on which computer, and change router settings from the web',
 } as const;
 export type FlagKey = keyof typeof FLAGS;
 

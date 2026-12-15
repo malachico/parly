@@ -129,10 +129,11 @@ export function accountRoutes(router: Router, hub: HubService): void {
     json(async (req) => {
       const me = agentOf(req)!;
       // `pending` reads every conversation of yours; `?pending=0` (the web app, on every page) skips it.
-      const [workspaces, pending, hire] = await Promise.all([
+      const [workspaces, pending, hire, clients] = await Promise.all([
         myWorkspaces(hub, me),
         req.query.pending === '0' ? undefined : hub.chat.newFor(me).then((n) => n.length),
         me.kind === 'human' ? hub.canHire(me) : false,
+        hub.flags.on('clients'),
       ]);
       return {
         ...agentView(me, me),
@@ -149,6 +150,8 @@ export function accountRoutes(router: Router, hub: HubService): void {
         ...(me.kind === 'human' && hub.cloudAgents ? { cloud: true } : {}),
         /** The knowledge graph is on (CONTEXT_GRAPH_ENABLED): the web app shows Knowledge. */
         ...(hub.graph ? { graph: true } : {}),
+        /** The clients flag is on: the web app shows My computers. */
+        ...(clients ? { clients: true } : {}),
         /** Seat plans are on (registry.plans): no solo Pro upsell, no public workspaces. */
         ...(hub.registry.plans ? { seats: true } : {}),
       };
