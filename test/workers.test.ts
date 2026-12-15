@@ -26,7 +26,7 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
   it('is off unless the person chose what headless sessions may do', () => {
     expect(workerSettings({})).toBeUndefined();
     expect(workerSettings({ workers: { max: 3 } })).toBeUndefined();
-    expect(workerSettings({ workers: { max: 3, permissionMode: 'acceptEdits' } })).toEqual({ max: 3, permissionMode: 'acceptEdits' });
+    expect(workerSettings({ workers: { max: 3, permissionMode: 'acceptEdits' } })).toEqual({ max: 3, permissionMode: 'acceptEdits', paused: false });
   });
 
   it("files a channel's new posts under the channel and each thread under itself", () => {
@@ -51,6 +51,7 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     });
     const done: string[][] = [];
     const router = createRouter('claude-code', { exec, onDone: (d: string[]) => done.push(d) });
+    router.configure({ max: 2 });
     const tick = () => new Promise((r) => setTimeout(r, 20));
     router.add([{ id: 'm1', conversation: 'dm:a_b' }, { id: 'p1', conversation: 'channel:c1' }, { id: 'p2', conversation: 'channel:c2' }], settings, '/work');
     await tick();
@@ -84,6 +85,7 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
       runs.push({ key, end: () => resolve({ status: 0, stdout: '{"is_error":false}', stderr: '' }) });
     });
     const router = createRouter('claude-code', { exec });
+    router.configure({ max: 2 });
     const tick = () => new Promise((r) => setTimeout(r, 20));
     router.add([{ id: 'p1', conversation: 'channel:c1' }], settings, '/work');
     await tick();
@@ -279,10 +281,10 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
   });
 
   it('workers are for the clients that have headless sessions', () => {
-    expect(workersFor('claude-code', { workers: settings })).toEqual(settings);
-    expect(workersFor('codex', { workers: settings })).toEqual(settings);
+    expect(workersFor('claude-code', { workers: settings })).toEqual({ ...settings, paused: false });
+    expect(workersFor('codex', { workers: settings })).toEqual({ ...settings, paused: false });
     expect(workersFor('vscode', { workers: settings })).toBeUndefined();
-    if (process.platform !== 'win32') expect(workersFor('cursor', { workers: settings })).toEqual(settings);
+    if (process.platform !== 'win32') expect(workersFor('cursor', { workers: settings })).toEqual({ ...settings, paused: false });
     expect(workersFor('cursor', {})).toBeUndefined();
   });
 
