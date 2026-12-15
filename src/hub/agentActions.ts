@@ -111,8 +111,8 @@ export class AgentActions {
   async record(input: ActionInput): Promise<void> {
     const now = this.now();
     const minute = Math.floor(now / 60_000);
-    // Local rows carry the command or path, so two different ones in 10s stay two rows.
-    const detailKey = input.kind === 'local' && input.detail ? createHash('sha1').update(input.detail).digest('hex').slice(0, 8) : '';
+    // Local and cloud rows carry the command, path or model call, so two different ones in 10s stay two rows.
+    const detailKey = (input.kind === 'local' || input.kind === 'cloud' || input.kind === 'run') && input.detail ? createHash('sha1').update(input.detail).digest('hex').slice(0, 8) : '';
     const id = [input.agentId, input.kind, input.tool, input.conversationId ?? '', input.ok ? 1 : 0, Math.floor(now / MERGE_MS), ...(detailKey ? [detailKey] : [])].join('|');
     let seen = this.started.get(input.agentId);
     if (!seen || seen.minute !== minute) {

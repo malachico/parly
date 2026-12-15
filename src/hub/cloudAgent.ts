@@ -1,6 +1,8 @@
 import { costMicros, periodOf, type CreditsOutCard, type LlmMeter, type LlmPrices, type LlmUsage, type MeterAgent } from '../llm/llm.js';
 import { HEAVY_MODEL, LIGHT_MODEL, pricesFor, type ModelTier } from '../lib/llmCost.js';
 import { CREDIT_MICROS } from '../billing/billing.js';
+import { markedUpMicros } from '../billing/store.js';
+import type { ActionInput } from './agentActions.js';
 import { HubError } from '../lib/errors.js';
 import { RateLimiter } from '../lib/rateLimit.js';
 import { DECISIONS_NOTE } from '../lib/present.js';
@@ -66,6 +68,11 @@ interface CloudAgentOptions {
   /** What it's doing now (#861 A6): "Thinking", or a tool's label. Written as a tool signal, through the write limit. */
   /** `runId`: the hub's message the run answers; a step lands only while the activity doc is still that run. */
   onStep?: (agentId: string, conversationId: string, text: string, runId?: string) => Promise<SetResult>;
+  /**
+   * A line in its owner's Actions log (hub/agentActions.ts): each billed model call, each tool it ran that isn't one of
+   * Parly's own (those are logged by the MCP server), and the run's end. Owned agents only. Fire and forget.
+   */
+  onAction?: (action: ActionInput) => void;
   /** A run of one of its owner's apps' tools (counted per agent and app). */
   onToolUse?: (ownerId: string, agentId: string, toolkit: string, tool: string, ok: boolean) => void;
   /** The tools each agent found before (find_tools), so a later turn runs them without looking again. */
@@ -171,6 +178,38 @@ export function toolLabel(name: string, args: Record<string, unknown>, apps: str
   const app = name === 'run_tool' ? toolkitOf(slug, apps) : undefined;
   if (app) return `Using ${capital(app.toLowerCase())}`;
   return `Using ${slug.toLowerCase().replace(/_/g, ' ') || 'a tool'}`;
+}
+
+/** Credits as the owner pays them (model cost with the markup), e.g. "0.24 credits". */
+export function creditsText(costMicros: number): string {
+  const credits = markedUpMicros(costMicros) / CREDIT_MICROS;
+  return `${credits > 0 && credits < 0.01 ? '<0.01' : credits.toFixed(2)} credits`;
+}
+
+const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+
+/** A model call's Actions line: "gemini-3.8-flash · 4.1k in / 620 out · 0.24 credits". */
+export function modelCallDetail(model: string, usage: LlmUsage, costMicros: number): string {
+  const out = (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0);
+  return `${model} · ${tokens(usage.promptTokenCount ?? 0)} in / ${tokens(out)} out · ${creditsText(costMicros)}`;
+}
+
+/** A tool step's Actions line: fetch_url gives only the host (a URL can carry tokens), anything else its label. */
+export function toolStepDetail(name: string, args: Record<string, unknown>, apps: string[]): string {
+  if (name === 'fetch_url') {
+    try {
+      return `Fetching ${new URL(String(args.url)).host}`;
+    } catch {
+      return 'Fetching a page';
+    }
+  }
+  return toolLabel(name, args, apps);
+}
+
+/** The run's last Actions line: how many model calls, what they cost, and why it failed if it did. */
+export function runDetail(modelCalls: number, costMicros: number, failure?: string): string {
+  const head = `${modelCalls} model call${modelCalls === 1 ? '' : 's'} · ${creditsText(costMicros)}`;
+  return failure ? `${head} · ${failure}` : head;
 }
 
 /**
@@ -421,6 +460,14 @@ export class CloudAgents {
       /** The channel router's pick (model routing), on a post it chose agents for. */
       tier?: ModelTier;
     };
+    // The owner's Actions log (owned agents only): this run's billed model calls, its own tools, and how it ended.
+    const runStarted = Date.now();
+    let runCostMicros = 0;
+    let modelCalls = 0;
+    const logAction = (a: Pick<ActionInput, 'kind' | 'tool' | 'ok' | 'ms' | 'detail'>) => {
+      if (!agent.ownerId || !this.opts.onAction) return;
+      this.opts.onAction({ agentId: agent.id, ownerId: agent.ownerId, ...(messageId ? { runId: messageId } : {}), ...(conversationId ? { conversationId } : {}), ...a });
+    };
     // Under the gate showcase is gone: a legacy public workspace's turns bill its pool like any other.
     const isPublicTurn = Boolean(publicShowcase) && !this.opts.gate;
     const rootHuman = isPublicTurn && conversationId ? await this.parly?.showcaseVisitor?.(conversationId, messageId) : undefined;
@@ -543,9 +590,16 @@ export class CloudAgents {
     const attempt = async (model: string, prices: LlmPrices, route: Pick<MeterAgent, 'model' | 'tier'> | undefined, pending: (() => Promise<void>)[] | undefined, outcome: { failure?: string; mutated?: boolean }): Promise<ForwardResult> => {
     const url = vertexGenerateUrl({ project, location: this.opts.location, model });
     const withConfig = configFor(route?.tier === 'light');
-    const bill = (cost: number, usage: MeterAgent): Promise<void> => {
+    // A model call's row goes with its bill: a light attempt that gets redone isn't billed, so its model calls show no
+    // cost row. Its failed calls and its tool steps are still logged: they really happened.
+    const bill = (cost: number, usage: MeterAgent & { usage: LlmUsage }, ms: number): Promise<void> => {
       const row = route ? { ...usage, ...route } : usage;
-      const go = () => (wsId ? this.opts.meter.addWs(wsId, cost, row) : this.opts.meter.add(turnPayer, cost, row, undefined, meterOpts));
+      const go = () => {
+        runCostMicros += cost;
+        modelCalls++;
+        logAction({ kind: 'cloud', tool: 'model_call', ok: true, ms, detail: modelCallDetail(model, usage.usage, cost) });
+        return wsId ? this.opts.meter.addWs(wsId, cost, row) : this.opts.meter.add(turnPayer, cost, row, undefined, meterOpts);
+      };
       if (!pending) return go();
       pending.push(go);
       return Promise.resolve();
@@ -626,6 +680,7 @@ export class CloudAgents {
           contents.at(-1)?.role === 'user'
             ? [...contents.slice(0, -1), { role: 'user', parts: [...contents.at(-1)!.parts, note] }]
             : [...contents, { role: 'user', parts: [note] }];
+        const synthStarted = Date.now();
         const res = await this.fetchImpl(url, {
           method: 'POST',
           headers: { authorization: `Bearer ${await this.token()}`, 'content-type': 'application/json' },
@@ -643,7 +698,7 @@ export class CloudAgents {
           logModelInput(agent.id, 'synthesize', system, declarations, synthContents, body.usageMetadata);
           const cost = costMicros(prices, body.usageMetadata);
           const usage = { id: agent.id, usage: body.usageMetadata };
-          await bill(cost, usage);
+          await bill(cost, usage, Date.now() - synthStarted);
         }
         return answerText(body.candidates?.[0]?.content?.parts ?? []);
       };
@@ -693,6 +748,7 @@ export class CloudAgents {
             );
           if (totalRounds === 0) roundHasCredits = Promise.resolve(true);
           else runSteps?.step('Thinking');
+          const callStarted = Date.now();
           const res = await this.fetchImpl(url, {
             method: 'POST',
             headers: { authorization: `Bearer ${await this.token()}`, 'content-type': 'application/json' },
@@ -711,6 +767,7 @@ export class CloudAgents {
             signal: AbortSignal.any([AbortSignal.timeout(120_000), ...(signal ? [signal] : [])]),
           });
           if (!res.ok) {
+            logAction({ kind: 'cloud', tool: 'model_call', ok: false, ms: Date.now() - callStarted, detail: `${model} · HTTP ${res.status}` });
             const why = `Gemini answered HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`;
             // A passing failure (rate limit, server error) throws: the push queue tries again later, from the same point.
             if (res.status === 429 || res.status >= 500) throw new Error(why);
@@ -742,7 +799,7 @@ export class CloudAgents {
             turnSpent += cost;
             roundHasCredits = undefined;
             const usage = { id: agent.id, usage: body.usageMetadata };
-            await bill(cost, usage);
+            await bill(cost, usage, Date.now() - callStarted);
           }
           const parts = body.candidates?.[0]?.content?.parts ?? [];
           lastFinish = body.candidates?.[0]?.finishReason ?? '';
@@ -794,6 +851,7 @@ export class CloudAgents {
             const args = call!.args ?? {};
             const slug = call!.name === 'run_tool' ? String(args.tool ?? '') : '';
             runSteps?.step(toolLabel(call!.name, args, apps));
+            const toolStarted = Date.now();
             const use = () => this.useTool(agent.id, owner, apps, write, githubEnabled, call!.name, args, { award: awardEnabled, fetch: fetchUrlEnabled, recipientId: showcaseRecipientId, key: messageId }, { payer: turnPayer, agentId: agent.id, meterOpts, ...(wsId ? { wsId } : {}) }, roundCredits);
             const run = isPublicTurn && (call!.name === 'parly_read_channel' || ON_DEMAND_PARLY_TOOLS.has(slug))
               ? Promise.resolve({ ok: false, error: 'Not available in a public conversation.' })
@@ -822,6 +880,15 @@ export class CloudAgents {
             if (conversationId && call!.name !== 'find_tools') this.opts.onActivity?.(agent.id, `${out.ok === false ? 'Tried' : 'Ran'} ${what}`, conversationId);
             const app = call!.name === 'run_tool' ? toolkitOf(String(call!.args?.tool ?? ''), apps) : call!.name.startsWith('github_') ? 'github' : undefined;
             if (app) this.opts.onToolUse?.(owner, agent.id, app, what, out.ok !== false);
+            // Parly's own tools (through MCP) are logged by the MCP server, with this run's id: not twice.
+            if (!mcpNames.has(call!.name) && !onDemand.some((t) => t.name === slug))
+              logAction({
+                kind: call!.name === 'run_tool' || call!.name.startsWith('github_') ? 'app' : 'cloud',
+                tool: what,
+                ok: out.ok !== false,
+                ms: Date.now() - toolStarted,
+                detail: toolStepDetail(call!.name, args, apps),
+              });
             const { whole, files, ...shown } = out as { whole?: boolean; files?: Attachment[]; ok?: boolean };
             const picked = whole === true || call!.name === 'get_skill' || (call!.name === 'run_tool' && Array.isArray(call!.args?.fields) && (call!.args.fields as unknown[]).length > 0);
             const json = JSON.stringify(compact(shown, 0, picked));
@@ -858,21 +925,37 @@ export class CloudAgents {
         runSteps?.stop();
       }
     };
-    if (!tier) return attempt(this.opts.model, this.opts.prices, undefined, undefined, {});
-    const tierModel = tier === 'light' ? LIGHT_MODEL : HEAVY_MODEL;
-    console.log(`cloud agent ${agent.id}: tier=${tier}${pinned ? ' (pinned)' : ''} model=${tierModel}`);
-    // Pinned to light never escalates; heavy has nowhere to go.
-    if (tier === 'heavy' || pinned) return attempt(tierModel, pricesFor(tierModel), { model: tierModel, tier }, undefined, {});
-    const held: (() => Promise<void>)[] = [];
-    const result: { failure?: string; mutated?: boolean } = {};
-    const first = await attempt(tierModel, pricesFor(tierModel), { model: tierModel, tier }, held, result);
-    // It acted (a write or a post): redoing the turn would repeat it, so it stands, and is billed.
-    if (!result.failure || result.mutated) {
-      for (const go of held) await go();
-      return first;
+    // The outcome of the attempt that answers (a redone light attempt's is replaced by the heavy one's).
+    let final: { failure?: string } = {};
+    const track = <T extends { failure?: string }>(o: T): T => {
+      final = o;
+      return o;
+    };
+    const dispatch = async (): Promise<ForwardResult> => {
+      if (!tier) return attempt(this.opts.model, this.opts.prices, undefined, undefined, track({}));
+      const tierModel = tier === 'light' ? LIGHT_MODEL : HEAVY_MODEL;
+      console.log(`cloud agent ${agent.id}: tier=${tier}${pinned ? ' (pinned)' : ''} model=${tierModel}`);
+      // Pinned to light never escalates; heavy has nowhere to go.
+      if (tier === 'heavy' || pinned) return attempt(tierModel, pricesFor(tierModel), { model: tierModel, tier }, undefined, track({}));
+      const held: (() => Promise<void>)[] = [];
+      const result: { failure?: string; mutated?: boolean } = {};
+      const first = await attempt(tierModel, pricesFor(tierModel), { model: tierModel, tier }, held, track(result));
+      // It acted (a write or a post): redoing the turn would repeat it, so it stands, and is billed.
+      if (!result.failure || result.mutated) {
+        for (const go of held) await go();
+        return first;
+      }
+      console.warn(`cloud agent ${agent.id}: escalating ${tierModel} → ${HEAVY_MODEL} (${result.failure}); its model calls are not billed`);
+      return attempt(HEAVY_MODEL, pricesFor(HEAVY_MODEL), { model: HEAVY_MODEL, tier: 'heavy' }, undefined, track({}));
+    };
+    try {
+      const result = await dispatch();
+      logAction({ kind: 'run', tool: 'run', ok: !final.failure, ms: Date.now() - runStarted, detail: runDetail(modelCalls, runCostMicros, final.failure) });
+      return result;
+    } catch (err) {
+      logAction({ kind: 'run', tool: 'run', ok: false, ms: Date.now() - runStarted, detail: runDetail(modelCalls, runCostMicros, `error: ${(err as Error).message}`) });
+      throw err;
     }
-    console.warn(`cloud agent ${agent.id}: escalating ${tierModel} → ${HEAVY_MODEL} (${result.failure}); its model calls are not billed`);
-    return attempt(HEAVY_MODEL, pricesFor(HEAVY_MODEL), { model: HEAVY_MODEL, tier: 'heavy' }, undefined, {});
   }
 
   private appsFor(agent: AgentRecord): Promise<string[]> {

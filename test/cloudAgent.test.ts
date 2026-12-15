@@ -384,6 +384,37 @@ describe('cloud agents', () => {
     expect(dm.messages.at(-1)!.parts[0]!.text).toBe('Stopped here.');
   });
 
+  it("logs each billed model call, its own tool steps and the run's end in its owner's Actions log", async () => {
+    let calls = 0;
+    const cloudFetch = (async () => {
+      calls++;
+      const parts = calls === 1 ? [{ functionCall: { name: 'parly_read_channel', args: { channel: 'news' } } }] : [{ text: 'Read it.' }];
+      return new Response(JSON.stringify({ candidates: [{ content: { parts } }], usageMetadata: { promptTokenCount: calls === 1 ? 4100 : 5200, candidatesTokenCount: 620 } }));
+    }) as typeof fetch;
+    const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test' });
+    const { person, agent } = await dmPair(hub, 'Lia', 'Reader');
+    await hub.send(person, { to: agent.id }, [{ text: 'what is new?' }]);
+    await hub.wakeService.idle();
+    let rows: Awaited<ReturnType<typeof hub.agentActions.list>> = [];
+    for (let i = 0; i < 50 && !rows.some((r) => r.kind === 'run'); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      rows = await hub.agentActions.list(agent.id, { reads: true }, { local: true });
+    }
+    const models = rows.filter((r) => r.tool === 'model_call');
+    // Two calls with different tokens: two rows (identical ones would merge as ×2), each with what it cost in credits.
+    expect(models).toHaveLength(2);
+    expect(models.find((r) => r.detail?.includes('4.1k in'))).toMatchObject({ kind: 'cloud', ok: true, ownerId: person.id });
+    expect(models.find((r) => r.detail?.includes('4.1k in'))!.detail).toMatch(/^gemini-4-argon · 4\.1k in \/ 620 out · [\d.]+ credits$/);
+    // Its own tool step (no channel "news" here, so it failed): a failed row, with what it was doing.
+    expect(rows.find((r) => r.tool === 'parly_read_channel')).toMatchObject({ kind: 'cloud', ok: false });
+    const run = rows.find((r) => r.kind === 'run')!;
+    expect(run).toMatchObject({ tool: 'run', ok: true });
+    expect(run.detail).toMatch(/^2 model calls · [\d.]+ credits$/);
+    // One run: every row carries the same runId.
+    expect(new Set(rows.map((r) => r.runId)).size).toBe(1);
+    expect(run.runId).toBeTruthy();
+  });
+
   it('says so when the model refuses, instead of retrying in silence', async () => {
     const cloudFetch = (async () => new Response('model not found', { status: 404 })) as unknown as typeof fetch;
     const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), cloudFetch, cloudToken: async () => 'ya29.test' });
