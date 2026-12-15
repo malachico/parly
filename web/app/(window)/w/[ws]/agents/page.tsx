@@ -5,6 +5,7 @@ import { BackToConversations } from '@/components/BackToConversations';
 import { EscClose } from '@/components/EscClose';
 import { MyAgents } from '@/components/MyAgents';
 import { Empty, PageHeader } from '@/components/ui';
+import { clientOf } from '@/lib/clients';
 import { type Agent, hub, meOrLogin } from '@/lib/hub';
 import type { AgentActivityRow } from '@/lib/myAgents';
 import { hireHref, myAgentsHref, wsHref } from '@/lib/routes';
@@ -23,7 +24,9 @@ export default async function MyAgentsPage({ params }: Props) {
     hub<{ agents: AgentActivityRow[] }>(`/agents/activity?${q}`).catch(() => undefined),
     hub<Agent[]>(`/agents?${q}`).catch(() => [] as Agent[]),
   ]);
-  const people: Record<string, AvatarOf & { name: string }> = Object.fromEntries(agents.map((a) => [a.id, { id: a.id, name: a.name, avatar: a.avatar, kind: a.kind }]));
+  const people: Record<string, AvatarOf & { name: string; client?: Agent['client'] }> = Object.fromEntries(
+    agents.map((a) => [a.id, { id: a.id, name: a.name, avatar: a.avatar, kind: a.kind, client: clientOf(a, user) }]),
+  );
 
   return (
     <main className="flex h-full min-w-0 flex-1 flex-col bg-[var(--bg)]">

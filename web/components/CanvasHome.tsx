@@ -48,7 +48,7 @@ export async function CanvasHome({ me, workspace }: { me: Me; workspace: Workspa
       ws={ws}
       workspaceName={workspace.name}
       shareUrl={workspace.public || workspace.publicShowcase ? `${origin}/p/w/${ws}` : undefined}
-      me={{ id: me.id, name: me.name, avatar: me.avatar, kind: me.kind, admin: me.admin, hire: me.hire, graph: me.graph, seats: me.seats }}
+      me={{ id: me.id, name: me.name, avatar: me.avatar, kind: me.kind, admin: me.admin, hire: me.hire, graph: me.graph, seats: me.seats, clients: me.clients }}
       billing={billing && { leftUsd: billing.leftUsd, used: billing.used, blockedBy: billing.blockedBy }}
       workspaces={workspaces}
       conversations={recent}

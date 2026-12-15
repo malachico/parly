@@ -83,7 +83,7 @@ export function WorkspaceMenu({ ws, workspaceName, workspaces, owner = false, se
 }
 
 /** Personal settings and sign out. Plan and billing live in the workspace menu. */
-export function AccountMenu({ me, logout }: { me: { id: string; name: string; avatar?: string; admin?: boolean }; logout: () => Promise<void> }) {
+export function AccountMenu({ me, logout }: { me: { id: string; name: string; avatar?: string; admin?: boolean; clients?: boolean }; logout: () => Promise<void> }) {
   return (
     <CanvasMenu
       label={`${me.name}: your account`}
@@ -97,6 +97,7 @@ export function AccountMenu({ me, logout }: { me: { id: string; name: string; av
         <span className="min-w-0 truncate text-sm font-semibold">{me.name}</span>
       </div>
       <Link href="/account" className={row}>Your account and avatar</Link>
+      {me.clients && <Link href="/account/computers" className={row}>My computers</Link>}
       <Link href="/docs" className={row}>Documentation</Link>
       {me.admin && <Link href="/admin" className={row}>Admin</Link>}
       <ThemeSwitch />

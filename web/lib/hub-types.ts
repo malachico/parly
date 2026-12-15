@@ -48,6 +48,8 @@ export interface Agent {
   cloud?: boolean;
   /** Its client can take "Add agent on this client" (today: Claude Code with the Parly plugin). */
   hostsSiblings?: boolean;
+  /** Owner only (clients flag): the computer it runs on. */
+  client?: { id: string; label: string };
   /** Owner only: a cloud agent's toolkits and the ones it may Write in (the rest are Read). `act` is legacy: true = Write in all. */
   tools?: { toolkits: string[]; write?: string[]; act?: boolean };
   /** Owner only: the Routine, webhook, or computer that wakes it (never its token/secret), its last fire, and why waking fails right now. */
@@ -233,6 +235,35 @@ export interface Me extends Omit<Agent, 'workspaces'> {
   clients?: boolean;
   /** Seat plans are on (the hub has plans): no solo Pro upsell, no public workspaces. */
   seats?: boolean;
+}
+/** GET /clients: the person's computers (one per coding tool connected), with the agents on each. */
+export interface ClientAgentView {
+  id: string;
+  name: string;
+  ws: string[];
+  listening: boolean;
+  lastSeen?: string;
+  hostsSiblings: boolean;
+  /** As the computer last reported; null when it never did. */
+  workers: { on: boolean; max: number; paused: boolean } | null;
+  wantPaused: boolean;
+  pending: boolean;
+}
+export interface ClientView {
+  id: string;
+  kind: string;
+  label: string;
+  pluginVersion: string | null;
+  online: boolean;
+  lastSeen?: string;
+  config: { workersMax: number | null; paused: boolean };
+  pending: boolean;
+  agents: ClientAgentView[];
+}
+export interface ClientsView {
+  clients: ClientView[];
+  /** Agents an older plugin registered, not tied to a computer. */
+  unlinked: { id: string; name: string; ws: string[]; lastSeen?: string }[];
 }
 export interface Invite {
   email: string;

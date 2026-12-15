@@ -24,6 +24,7 @@ import { PendingButton } from '@/components/PendingButton';
 import { AddSiblingButton } from '@/components/AddSiblingButton';
 import { EditDescriptionButton } from '@/components/EditDescriptionButton';
 import { plural } from '@/lib/plural';
+import { clientOf } from '@/lib/clients';
 import { IconLink } from '@/components/IconButton';
 
 /** The square icon buttons in the profile's action row. */
@@ -69,6 +70,7 @@ export default async function AgentPage({ params, searchParams }: Props) {
   const aid = encodeURIComponent(agent.id);
   // The owner of a mailbox bot can let its local hook say what kind of work it's doing (#861).
   const localWorkCard = myMailbox && !agent.hosted;
+  const computer = clientOf(agent, user);
   const ownsBot = agent.kind !== 'human' && !agent.webhookChannel && agent.ownerId === user?.id;
   // Scheduled direct messages from me to this agent (sent as me, so its answers land in our conversation).
   const canSchedule = !!user && user.kind === 'human' && agent.id !== user.id && agent.kind !== 'human' && !agent.archived && !agent.webhookChannel;
@@ -187,6 +189,11 @@ export default async function AgentPage({ params, searchParams }: Props) {
                     'public'
                   ) : (
                     'workspace only'
+                  )}
+                  {computer && (
+                    <Link href={`/account/computers#${computer.id}`} className="min-w-0 max-w-full truncate hover:underline">
+                      on {computer.label}
+                    </Link>
                   )}
                 </div>
               </div>

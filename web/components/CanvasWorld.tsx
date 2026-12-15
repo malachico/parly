@@ -560,7 +560,7 @@ export const CanvasWorld = memo(function CanvasWorld({
 });
 
 /** The signed-in viewer, as the canvas pages pass it down. */
-export type CanvasMe = { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean; seats?: boolean };
+export type CanvasMe = { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean; seats?: boolean; clients?: boolean };
 /** The viewer's credits left. */
 export type CanvasBilling = { leftUsd?: number; used: number; blockedBy?: 'budget' | 'credits' };
 

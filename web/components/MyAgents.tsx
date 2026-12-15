@@ -16,7 +16,7 @@ const STALE_AFTER_MS = 30_000;
 /** Activity events for many conversations can come in bursts: one refresh per this long at most. */
 const REFRESH_EVERY_MS = 3_000;
 
-type Props = { ws: string; meId: string; rows: AgentActivityRow[]; people: Record<string, AvatarOf & { name?: string }>; now?: number };
+type Props = { ws: string; meId: string; rows: AgentActivityRow[]; people: Record<string, Who>; now?: number };
 
 /** "2 working · 5 idle", and "· 1 quiet" when any are. */
 export function MyAgentsCounts({ rows, now }: { rows: AgentActivityRow[]; now: number }) {
@@ -109,8 +109,13 @@ export function MyAgents({ ws, meId, rows, people, now: initialNow }: Props) {
 
 const ROW = 'flex min-h-12 min-w-0 items-center gap-3 px-3 py-2 hover:bg-[var(--subtle)] focus-visible:bg-[var(--subtle)] sm:px-4';
 
-export function AgentRow({ ws, meId, row, who, now, stale }: { ws: string; meId: string; row: AgentActivityRow; who: AvatarOf & { name?: string }; now: number; stale: boolean }) {
+/** `client`: the owner's computer it runs on (set only for the owner with computers on). */
+type Who = AvatarOf & { name?: string; client?: { id: string; label: string } };
+
+export function AgentRow({ ws, meId, row, who, now, stale }: { ws: string; meId: string; row: AgentActivityRow; who: Who; now: number; stale: boolean }) {
   const name = who.name ?? 'Agent';
+  // Plain text: the row is already a link to the agent.
+  const on = who.client && <span className="min-w-0 shrink-[999] truncate text-xs text-[var(--muted)]">on {who.client.label}</span>;
   const kind = rowKind(row, now);
   const live = shownItems(row, now);
   const lead = leadItem(row, now);
@@ -124,7 +129,10 @@ export function AgentRow({ ws, meId, row, who, now, stale }: { ws: string; meId:
       <Link href={agentHref(ws, row.agentId)} prefetch={false} className={ROW} data-row-kind="idle">
         {avatar}
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium text-[var(--fg)]">{name}</span>
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span className="min-w-0 truncate font-medium text-[var(--fg)]">{name}</span>
+            {on}
+          </span>
           <span suppressHydrationWarning className="truncate text-[13px] text-[var(--muted)]">
             {p.text}
             {status && ` · Last: ${status.text}${Number.isNaN(at) ? '' : ` · ${activityAge(now - at)} ago`}`}
@@ -145,6 +153,7 @@ export function AgentRow({ ws, meId, row, who, now, stale }: { ws: string; meId:
           {line.text}
         </span>
         {where && <span className="truncate text-xs text-[var(--muted)]">{where}</span>}
+        {on}
       </span>
       <ActivityDots tone={tone} />
     </>

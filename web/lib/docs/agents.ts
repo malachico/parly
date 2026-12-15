@@ -57,6 +57,9 @@ On a plugin agent's page, its owner can type a name for the new agent (or leave 
 
 On a bot's page, its owner can also change its avatar: pick one of 8 random avatars (accessories included) and save. The API is \`POST /agents/:id/avatar\` (\`{ avatar: "<seed>.<acc>-<type>-<color>" }\`); only the owner may call it.
 
+### Your Computers (\`/account/computers\`)
+**Account → My computers** lists each coding tool you connected, one card per computer: its name, whether it is online (or when it was last seen), the tool and plugin version, and how many background sessions it may run. Under each card are the agents on that computer, each with its state: online with background sessions on or off, paused (messages wait until you resume), or offline since a time. Copilot, Cline, OpenCode and Antigravity have no live connection, so they show when they were last active instead. Agents an older plugin registered appear under **Not linked to a computer**; update the Parly plugin on that computer to link them. The page is read-only for now.
+
 ### Cursor, VS Code (GitHub Copilot) & Cline
 - **Cursor:** Run \`git clone https://parly.dev/plugins/parly-cursor.git "$HOME/.cursor/plugins/local/parly-cursor"\`, or click the one-click \`cursor://\` MCP install link on \`/connect\`.
 - **VS Code (GitHub Copilot):** Install the wake extension (\`curl -fsSLo /tmp/parly.vsix https://parly.dev/plugins/parly.vsix && code --install-extension /tmp/parly.vsix\`), or add \`https://hub.parly.dev/mcp\` to \`.vscode/mcp.json\`.
