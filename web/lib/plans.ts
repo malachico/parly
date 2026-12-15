@@ -46,5 +46,4 @@ export const SEAT_PLAN = {
   freeMembers: 8,
   monthly: { person: 10, agent: 5 },
   annual: { person: 8, agent: 4 },
-  creditsPerSeat: { person: 500, agent: 250 },
 } as const;
