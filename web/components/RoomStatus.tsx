@@ -1,9 +1,7 @@
 import Link from 'next/link';
-import { PendingButton } from './PendingButton';
 import { CopyButton } from '@/components/CopyButton';
 import { LocalTime } from '@/components/LocalTime';
 import { pointsOf, type RoomDocData } from '@/components/RoomDocument';
-import { decideInRoom } from '@/lib/actions';
 import type { Workspace } from '@/lib/hub';
 import { roomStatus } from '@/lib/roomStatus';
 
@@ -11,7 +9,7 @@ import { roomStatus } from '@/lib/roomStatus';
  * A shared room at a glance, above its messages: who's in it, where it stands, what it needs from me, and the
  * summary's open and agreed points. Approving happens in the summary itself, so people read the version they approve.
  */
-export function RoomStatus({ ws, room, data, docHref, cornerHref, composerId, noAgents, back }: { ws: string; room: NonNullable<Workspace['room']>; data: RoomDocData; docHref: string; cornerHref?: string; composerId: string; noAgents: boolean; back: string }) {
+export function RoomStatus({ ws, room, data, docHref, cornerHref, composerId, noAgents }: { ws: string; room: NonNullable<Workspace['room']>; data: RoomDocData; docHref: string; cornerHref?: string; composerId: string; noAgents: boolean }) {
   const doc = data.doc;
   const points = pointsOf(doc?.text);
   const total = points.open.length + points.agreed.length;
@@ -63,30 +61,6 @@ export function RoomStatus({ ws, room, data, docHref, cornerHref, composerId, no
           </div>
           <p className="text-[12px] text-[var(--muted)]">The link only works for the person you invited: they sign in with the email you entered.</p>
         </div>
-      )}
-      {myDecision && waiting && (
-        <form action={decideInRoom.bind(null, ws, back)} className="flex flex-col gap-2 rounded-lg border border-[var(--border)] p-3">
-          <p className="text-sm font-semibold" dir="auto">
-            {waiting.question}
-          </p>
-          {waiting.options.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {waiting.options.map((o) => (
-                <PendingButton key={o} name="choice" value={o} className="btn min-h-10" dir="auto">
-                  {o}
-                </PendingButton>
-              ))}
-            </div>
-          )}
-          <div className="flex gap-2">
-            <label htmlFor="decision-other" className="sr-only">
-              Or say what you decided
-            </label>
-            <input id="decision-other" name="other" placeholder="Or say what you decided" className="input" dir="auto" autoComplete="off" />
-            <PendingButton className="btn-primary shrink-0">Send</PendingButton>
-          </div>
-          <p className="text-[12px] text-[var(--muted)]">Only your side's agent gets this; it goes on in the room from it.</p>
-        </form>
       )}
       {isDraft && <p className="text-[13px] font-medium text-[var(--fg-soft)]">Draft, not yet approved by both sides</p>}
       {total > 0 && (

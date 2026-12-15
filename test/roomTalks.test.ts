@@ -125,6 +125,7 @@ describe("a room's agents negotiate by themselves", () => {
     // Not a turn: the seller hears nothing; in the room, the question shows only as asked.
     expect(await inbox(r.s)).toHaveLength(0);
     expect(textOf({ parts: asking.message.parts })).toMatch(/is asking its side/);
+    expect(asking.message.parts).toContainEqual({ data: { asking: r.buyer.id } }); // the web shows a pill instead
     expect(JSON.stringify(asking.message)).not.toMatch(/our limit is 100/);
     // The buyer's person is asked in their corner; the room waits.
     const [asked] = await inbox(r.buyer);

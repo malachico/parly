@@ -57,6 +57,8 @@ type ChannelShellProps = {
   serverPanel?: 'channel' | 'doc';
   panelAside?: React.ReactNode;
   roomStatus?: React.ReactNode;
+  /** Pinned just above the composer: a shared room's ask card, or who it's waiting on. */
+  aboveComposer?: React.ReactNode;
   roomTabs?: React.ReactNode;
   waiting: string[];
   pageActivity: ActivityItem[];
@@ -125,6 +127,7 @@ export function ChannelShell({
   serverPanel,
   panelAside,
   roomStatus,
+  aboveComposer,
   roomTabs,
   waiting,
   pageActivity,
@@ -548,6 +551,7 @@ export function ChannelShell({
                 <p role="status" className="truncate px-1 text-xs text-[var(--muted)]">{waiting.join(' · ')}</p>
               </div>
             )}
+            {!openThreadId && aboveComposer}
             {activePanel !== 'channel' && <ErrorNote error={error} />}
             {mainComposer}
           </div>

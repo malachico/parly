@@ -10,6 +10,7 @@ import { type DmBundle, DmConversation } from '@/components/DmConversation';
 import { LiveTimeline } from '@/components/LiveTimeline';
 import { MarkRead } from '@/components/MarkRead';
 import { PanelSkeleton } from '@/components/PanelSkeleton';
+import { DecisionForm } from '@/components/DecisionForm';
 import { RoomBrief } from '@/components/RoomBrief';
 import { RoomDocument, type RoomDocData } from '@/components/RoomDocument';
 import { RoomStatus } from '@/components/RoomStatus';
@@ -139,6 +140,7 @@ export function ChannelLoader({ ws, kind, id: channelId, initial, webhookUrl, gr
   // The room's own channel opens on where it stands; its summary is one click away.
   let roomTabs: React.ReactNode = null;
   let roomStatus: React.ReactNode = null;
+  let aboveComposer: React.ReactNode = null;
   let aside: React.ReactNode = null;
   const roomData = bundle.room;
   const mySide = workspace.room?.mySide;
@@ -148,11 +150,22 @@ export function ChannelLoader({ ws, kind, id: channelId, initial, webhookUrl, gr
     if (mySide && (inShared || mySide.corner === channelId)) roomTabs = <RoomTabs sharedHref={chatHref(ws, channelKey(workspace.room.shared))} cornerHref={chatHref(ws, channelKey(mySide.corner))} inCorner={!inShared} />;
     roomStatus = (
       <>
-        {inShared && <RoomStatus ws={ws} room={workspace.room} data={roomData} docHref={docHref} cornerHref={mySide && chatHref(ws, channelKey(mySide.corner))} composerId={`composer-${key}`} noAgents={!members.some((m) => m.kind !== 'human' && (m.ownerId || m.cloud))} back={href} />}
+        {inShared && <RoomStatus ws={ws} room={workspace.room} data={roomData} docHref={docHref} cornerHref={mySide && chatHref(ws, channelKey(mySide.corner))} composerId={`composer-${key}`} noAgents={!members.some((m) => m.kind !== 'human' && (m.ownerId || m.cloud))} />}
         {inShared && roomData.doc && !thread && (!panel || panel === 'doc') && <RoomSummaryOpener ws={ws} href={docHref} open={panel === 'doc'} />}
         {mySide?.corner === channelId && <RoomBrief ws={ws} brief={bundle.brief} back={href} />}
       </>
     );
+    const asked = roomData.progress?.waiting;
+    // The asked side gets the form (shared room or its corner); the other side sees the pill in the shared room only.
+    if (asked && !roomData.closed)
+      aboveComposer =
+        asked.side === mySide?.id && (inShared || mySide.corner === channelId) ? (
+          <DecisionForm ws={ws} back={href} question={asked.question} options={asked.options} id={`decision-${key}`} />
+        ) : inShared && asked.side !== mySide?.id ? (
+          <p role="status" className="self-start rounded-full bg-[var(--subtle)] px-3 py-1 text-[13px] text-[var(--fg-soft)]" dir="auto">
+            {workspace.room.sides.find((s) => s.id === asked.side)?.name ?? 'The other side'} is deciding…
+          </p>
+        ) : null;
     if (panel === 'doc') aside = <RoomDocument ws={ws} room={workspace.room} data={roomData} back={docHref} closeHref={closeHref} error={error} />;
   }
   if (panel === 'channel' && bundle.panel) {
@@ -264,6 +277,7 @@ export function ChannelLoader({ ws, kind, id: channelId, initial, webhookUrl, gr
       panelAside={aside}
       roomTabs={roomTabs}
       roomStatus={roomStatus}
+      aboveComposer={aboveComposer}
       waiting={waiting}
       pageActivity={page.activity ?? []}
       doneThreads={channel.doneThreads ?? []}

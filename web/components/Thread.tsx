@@ -81,6 +81,8 @@ export function Timeline({
   return (
     <ol data-quote-messages data-quote-key={quoteKey} className="flex flex-col overflow-x-clip" aria-label="Messages">
       {messages.map((m, i) => {
+        // The hub tags a room's "X is asking its side" post; the room shows a pill above the composer instead.
+        if (m.data?.some((d) => d && typeof d === 'object' && 'asking' in d)) return null;
         const prev = messages[i - 1];
         const href = `${hrefBase}${hrefBase.includes('?') ? '&' : '?'}thread=${encodeURIComponent(m.id)}${filter && !hrefBase.includes('filter=') ? `&filter=${encodeURIComponent(filter)}` : ''}`;
         const sum = channel ? threads?.[m.id] : undefined;

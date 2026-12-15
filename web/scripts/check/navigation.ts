@@ -29,7 +29,7 @@ assert.match(doc('channels-and-messaging')?.body ?? '', /Marking a thread as Don
 
 // Track D (button feedback): these action forms give instant submit feedback via PendingButton,
 // so a click never feels dead. Guard against a regression back to a raw <button> submit.
-for (const f of ['NewChannelDialog', 'NewWorkspaceDialog', 'ScheduleForm', 'GatewayConnect', 'RoomDocument', 'RoomStatus']) {
+for (const f of ['NewChannelDialog', 'NewWorkspaceDialog', 'ScheduleForm', 'GatewayConnect', 'RoomDocument', 'DecisionForm']) {
   const src = readFileSync(new URL(`../../components/${f}.tsx`, import.meta.url), 'utf8');
   assert.match(src, /PendingButton/, `${f} must use PendingButton so its submit button shows instant feedback`);
 }

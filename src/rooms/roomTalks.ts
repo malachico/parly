@@ -69,7 +69,7 @@ export class RoomTalks implements RoomHooks {
       const note = `${ask.question}${options ? `\n${options}` : ''}\n\n(Decide on the room's page, or answer here.)`;
       const people = (await this.registry.search(from, { channel: side.corner })).filter((a) => a.kind === 'human').map((a) => a.id);
       await this.chat.post(from, { channelId: side.corner }, { parts: [{ text: note }, { data: { decision: ask } }], to: people, meta: { roomThread: thread ?? '' } });
-      return { ...input, parts: [{ text: `${from.name} is asking its side.` }], to: [] };
+      return { ...input, parts: [{ text: `${from.name} is asking its side.` }, { data: { asking: side.id } }], to: [] };
     }
     const go = (await this.rooms.turn(channel.workspaceId, side?.id)) === 'go';
     const otherSides = (await this.registry.search(from, { channel: room.shared })).filter((a) => {
