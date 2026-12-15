@@ -221,8 +221,13 @@ export class Schedules {
       try {
         await post(claimed);
       } catch (err) {
-        const failures = (claimed.failures ?? 0) + 1;
         const problem = (err as Error).message;
+        // A one-off for a thread that was marked done has nothing left to do: drop it instead of retrying.
+        if (claimed.repeat === 'once' && problem.includes('marked as done')) {
+          await this.store.removeSchedule(id).catch((e) => console.error(`schedule ${id}: remove failed`, e));
+          continue;
+        }
+        const failures = (claimed.failures ?? 0) + 1;
         // ponytail: three failures in a row pause it; the owner sees why in the channel panel
         await this.store.scheduleFailed(id, failures, problem, failures >= MAX_FAILURES
           ? { pause: true }

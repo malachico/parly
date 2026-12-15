@@ -241,6 +241,10 @@ the total is derived, not written down, so two PRs can change this file without 
 - a retried event counts twice here (the message itself is stored once).
 - fail closed — a DM §9 bills nothing (self-hosted agent, or no shared workspace) is skipped.
 
+## `src/hub/triggerStore.ts`
+
+- resuming a paused one can go past max; cap setActive too if that matters
+
 ## `src/hub/wake.ts`
 
 - one model for every Grok agent; per-agent choice when someone asks for it

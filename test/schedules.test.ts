@@ -79,6 +79,23 @@ describe('one-time delivery failures', () => {
     expect(paused.nextAt).toBeUndefined();
     expect(await schedules.runDue(async () => { throw new Error('must not run'); }, new Date('2099-01-02'))).toBe(0);
   });
+
+  it('drops a one-off at once when its thread is marked done, instead of retrying it', async () => {
+    const schedules = new Schedules(testDb());
+    const made = await schedules.create({ ownerId: 'owner', to: 'agent', text: 'check back', repeat: 'once', date: '2099-01-01', time: '10:00', tz: 'UTC' });
+    expect(await schedules.runDue(async () => { throw new Error('Thread is marked as done'); }, new Date(made.nextAt!))).toBe(0);
+    expect(await schedules.get(made.id)).toBeUndefined();
+  });
+
+  it('counts only active schedules toward the per-channel limit', async () => {
+    const schedules = new Schedules(testDb());
+    const make = () => schedules.create({ ownerId: 'owner', channelId: 'ch-limit', text: 'x', repeat: 'once', date: '2099-01-01', time: '10:00', tz: 'UTC' });
+    const made = [];
+    for (let i = 0; i < 20; i++) made.push(await make());
+    await expect(make()).rejects.toThrow(/Up to 20/);
+    await schedules.setActive(made[0]!, false);
+    await expect(make()).resolves.toMatchObject({ active: true });
+  });
 });
 
 describe('scheduled messages', () => {

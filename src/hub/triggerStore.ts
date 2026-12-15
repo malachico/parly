@@ -197,13 +197,14 @@ export class TriggerStore {
 
   /**
    * Stores `record` in one transaction unless its channel (or, with no channel, its owner's schedules to that agent)
-   * already has `max`; returns false then (nothing written).
+   * already has `max` active ones; returns false then (nothing written). Paused or failed leftovers don't count.
    */
   async addSchedule(record: ScheduleRecord, max: number): Promise<boolean> {
     const same = record.channelId ? this.schedules.where('channelId', '==', record.channelId) : this.schedules.where('to', '==', record.to).where('ownerId', '==', record.ownerId);
     return this.db.runTransaction(async (tx) => {
       const snap = await tx.get(same);
-      if (snap.size >= max) return false;
+      // ponytail: resuming a paused one can go past max; cap setActive too if that matters
+      if (snap.docs.filter((d) => (d.data() as ScheduleRecord).active !== false).length >= max) return false;
       tx.set(this.schedules.doc(record.id), record);
       return true;
     });
