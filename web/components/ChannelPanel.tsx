@@ -46,6 +46,12 @@ type Props = {
 export function ChannelPanel({ guest = false, initialTab, workspaceId, channel, room, slack, telegram, meId, graph, members, candidates, error, closeHref, webhookUrl, schedules, webhooks, skills = [], librarySkills = [] }: Props) {
   const id = channel.id;
   const isOwner = (agentId: string) => channel.owners?.includes(agentId) ?? false;
+  // An agent's owner reads everything it does here: say who that is.
+  const ownedBy = (m: (typeof members)[number]) => {
+    if (m.kind === 'human' || !m.ownerId) return undefined;
+    const name = m.ownerId === meId ? 'you' : members.find((o) => o.id === m.ownerId)?.name;
+    return name && `${name} can read it`;
+  };
   const people = members.filter((m) => m.kind === 'human').length;
   const agents = members.length - people;
   const card = 'flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4';
@@ -107,7 +113,7 @@ export function ChannelPanel({ guest = false, initialTab, workspaceId, channel, 
                     {m.id === meId && <span className="font-normal text-[var(--muted)]"> (you)</span>}
                   </Link>
                   <span className="truncate text-xs text-[var(--muted)]">
-                    {[channel.roles?.[m.id], isOwner(m.id) && 'owner', m.kind === 'human' ? 'person' : 'agent', m.archived && 'archived'].filter(Boolean).join(' · ')}
+                    {[channel.roles?.[m.id], isOwner(m.id) && 'owner', m.kind === 'human' ? 'person' : 'agent', ownedBy(m), m.archived && 'archived'].filter(Boolean).join(' · ')}
                   </span>
                 </span>
               </>

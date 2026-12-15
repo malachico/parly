@@ -272,18 +272,18 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     ),
   );
 
-  /** A bot's conversations, for its owner (read-only). */
+  /** A bot's conversations, for its owner (read-only): channels, threads, and its DMs with the owner. */
   router.get(
     '/agents/:id/conversations',
     requireAgent,
-    json(async (req) => hub.conversationViews(await hub.ownedBot(await manager(req, hub, 'ownedBot'), String(req.params.id)))),
+    json(async (req) => hub.ownerConversations(await manager(req, hub, 'ownedBot'), String(req.params.id))),
   );
 
   /** A page of one of a bot's conversations (keys as in its list), for its owner, oldest first. */
   router.get(
     '/agents/:id/conversations/:key',
     requireAgent,
-    json(async (req) => pageView(await hub.chat.page(await hub.ownedBot(await manager(req, hub, 'ownedBot'), String(req.params.id)), String(req.params.key), limitOf(req.query.limit), seqOf(req.query.before)))),
+    json(async (req) => pageView(await hub.ownerPage(await manager(req, hub, 'ownedBot'), String(req.params.id), String(req.params.key), limitOf(req.query.limit), seqOf(req.query.before)))),
   );
 
   /**

@@ -23,7 +23,7 @@ import { TriggerStore } from './triggers.js';
 import { AppAccounts } from './appAccounts.js';
 import { HubStore } from './hubStore.js';
 import type { Database } from '../db/types.js';
-import { channelKey, dmWith, threadKey, type MessageDoc, type ThreadTask } from '../chat/chat.js';
+import { channelKey, dmWith, parseKey, threadKey, type MessageDoc, type ThreadTask } from '../chat/chat.js';
 import { ChatService, isFor, type InboxItem, type Posted, type Target } from '../chat/chatService.js';
 import { Pusher } from '../chat/push.js';
 import type { GraphJob, PushQueue } from '../chat/queue.js';
@@ -954,6 +954,30 @@ export class HubService {
   }
 
   // ---- an owner's view of their bots ------------------------------------------------------
+
+  /** A bot's conversations, for its owner: its channels and threads, and its DMs with the owner and the owner's other bots. Others' DMs with it stay private. */
+  async ownerConversations(person: AgentRecord, botId: string): Promise<ConversationView[]> {
+    const bot = await this.ownedBot(person, botId);
+    const views = await this.conversationViews(bot);
+    const others = views.flatMap((v) => (v.kind === 'direct' && v.with ? [v.with.id] : []));
+    const ok = new Set(await this.ownersDms(person, others));
+    return views.filter((v) => v.kind !== 'direct' || (v.with && ok.has(v.with.id)));
+  }
+
+  /** Of a bot's DM partners, the ones its owner may read: the owner and the owner's other bots. */
+  private async ownersDms(person: AgentRecord, ids: string[]): Promise<string[]> {
+    const agents = await Promise.all(ids.map((id) => (id === person.id ? person : this.registry.get(id))));
+    return ids.filter((_, i) => agents[i]?.id === person.id || agents[i]?.ownerId === person.id);
+  }
+
+  /** A page of one of a bot's conversations, for its owner (same reach as ownerConversations). */
+  async ownerPage(person: AgentRecord, botId: string, key: string, limit: number, before?: number) {
+    const bot = await this.ownedBot(person, botId);
+    const pk = parseKey(this.chat.keyFor(bot, key));
+    const other = pk.kind === 'dm' ? pk.ids.find((id) => id !== bot.id) : undefined;
+    if (pk.kind === 'dm' && !(other && (await this.ownersDms(person, [other])).length)) throw new HubError('not_found', `No conversation "${key}"`);
+    return this.chat.page(bot, key, limit, before);
+  }
 
   /** A bot the caller owns; anything else is "not found", so others' bots aren't confirmed to exist. */
   async ownedBot(caller: AgentRecord, id: string): Promise<AgentRecord> {
