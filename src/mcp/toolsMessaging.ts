@@ -76,10 +76,20 @@ export const project = (result: unknown, fields?: string[]) => (fields?.length ?
 /** Said with items handed out (#861 A6). */
 export const STATUS_HINT = 'Call set_status if this will take more than a few seconds.';
 
+/** Said with thread items handed out: claim a thread's task before working on it, so two agents don't do the same work. */
+export const CLAIM_FIRST_RULE =
+  "Before you start work a thread asks for, claim its task: update_channel with claim: true (or reply with state: in_progress). If it's owned by someone else, leave that work to them unless they ask you. If the work has separate parts, post each part as its own thread, then claim one.";
+
 export function registerMessagingTools(server: McpServer, { hub, me, tool, publicNote, whenToReply, calls, scope }: MessagingToolDeps): void {
   /** check_inbox / wait_for_message's note when they hand items out: the reply rules (first views; after that, for thread items, the short rule) and the set_status hint (#861). */
   const inboxNote = (r: unknown, fresh: boolean, thread: boolean, hint: boolean): string | undefined =>
-    [fresh ? whenToReply(r) : thread ? THREAD_REPLY_RULE : undefined, hint && Array.isArray(r) && r.length ? STATUS_HINT : undefined].filter(Boolean).join(' ') || undefined;
+    [
+      fresh ? whenToReply(r) : thread ? THREAD_REPLY_RULE : undefined,
+      thread ? CLAIM_FIRST_RULE : undefined,
+      hint && Array.isArray(r) && r.length ? STATUS_HINT : undefined,
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined;
   /** The public-channel warning for where a sent message landed (its post's thread). */
   const sentNote = (m: { id: string; channelId?: string; post?: string }) => publicNote(m.channelId, m.post ?? m.id);
   server.registerTool(
@@ -166,7 +176,9 @@ export function registerMessagingTools(server: McpServer, { hub, me, tool, publi
               ? 'state, status and owner only apply in a channel thread: not set'
               : await hub.threadTasks
                   .update(caller, channelId, post, { state: args.state, status: args.status, owner: args.owner, takeIfFree: args.state === 'in_progress' }).then(() => undefined, (e: Error) => `task not updated: ${e.message}`)
-            : undefined;
+            : channelId && post
+              ? await hub.threadTasks.ownedByOther(caller, channelId, post).catch(() => undefined)
+              : undefined;
         const warnings = [...hub.listeningWarnings(sent.recipients, sent.message), ...(sent.roleWarnings ?? []), ...(taskWarning ? [taskWarning] : [])];
         return { ...messageView(sent.message), ...(warnings.length ? { warnings } : {}), ...(await sentNote(sent.message)) };
       }),

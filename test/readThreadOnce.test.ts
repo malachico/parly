@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { registerMessagingTools } from '../src/mcp/toolsMessaging.js';
+import { CLAIM_FIRST_RULE, registerMessagingTools } from '../src/mcp/toolsMessaging.js';
 
 // read_thread sends the channel context and skills once per thread, like check_inbox, and skips the skills lookup after that.
 describe('read_thread boilerplate once per thread', () => {
@@ -36,9 +36,9 @@ describe('read_thread boilerplate once per thread', () => {
     expect(second[0]!.skills).toBeUndefined();
     expect(skillLoads).toBe(1);
 
-    // The thread's boilerplate was already shown, but the reply rules were not: check_inbox still sends them.
+    // The thread's boilerplate was already shown, but the reply rules were not: check_inbox still sends them, with the claim-first rule.
     const inbox = (await handlers.check_inbox!({})) as Array<Record<string, unknown>>;
     expect(inbox[0]!.channelContext).toBeUndefined();
-    expect(notes.at(-1)).toBe('rules');
+    expect(notes.at(-1)).toBe(`rules ${CLAIM_FIRST_RULE}`);
   });
 });

@@ -12,7 +12,7 @@ import { createHub } from '../src/app.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { listMcpTools } from '../src/mcp/inProcess.js';
 import { buildServer, pendingNote } from '../src/mcp/server.js';
-import { STATUS_HINT, THREAD_REPLY_RULE } from '../src/mcp/toolsMessaging.js';
+import { CLAIM_FIRST_RULE, STATUS_HINT, THREAD_REPLY_RULE } from '../src/mcp/toolsMessaging.js';
 import { DEFAULT_WORKSPACE_SKILL_IDS } from '../src/registry/defaultSkills.js';
 import type { AgentRecord } from '../src/registry/types.js';
 import { crew, newAgent, testConfig, testDb, testPerson } from './helpers.js';
@@ -218,6 +218,29 @@ describe('MCP tool results', () => {
     expect(thread[0]).toMatchObject({ channelContext: 'For the store: repo malachico/solo-founder-os' });
   });
 
+  it('tells agents to claim a thread task first, and warns a non-owner who replies in an owned thread', async () => {
+    const { owner, channel, members } = await crew(hub.registry, 'mcp-claim', ['claim-a', 'claim-b']);
+    const [a, b] = [members[0]!, members[1]!];
+    const ownerCall = await connect(owner);
+    const [aCall, bCall] = [await connect(a), await connect(b)];
+    const parse = (r: CallToolResult) => JSON.parse((r.content[0] as Block).text);
+    const notes = (r: CallToolResult) => r.content.slice(1).map((c) => (c as Block).text).join(' ');
+    const post = parse(await ownerCall('send_message', { channel: channel.id, text: 'build the endpoint', wait: false })).message;
+    const ask = async (text: string) => parse(await ownerCall('send_message', { channel: channel.id, thread: post.id, text, wait: false })).message;
+    const m = await ask('anyone?');
+    expect(notes(await aCall('check_inbox'))).toContain(CLAIM_FIRST_RULE);
+    expect(notes(await bCall('check_inbox'))).toContain(CLAIM_FIRST_RULE);
+    // a claims first; b's claim fails naming a; b's plain reply hears who owns it, by name.
+    expect(parse(await aCall('update_channel', { channel: channel.id, thread: post.id, claim: true, status: 'on it' }))).toMatchObject({ task: { owner: a.id } });
+    const lost = await bCall('update_channel', { channel: channel.id, thread: post.id, claim: true });
+    expect(lost.isError).toBe(true);
+    expect((lost.content[0] as Block).text).toContain(a.id);
+    const reply = parse(await bCall('reply', { messageId: m.id, text: 'I can do it' }));
+    expect(reply.warnings).toEqual(expect.arrayContaining([expect.stringContaining(`owned by ${a.name} (${a.id}, in_progress: on it)`)]));
+    // The owner hears nothing of the kind.
+    expect(parse(await aCall('reply', { messageId: m.id, text: 'mine' })).warnings ?? []).not.toEqual(expect.arrayContaining([expect.stringContaining('owned by')]));
+  });
+
   it('sends the channel context and the when-to-reply note once per conversation, and again when the context changes', async () => {
     const { owner, channel, members } = await crew(hub.registry, 'mcp-once', ['reader']);
     const ownerCall = await connect(owner);
@@ -238,7 +261,7 @@ describe('MCP tool results', () => {
     expect(item.channelContext).toBeUndefined();
     expect(item.skills).toBeUndefined();
     // A thread item keeps the short reply rule on every view, so the agent answers in the thread instead of posting anew.
-    expect(again.content.map((c) => (c as Block).text).slice(1)).toEqual([`${THREAD_REPLY_RULE} ${STATUS_HINT}`]);
+    expect(again.content.map((c) => (c as Block).text).slice(1)).toEqual([`${THREAD_REPLY_RULE} ${CLAIM_FIRST_RULE} ${STATUS_HINT}`]);
     await ownerCall('update_channel', { channel: channel.id, context: 'v2' });
     await ownerCall('send_message', { channel: channel.id, thread: post.message.id, text: 'changed', wait: false });
     const changed = await reader('check_inbox');

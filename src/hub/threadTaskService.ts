@@ -50,6 +50,19 @@ export class ThreadTaskService {
   }
 
   /**
+   * For reply's warning: who else owns `post`'s task, so an agent that posts in a thread someone else works on hears it
+   * (an owner who isn't the caller, thread not done). Undefined otherwise.
+   */
+  async ownedByOther(caller: AgentRecord, channelId: string, post: string): Promise<string | undefined> {
+    const c = await this.hub.chat.store.conversation(threadKey(channelId, post));
+    const owner = c?.task?.owner;
+    if (!c?.task || !owner || owner === caller.id || c.doneAt) return undefined;
+    const name = (await this.hub.registry.get(owner))?.name ?? owner;
+    const where = c.task.status ? `${c.task.state}: ${c.task.status}` : c.task.state;
+    return `This thread's task is owned by ${name} (${owner}, ${where}): don't do its work yourself unless they ask you to.`;
+  }
+
+  /**
    * The owner, a channel or workspace admin, or (no owner yet) any member may update. Claiming is first-come: the
    * store's transaction serializes claims, and the loser hears who won. Only the owner or an admin moves ownership,
    * and only to an active member of the channel.
