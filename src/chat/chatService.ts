@@ -24,7 +24,7 @@ import {
 } from './chat.js';
 import { foldDigest, type ThreadDigestFolder } from './catchup.js';
 import type { PushQueue } from './queue.js';
-import type { Route } from './router.js';
+import type { Route, TierOf } from './router.js';
 import type { ChatStore, NewConversation } from './store.js';
 import { isPaidWorkspace } from '../registry/workspaces.js';
 
@@ -207,6 +207,8 @@ export class ChatService {
   logPosted?: (message: MessageDoc) => void;
   /** Picks who a person's channel post that names no agent is for (a cheap model), so not every agent spends a call to pass. */
   route?: Route;
+  /** Model routing for turns the router skips (DMs, @mentions): how hard the message is, when a cloud agent gets it. */
+  tierOf?: TierOf;
   /** Context graph: how long after a channel's last post to extract it; unset, channels are never extracted. */
   graphChannelDelayMs?: number;
   /** Quiet period before a thread reply's graph run; a later reply supersedes it. Unset: threads run on done/reopen only. */
@@ -316,9 +318,7 @@ export class ChatService {
     // A room's turn is addressed already. Just a file: the router reads its name (it often says who it's for).
     if (this.route && agents.length > (from.kind === 'human' ? 1 : 0) && recipients === heard && !input.to) {
       // What was said just before: "2" or "yes" is an answer to whoever asked.
-      const before = await this.store.page(conversation.id, ROUTE_CONTEXT);
-      const recent = [...(post && before.length < ROUTE_CONTEXT ? [post] : []), ...before].map((m) => ({ name: m.from, text: m.parts.map((p) => p.text ?? '').join(' ') }));
-      if (quote) recent.push({ name: quote.from, text: `Quoted message: ${quote.text}` });
+      const recent = await this.recentFor(conversation.id, post, quote);
       const picked = await this.route(text || textWithFiles(input) || '(attachment only)', agents.map((a) => ({ id: a.id, name: a.name, description: a.description, role: channel.roles?.[a.id] })), { name: from.name, agent: from.kind !== 'human' }, recent);
       // A router failure wakes everyone for a person. An agent's wakes the agents already in its thread (a short run
       // only), and none for a top-level post: chains stay narrow.
@@ -330,6 +330,8 @@ export class ChatService {
       if (wake?.length === 0 && from.kind === 'human' && !kickoff) wake = [(agents.find((a) => a.ownerId === from.id) ?? agents[0]!).id];
       if (wake) recipients = recipients.filter((a) => a.kind === 'human' || a.webhookChannel || wake.includes(a.id));
     }
+    // Skipped the router (an @mention, a DM-like single agent): a cloud agent still gets a tier.
+    if (!tier && this.tierOf && recipients.some((a) => a.cloud)) tier = await this.cueTier(text || textWithFiles(input), () => this.recentFor(conversation.id, post, quote));
     // Kickoff always wins: a pitch into a process channel starts the process even if the router dropped everyone.
     // So does a trigger's own agent.
     const cue = kickoff ?? self;
@@ -339,7 +341,7 @@ export class ChatService {
 
     // Narrowed (by its mentions or the router): it's only in the inbox of the agents it's for.
     const forAgents = recipients !== heard ? recipients.filter((a) => a.kind !== 'human').map((a) => a.id) : undefined;
-    const stored = await this.store.append(conversation, this.newMessage(from, tier ? { ...input, meta: { ...input.meta, tier } } : input, addressed, forAgents, quote), join, await skills);
+    const stored = await this.store.append(conversation, this.newMessage(from, input, addressed, forAgents, quote, tier), join, await skills);
     if (stored.created) {
       changed({ conversationId: stored.message.conversationId, channelId: stored.conversation.channelId, participants: stored.conversation.participants });
       await this.handOut(stored.message, recipients, from);
@@ -446,7 +448,8 @@ export class ChatService {
     if (!input.meta?.system) await assertWritable(this.registry, billing);
     await this.active(from, input, billing);
     const quote = await this.quote(input.replyTo, key);
-    const stored = await this.store.append({ id: key, kind: 'dm', participants: [from.id, other.id], names: { [from.id]: from.name, [other.id]: other.name } }, this.newMessage(from, input, [], undefined, quote), [], await this.showableSkills(from, input));
+    const tier = this.tierOf && other.cloud && from.kind === 'human' && !input.meta?.system ? await this.cueTier(textOf(input).trim() || textWithFiles(input), () => this.recentFor(key, undefined, quote)) : undefined;
+    const stored = await this.store.append({ id: key, kind: 'dm', participants: [from.id, other.id], names: { [from.id]: from.name, [other.id]: other.name } }, this.newMessage(from, input, [], undefined, quote, tier), [], await this.showableSkills(from, input));
     if (gated && billing?.id !== existing?.billingWsId) await this.store.setBilling(key, billing?.id);
     // §9: a hosted agent with no workspace in common says so once (first DM, or when the shared workspace goes away).
     if (gated && stored.created && !billing && !input.meta?.system && hosted(other) && !hosted(from) && (!existing || existing.billingWsId)) {
@@ -459,6 +462,19 @@ export class ChatService {
       this.logPosted?.(stored.message);
     }
     return { conversation: stored.conversation, message: stored.message, recipients: [other] };
+  }
+
+  /** The tier for a turn the router skipped, read with the last few messages ("yes" answers what was asked). */
+  private cueTier(text: string, recent: () => Promise<{ name: string; text: string }[]>): Promise<'light' | 'heavy' | undefined> {
+    return this.tierOf!(text || '(attachment only)', recent).catch(() => undefined);
+  }
+
+  /** What was said just before (the root post too, in a short thread) and the quoted message: what the router reads. */
+  private async recentFor(conversationId: string, post: MessageDoc | undefined, quote: MessageDoc['replyTo']) {
+    const before = await this.store.page(conversationId, ROUTE_CONTEXT);
+    const recent = [...(post && before.length < ROUTE_CONTEXT ? [post] : []), ...before].map((m) => ({ name: m.from, text: m.parts.map((p) => p.text ?? '').join(' ') }));
+    if (quote) recent.push({ name: quote.from, text: `Quoted message: ${quote.text}` });
+    return recent;
   }
 
   private async quote(id: unknown, conversationId: string, root?: string): Promise<MessageDoc['replyTo']> {
@@ -520,7 +536,10 @@ export class ChatService {
     }
   }
 
-  private newMessage(from: AgentRecord, input: PostInput, mentions: string[], forAgents?: string[], quote?: MessageDoc['replyTo']) {
+  private newMessage(from: AgentRecord, input: PostInput, mentions: string[], forAgents?: string[], quote?: MessageDoc['replyTo'], tier?: 'light' | 'heavy') {
+    // meta.tier is the hub's own score: a client can't send one to pick the cheap model.
+    const { tier: _clientTier, ...rest } = input.meta ?? {};
+    const meta = tier ? { ...rest, tier } : rest;
     return {
       id: input.id ?? newId(),
       from: input.external?.name ?? from.name,
@@ -532,7 +551,7 @@ export class ChatService {
       mentions,
       ...(input.to ? { to: input.to } : {}),
       ...(forAgents ? { forAgents } : {}),
-      ...(input.meta ? { meta: input.meta } : {}),
+      ...(Object.keys(meta).length ? { meta } : {}),
       ...(input.slack ? { slack: input.slack } : {}),
       ...(input.telegram ? { telegram: input.telegram } : {}),
     };

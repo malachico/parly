@@ -99,14 +99,14 @@ describe('model routing', () => {
     expect(configs).toEqual([undefined]);
   });
 
-  it('flag on: heavy posts, DMs and @mentions run on hydrogen', async () => {
+  it('flag on: heavy posts, and DMs and @mentions with no tier score, run on hydrogen', async () => {
     const { hub, db, models } = routedHub();
     await hub.flags.set('model-routing', true);
     const t = await teamOfTwo(hub);
     await routedPost(hub, t, 'heavy');
     expect(models).toEqual([HEAVY_MODEL]);
     expect(await rows(db, t.scout.id)).toMatchObject([{ model: HEAVY_MODEL, tier: 'heavy', heavyCalls: 1, micros: 15_000 * AI_MARKUP }]);
-    // A mention: the router doesn't run, and a light tier on the message wouldn't count anyway.
+    // A mention: the router doesn't run, and with no tierOf there's no score.
     models.length = 0;
     await hub.send(t.person, { channel: t.team.id }, [{ text: '@Scout quick one' }]);
     await hub.wakeService.idle();
@@ -115,6 +115,25 @@ describe('model routing', () => {
     await hub.send(t.person, { to: t.helper.id }, [{ text: 'hi' }]);
     await hub.wakeService.idle();
     expect(models).toEqual([HEAVY_MODEL]);
+  });
+
+  it('flag on: a DM or @mention the hub scores light runs flash-lite; a client-sent meta.tier is ignored', async () => {
+    const { hub, models } = routedHub();
+    await hub.flags.set('model-routing', true);
+    const t = await teamOfTwo(hub);
+    // No score: a client saying "light" still runs heavy.
+    await hub.chat.post(t.person, { dm: t.scout.id }, { parts: [{ text: 'hi' }], meta: { tier: 'light' } });
+    await hub.wakeService.idle();
+    expect(models).toEqual([HEAVY_MODEL]);
+    hub.chat.tierOf = async () => 'light';
+    models.length = 0;
+    await hub.send(t.person, { to: t.scout.id }, [{ text: 'thanks!' }]);
+    await hub.wakeService.idle();
+    expect(models).toEqual([LIGHT_MODEL]);
+    models.length = 0;
+    await hub.send(t.person, { channel: t.team.id }, [{ text: '@Scout thanks!' }]);
+    await hub.wakeService.idle();
+    expect(models).toEqual([LIGHT_MODEL]);
   });
 
   it.each([

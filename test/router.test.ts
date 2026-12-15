@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decisionsRouter } from '../src/chat/router.js';
+import { decisionsRouter, decisionsTier } from '../src/chat/router.js';
 
 describe('decisionsRouter', () => {
   it("wakes every agent it answers yes for on an agent's post, and everyone when it fails", async () => {
@@ -91,5 +91,26 @@ describe('decisionsRouter', () => {
     expect((await route('plan the migration', cands, pat))!.tier).toBe('heavy');
     light = undefined;
     expect((await route('plan the migration', cands, pat))!.tier).toBe('heavy');
+  });
+});
+
+describe('decisionsTier', () => {
+  it('scores light only with model routing on, light at P >= 0.8, heavy otherwise', async () => {
+    let on = false;
+    let light: number | undefined = 0.9;
+    let asked: string[] = [];
+    const fetchImpl = (async (_u: string, init: RequestInit) => {
+      asked = Object.keys(JSON.parse(init.body as string).questions);
+      return new Response(JSON.stringify({ answers: light === undefined ? {} : { light: { noul: light } } }));
+    }) as unknown as typeof fetch;
+    const tierOf = decisionsTier({ apiKey: 'k', model: 'gemini-decision-1', fetchImpl, withTier: async () => on });
+    expect(await tierOf('thanks!')).toBeUndefined();
+    on = true;
+    expect(await tierOf('thanks!', async () => [{ name: 'Pat', text: 'done?' }])).toBe('light');
+    expect(asked).toEqual(['light']);
+    light = 0.6;
+    expect(await tierOf('plan the migration')).toBe('heavy');
+    light = undefined;
+    expect(await tierOf('plan the migration')).toBe('heavy');
   });
 });

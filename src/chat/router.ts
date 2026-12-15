@@ -197,3 +197,21 @@ export function decisionsRouter(
     return out;
   };
 }
+
+/** `recent` is read only when model routing is on. */
+export type TierOf = (text: string, recent?: () => Promise<{ name: string; text: string }[]>) => Promise<'light' | 'heavy' | undefined>;
+
+/**
+ * The tier alone, for turns that skip the router (a DM, an @mention): one Decisions question, `light`. Undefined with
+ * model routing off; heavy when the call fails or P < `lightThreshold`.
+ */
+export function decisionsTier(opts: DecisionsOpts & { lightThreshold?: number; withTier: () => Promise<boolean> }): TierOf {
+  return async (text, recent) => {
+    if (!(await opts.withTier().catch(() => false))) return undefined;
+    const started = Date.now();
+    const p = await decide(opts, [...recentLines(await recent?.()), `Message: ${text.slice(0, 2000)}`].join('\n'), { light: LIGHT }, 'tier');
+    const tier = (p?.light ?? 0) >= (opts.lightThreshold ?? 0.8) ? 'light' : 'heavy';
+    console.log(`tier (${opts.model}): ${tier} (light ${p?.light?.toFixed(2) ?? '?'}) in ${Date.now() - started}ms`);
+    return tier;
+  };
+}

@@ -537,8 +537,8 @@ export class CloudAgents {
     // hydrogen. Off: exactly today's single model (CLOUD_AGENT_MODEL) and prices, and no model/tier on meter rows.
     const routing = (await this.opts.flags?.('model-routing')) ?? false;
     const pinned = routing ? agent.modelTier : undefined;
-    // DMs and @mentions (no '[You may pass]') always run heavy; a channel post goes light only when the router said so.
-    const tier: ModelTier | undefined = routing ? (pinned ?? (mayPass && routedTier === 'light' ? 'light' : 'heavy')) : undefined;
+    // The hub scores routed posts, DMs and @mentions; light runs flash-lite (escalating on a hard failure), else heavy.
+    const tier: ModelTier | undefined = routing ? (pinned ?? (routedTier === 'light' ? 'light' : 'heavy')) : undefined;
     /** One attempt at the turn. pending: bills are held there instead of charged (a light attempt that may be redone). */
     const attempt = async (model: string, prices: LlmPrices, route: Pick<MeterAgent, 'model' | 'tier'> | undefined, pending: (() => Promise<void>)[] | undefined, outcome: { failure?: string; mutated?: boolean }): Promise<ForwardResult> => {
     const url = vertexGenerateUrl({ project, location: this.opts.location, model });

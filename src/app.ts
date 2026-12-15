@@ -64,7 +64,7 @@ import { restRouter } from './rest/routes.js';
 import { CloudTasksQueue, InlineQueue, pushRequestVerifier, type PushQueue, type PushVerifier } from './chat/queue.js';
 import { chirpTranscriber, fallbackTranscriber, Files, vertexTranscriber } from './files/files.js';
 import { vertexThreadDigestFolder } from './chat/catchup.js';
-import { decisionsRouter, vertexRouter } from './chat/router.js';
+import { decisionsRouter, decisionsTier, vertexRouter } from './chat/router.js';
 import { GcsFileStore, type FileStore } from './files/store.js';
 
 interface AppDeps {
@@ -312,7 +312,10 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
   });
   if (config.contextGraphEnabled) hub.graph = graph;
   // CHANNEL_ROUTER_MODEL=gemini-decision-1 routes on the Decisions API instead (AI Studio key, not Vertex).
-  if (config.channelRouter && config.channelRouterModel.startsWith('gemini-decision') && config.geminiApiKey) hub.chat.route = decisionsRouter({ apiKey: config.geminiApiKey, model: config.channelRouterModel, withTier: () => hub.flags.on('model-routing') });
+  if (config.channelRouter && config.channelRouterModel.startsWith('gemini-decision') && config.geminiApiKey) {
+    hub.chat.route = decisionsRouter({ apiKey: config.geminiApiKey, model: config.channelRouterModel, withTier: () => hub.flags.on('model-routing') });
+    hub.chat.tierOf = decisionsTier({ apiKey: config.geminiApiKey, model: config.channelRouterModel, withTier: () => hub.flags.on('model-routing') });
+  }
   // Cloud agents remember the conversation and can read and post in their channels, as themselves.
   if (cloud) {
     // A failed first load must not stick for the instance's life, so don't cache the rejection.
