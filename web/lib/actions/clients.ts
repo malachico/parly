@@ -15,6 +15,16 @@ export async function renameClient(id: string, form: FormData) {
   redirect(back);
 }
 
+/** Sets background sessions from the web: the form carries `workersMax` (1-8), `paused` ("true"/"false"), or both. */
+export async function configureClient(id: string, form: FormData) {
+  const config: { workersMax?: number; paused?: boolean } = {};
+  if (form.has('workersMax')) config.workersMax = Number(field(form, 'workersMax'));
+  if (form.has('paused')) config.paused = field(form, 'paused') === 'true';
+  await attempt(back, () => hub(path(id), { method: 'PATCH', body: { config } }));
+  revalidatePath(back);
+  redirect(back);
+}
+
 /** Removes a computer, and archives the agents on it when asked. */
 export async function removeClient(id: string, archiveAgents: boolean) {
   await attempt(back, () => hub(`${path(id)}${archiveAgents ? '?archiveAgents=1' : ''}`, { method: 'DELETE' }));

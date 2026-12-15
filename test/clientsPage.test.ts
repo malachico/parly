@@ -8,8 +8,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Clients } from '../web/components/Clients.js';
 // @ts-expect-error TSX outside the root tsconfig's JSX settings
 import { AgentRow } from '../web/components/MyAgents.js';
-import { removeClient, renameClient } from '../web/lib/actions/clients.js';
-import { agentState, clientOf, hooksOnly, sortClients } from '../web/lib/clients.js';
+import { configureClient, removeClient, renameClient } from '../web/lib/actions/clients.js';
+import { agentState, clientOf, configurable, hooksOnly, pendingNote, showsListening, sortClients } from '../web/lib/clients.js';
 import type { ClientAgentView, ClientView } from '../web/lib/hub-types.js';
 
 const { hub } = vi.hoisted(() => ({ hub: vi.fn(async () => ({})) }));
@@ -65,6 +65,46 @@ describe('clients', () => {
       ['/clients/c1', { method: 'PATCH', body: { label: 'New' } }],
       ['/clients/c1', { method: 'DELETE' }],
       ['/clients/c1?archiveAgents=1', { method: 'DELETE' }],
+    ]);
+  });
+
+  it('pending note while a change is unapplied', () => {
+    expect(pendingNote(client('Laptop'))).toBeUndefined();
+    expect(pendingNote(client('Laptop', { pending: true, online: true }))).toBe('Waiting for Laptop to apply');
+    expect(pendingNote(client('Laptop', { pending: true }))).toBe('Will apply when Laptop is online');
+    const html = renderToStaticMarkup(createElement(Clients, { data: { clients: [client('Laptop', { pending: true, online: true })], unlinked: [] }, now: Date.parse(at) }));
+    expect(html).toContain('Waiting for Laptop to apply');
+  });
+
+  it('a paused agent shows no listening dot', () => {
+    const w = { on: true, max: 2, paused: true };
+    expect(showsListening(agent())).toBe(true);
+    expect(showsListening(agent({ listening: false }))).toBe(false);
+    expect(showsListening(agent({ workers: w }))).toBe(false);
+    expect(showsListening(agent({ wantPaused: true }))).toBe(false);
+    const dots = (a: ClientAgentView) => renderToStaticMarkup(createElement(Clients, { data: { clients: [client('L', { agents: [a] })], unlinked: [] }, now: Date.parse(at) }));
+    expect(dots(agent({ wantPaused: true }))).not.toBe(dots(agent()));
+  });
+
+  it('controls only where background sessions are on; they PATCH config', async () => {
+    const on = client('L', { agents: [agent({ workers: { on: true, max: 2, paused: false } })] });
+    expect(configurable(on)).toBe(true);
+    expect(configurable(client('L', { agents: [agent()] }))).toBe(false);
+    expect(configurable({ ...on, kind: 'cline-cli' })).toBe(false);
+    const html = renderToStaticMarkup(createElement(Clients, { data: { clients: [on], unlinked: [] }, now: Date.parse(at) }));
+    expect(html).toContain('name="workersMax"');
+    expect(html).toContain('value="2"');
+    expect(html).toContain('Pause');
+    hub.mockClear();
+    const max = new FormData();
+    max.set('workersMax', '4');
+    await configureClient('c1', max);
+    const pause = new FormData();
+    pause.set('paused', 'true');
+    await configureClient('c1', pause);
+    expect(hub.mock.calls).toEqual([
+      ['/clients/c1', { method: 'PATCH', body: { config: { workersMax: 4 } } }],
+      ['/clients/c1', { method: 'PATCH', body: { config: { paused: true } } }],
     ]);
   });
 

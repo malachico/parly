@@ -5,8 +5,8 @@ import { Icon } from '@/components/Icon';
 import { LocalTime } from '@/components/LocalTime';
 import { PendingButton } from '@/components/PendingButton';
 import { Empty } from '@/components/ui';
-import { removeClient, renameClient } from '@/lib/actions/clients';
-import { agentState, hooksOnly, sortClients, toolOf } from '@/lib/clients';
+import { configureClient, removeClient, renameClient } from '@/lib/actions/clients';
+import { agentState, configurable, hooksOnly, pendingNote, showsListening, sortClients, toolOf, workersMaxOf } from '@/lib/clients';
 import type { ClientAgentView, ClientView, ClientsView } from '@/lib/hub-types';
 import { ago } from '@/lib/labels';
 import { agentHref } from '@/lib/routes';
@@ -26,7 +26,7 @@ function AgentRow({ a, kind }: { a: ClientAgentView; kind: string }) {
   const s = agentState(a, kind);
   return (
     <li className="flex items-center gap-3">
-      <Avatar who={{ id: a.id, kind: 'bot', listening: a.listening }} presence={!hooksOnly(kind)} />
+      <Avatar who={{ id: a.id, kind: 'bot', listening: showsListening(a) }} presence={!hooksOnly(kind)} />
       <div className="min-w-0">
         <AgentName a={a} />
         <p className="muted text-xs">
@@ -84,6 +84,11 @@ function ClientCard({ c }: { c: ClientView }) {
         {c.pluginVersion && ` · Plugin ${c.pluginVersion}`}
         {c.config.workersMax != null && ` · up to ${c.config.workersMax} background sessions`}
       </p>
+      {pendingNote(c) && (
+        <p role="status" className="muted text-xs">
+          {pendingNote(c)}
+        </p>
+      )}
       {c.agents.length > 0 && (
         <ul className="space-y-3 border-t border-[var(--border)] pt-3">
           {c.agents.map((a) => (
@@ -92,7 +97,26 @@ function ClientCard({ c }: { c: ClientView }) {
         </ul>
       )}
       <details className="border-t border-[var(--border)] pt-2">
-        <summary className="muted inline-flex min-h-11 cursor-pointer items-center text-sm">Rename or remove</summary>
+        <summary className="muted inline-flex min-h-11 cursor-pointer items-center text-sm">Settings, rename or remove</summary>
+        {hooksOnly(c.kind) ? null : configurable(c) ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <form action={configureClient.bind(null, c.id)} className="flex flex-wrap items-center gap-2">
+              <label htmlFor={`${c.id}-max`} className="text-sm">
+                Background sessions, up to
+              </label>
+              <input id={`${c.id}-max`} name="workersMax" type="number" min={1} max={8} step={1} required defaultValue={workersMaxOf(c)} className="input min-h-11 w-16" />
+              <PendingButton className="btn min-h-11 whitespace-nowrap px-3 text-sm">Save</PendingButton>
+            </form>
+            <form action={configureClient.bind(null, c.id)}>
+              <input type="hidden" name="paused" value={String(!c.config.paused)} />
+              <PendingButton className="btn-ghost min-h-11 whitespace-nowrap px-3 text-sm">
+                {c.config.paused ? 'Resume' : 'Pause'}
+              </PendingButton>
+            </form>
+          </div>
+        ) : (
+          <p className="muted mt-2 text-xs">Turn on background sessions on that computer to change them here.</p>
+        )}
         <form action={renameClient.bind(null, c.id)} className="mt-2 flex gap-2">
           <label htmlFor={`${c.id}-label`} className="sr-only">
             Name
@@ -100,11 +124,11 @@ function ClientCard({ c }: { c: ClientView }) {
           <input id={`${c.id}-label`} name="label" defaultValue={c.label} required maxLength={40} className="input min-h-11 min-w-0 flex-1" />
           <PendingButton className="btn min-h-11 px-3 text-sm">Rename</PendingButton>
         </form>
-        <form className="mt-2 flex flex-wrap gap-2">
-          <PendingButton formAction={removeClient.bind(null, c.id, false)} confirm="Click again to remove" className="btn-ghost min-h-11 px-3 text-sm text-[var(--bad-fg)]">
+        <form className="mt-2 flex flex-wrap items-center gap-2">
+          <PendingButton formAction={removeClient.bind(null, c.id, false)} confirm="Click again to remove" className="btn-ghost min-h-11 whitespace-nowrap px-3 text-sm text-[var(--bad-fg)]">
             Remove
           </PendingButton>
-          <PendingButton formAction={removeClient.bind(null, c.id, true)} confirm="Click again to remove and archive" className="btn-ghost min-h-11 px-3 text-sm text-[var(--bad-fg)]">
+          <PendingButton formAction={removeClient.bind(null, c.id, true)} confirm="Click again to remove and archive" className="btn-ghost min-h-11 whitespace-nowrap px-3 text-sm text-[var(--bad-fg)]">
             Remove and archive its agents
           </PendingButton>
         </form>
