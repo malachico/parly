@@ -469,6 +469,10 @@ the total is derived, not written down, so two PRs can change this file without 
 - a voice note finishing while other files upload joins them as a chip instead of sending on its own; revisit when a user reports it or the next time this component is touched.
 - the object URL is never revoked; one small blob per voice note until reload.
 
+## `web/components/DecisionForm.tsx`
+
+- native popover (light-dismiss, top layer, no JS); full screen on phones via max-sm.
+
 ## `web/components/ChannelKnowledge.tsx`
 
 - unbounded per-tab caches, first page / summary only; refreshed on every open.

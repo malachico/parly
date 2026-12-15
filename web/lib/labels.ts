@@ -40,6 +40,12 @@ export function budgetCredits(raw: string): number | null | undefined {
   return Number.isFinite(c) && c >= 0 && Number.isSafeInteger(Math.round(c * 10_000)) ? c : undefined;
 }
 
+/** The room side a hub "X is asking its side" post is tagged with, if it is one. */
+export function askingSide(m: { data?: unknown[] }): string | undefined {
+  const d = m.data?.find((d): d is { asking: unknown } => !!d && typeof d === 'object' && 'asking' in d);
+  return d ? String(d.asking) : undefined;
+}
+
 /** "just now", "3m ago", "2d ago", or "never": when something last happened. */
 export function ago(iso?: string, now = Date.now()): string {
   if (!iso) return 'never';

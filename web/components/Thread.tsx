@@ -16,7 +16,7 @@ import { creditsOutOf, creditsOutView, type CreditsOutData } from '@/lib/credits
 import { readBy, seenMarks } from '@/lib/receipts';
 import { MessageActions } from '@/components/MessageMenu';
 import { DayLabel, LocalTime } from '@/components/LocalTime';
-import { continues, dayLabel, mentionedIn, shortTime, formatSize } from '@/lib/labels';
+import { ago, askingSide, continues, dayLabel, mentionedIn, shortTime, formatSize } from '@/lib/labels';
 import { agentHref, dmHref, skillsHref } from '@/lib/routes';
 import { plural } from '@/lib/plural';
 
@@ -50,6 +50,7 @@ export function Timeline({
   onToggleDone,
   quoteKey,
   tasks,
+  mySide,
 }: {
   messages: MessageView[];
   meId: string;
@@ -74,6 +75,8 @@ export function Timeline({
   onToggleDone?: (postId: string, done: boolean) => (formData: FormData) => void | Promise<void>;
   /** The channel's thread tasks (flag on): a row whose thread isn't done shows its task. */
   tasks?: ThreadTaskRow[];
+  /** In a room: the viewer's side, so its own private asks leave a 🔒 line. */
+  mySide?: string;
 }) {
   const marks = seenMarks(messages, seen, meId);
   const doneSet = new Set(doneThreads ?? []);
@@ -81,8 +84,14 @@ export function Timeline({
   return (
     <ol data-quote-messages data-quote-key={quoteKey} className="flex flex-col overflow-x-clip" aria-label="Messages">
       {messages.map((m, i) => {
-        // The hub tags a room's "X is asking its side" post; the room shows a pill above the composer instead.
-        if (m.data?.some((d) => d && typeof d === 'object' && 'asking' in d)) return null;
+        // The hub tags a room's "X is asking its side" post: the asked side keeps a 🔒 line, the other side sees only the live strip.
+        const asking = askingSide(m);
+        if (asking !== undefined)
+          return asking === mySide ? (
+            <li key={m.id} className="self-center px-3 py-1 text-[12px] text-[var(--muted)]">
+              🔒 Your agent asked you privately · {ago(m.at)}
+            </li>
+          ) : null;
         const prev = messages[i - 1];
         const href = `${hrefBase}${hrefBase.includes('?') ? '&' : '?'}thread=${encodeURIComponent(m.id)}${filter && !hrefBase.includes('filter=') ? `&filter=${encodeURIComponent(filter)}` : ''}`;
         const sum = channel ? threads?.[m.id] : undefined;

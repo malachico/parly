@@ -11,6 +11,7 @@ import { LiveTimeline } from '@/components/LiveTimeline';
 import { MarkRead } from '@/components/MarkRead';
 import { PanelSkeleton } from '@/components/PanelSkeleton';
 import { DecisionForm } from '@/components/DecisionForm';
+import { ago, askingSide } from '@/lib/labels';
 import { RoomBrief } from '@/components/RoomBrief';
 import { RoomDocument, type RoomDocData } from '@/components/RoomDocument';
 import { RoomStatus } from '@/components/RoomStatus';
@@ -156,16 +157,19 @@ export function ChannelLoader({ ws, kind, id: channelId, initial, webhookUrl, gr
       </>
     );
     const asked = roomData.progress?.waiting;
-    // The asked side gets the form (shared room or its corner); the other side sees the pill in the shared room only.
-    if (asked && !roomData.closed)
+    // The asked side gets the private sheet (shared room or its corner); the other side sees a passing strip in the shared room only.
+    if (asked && !roomData.closed) {
+      const sideName = (id?: string) => workspace.room!.sides.find((s) => s.id === id)?.name;
+      const since = messages.findLast((m) => askingSide(m) === asked.side)?.at;
       aboveComposer =
         asked.side === mySide?.id && (inShared || mySide.corner === channelId) ? (
-          <DecisionForm ws={ws} back={href} question={asked.question} options={asked.options} id={`decision-${key}`} />
+          <DecisionForm ws={ws} back={href} question={asked.question} options={asked.options} id={`decision-${key}`} other={workspace.room.sides.find((s) => s.id !== mySide.id)?.name} />
         ) : inShared && asked.side !== mySide?.id ? (
-          <p role="status" className="self-start rounded-full bg-[var(--subtle)] px-3 py-1 text-[13px] text-[var(--fg-soft)]" dir="auto">
-            {workspace.room.sides.find((s) => s.id === asked.side)?.name ?? 'The other side'} is deciding…
+          <p role="status" className="mb-2 self-start rounded-full bg-[var(--warn-bg)] px-3 py-1 text-[13px] text-[var(--warn-fg)]" dir="auto">
+            ● {sideName(asked.side) ?? 'The other side'} is checking with their side{since ? ` · ${ago(since).replace(/^(.*) ago$/, 'for $1')}` : '…'}
           </p>
         ) : null;
+    }
     if (panel === 'doc') aside = <RoomDocument ws={ws} room={workspace.room} data={roomData} back={docHref} closeHref={closeHref} error={error} />;
   }
   if (panel === 'channel' && bundle.panel) {
@@ -214,6 +218,7 @@ export function ChannelLoader({ ws, kind, id: channelId, initial, webhookUrl, gr
         }
         quoteKey={readOnly ? undefined : key}
         messages={visibleMessages}
+        mySide={mySide?.id}
         meId={me.id}
         hrefBase={closeHref}
         ws={ws}
