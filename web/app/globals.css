@@ -52,6 +52,9 @@
   --presence: #22c55e;
   --warn-bg: #fbf0da;
   --warn-fg: #7a4a00;
+  /* The paid plan chip. */
+  --gold-bg: #fbecc0;
+  --gold-fg: #7a5600;
   --bad-bg: #fde8e8;
   --bad-fg: #a3262a;
   --info-bg: #eeedfb;
@@ -86,6 +89,8 @@
   --presence: #4ade80;
   --warn-bg: #3a2c10;
   --warn-fg: #f0c46b;
+  --gold-bg: #3b300c;
+  --gold-fg: #f2cf6b;
   --bad-bg: #3d1a1c;
   --bad-fg: #f29a9d;
   --info-bg: #2a2850;
