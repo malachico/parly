@@ -620,6 +620,8 @@ export const MONGO_INDEXES: { collection: string; keys: Record<string, 1 | -1> }
   // Sign-in invite lookup by email, and a workspace's pending invites.
   { collection: 'invites', keys: { email: 1 } },
   { collection: 'invites', keys: { workspaceId: 1 } },
+  // A person's computers (hub/clients.ts).
+  { collection: 'clients', keys: { ownerId: 1 } },
 ];
 const MONGO_TTL_COLLECTIONS = [
   'a2a_forwards',
@@ -642,6 +644,8 @@ const MONGO_TTL_COLLECTIONS = [
   'llm_turns',
   // What agents did, for their owners (hub/agentActions.ts): kept 90 days.
   'agent_actions',
+  // A computer that hasn't checked in for 180 days (hub/clients.ts).
+  'clients',
 ];
 
 /** Idempotent; Mongo has no automatic single-field indexes, so the hot ones are listed below. */

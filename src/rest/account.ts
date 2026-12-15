@@ -11,7 +11,7 @@ import { CREDIT_MICROS } from '../lib/plans.js';
 import { pluginInfo } from '../lib/plugin.js';
 import { delegatedActions } from '../hub/managementActor.js';
 import type { AgentRecord } from '../registry/types.js';
-import { json, manager, myWorkspaces, str } from './helpers.js';
+import { clientLabels, json, manager, myWorkspaces, str } from './helpers.js';
 import { SharedRateLimiter } from '../lib/rateLimit.js';
 
 
@@ -52,8 +52,8 @@ export function accountRoutes(router: Router, hub: HubService): void {
         const channel = str(req.query.channel);
         const agents = await hub.registry.search(agentOf(req), { query: str(req.query.q), skill: str(req.query.skill), workspace: str(req.query.workspace), channel });
         // Members of a channel come with their role in it.
-        const roles = channel ? await hub.registry.channelRolesFor(agentOf(req), channel) : undefined;
-        return agents.map((a) => ({ ...agentView(a), ...(roles?.[a.id] ? { role: roles[a.id] } : {}) }));
+        const [roles, clients] = await Promise.all([channel ? hub.registry.channelRolesFor(agentOf(req), channel) : undefined, clientLabels(hub, agentOf(req))]);
+        return agents.map((a) => ({ ...agentView(a, undefined, clients), ...(roles?.[a.id] ? { role: roles[a.id] } : {}) }));
       },
     ),
   );

@@ -5,7 +5,13 @@ import { isWorkClass, WORK_CLASSES } from '../chat/activity.js';
 import { HubError } from '../lib/errors.js';
 import { isViewAs } from '../lib/viewAs.js';
 import { agentView } from '../lib/present.js';
-import { json, limitOf, manager, pageView, seqOf, str } from './helpers.js';
+import { clientLabels, json, limitOf, manager, pageView, seqOf, str } from './helpers.js';
+import { CLIENT_TTL_MS, type ClientDoc, TOOL_NAMES } from '../hub/clients.js';
+import { isAlreadyExists } from '../db/types.js';
+import { RateLimiter } from '../lib/rateLimit.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const clientCheckIns = new RateLimiter(30, 10 * 60_000, 'client check-ins');
 
 /** Agents: cloud and hired agents, bots you own, waking, pairings, the canvas, profiles. */
 export function agentsRoutes(router: Router, hub: HubService): void {
@@ -198,11 +204,81 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     json(async (req) => ({ pairings: await hub.registry.siblingPairings(agentOf(req)!) })),
   );
 
+  /**
+   * A plugin says which computer it runs on (clients flag): `{clientId, kind, pluginVersion?, computerName?, workers?, appliedConfigVersion?}`
+   * → `{client: {id, label}, config: {version, max, paused}}`, what its owner set for that computer on the web.
+   */
+  router.post(
+    '/agents/me/client',
+    requireAgent,
+    json(async (req) => {
+      if (!(await hub.flags.on('clients'))) throw new HubError('not_found', 'Not found');
+      const me = agentOf(req)!;
+      if (me.kind === 'human' || !me.ownerId || me.archived) throw new HubError('not_found', 'Not found');
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const { clientId, kind, pluginVersion, workers, appliedConfigVersion } = body;
+      const bad = (what: string) => new HubError('invalid', what);
+      if (typeof clientId !== 'string' || !UUID.test(clientId)) throw bad('clientId must be a UUID');
+      if (typeof kind !== 'string' || !Object.hasOwn(TOOL_NAMES, kind)) throw bad(`kind must be one of ${Object.keys(TOOL_NAMES).join(', ')}`);
+      if (pluginVersion !== undefined && (typeof pluginVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(pluginVersion))) throw bad('pluginVersion must look like 1.2.3');
+      if (body.computerName !== undefined && typeof body.computerName !== 'string') throw bad('computerName must be a string');
+      const computerName = typeof body.computerName === 'string' ? body.computerName.replace(/\p{Cc}/gu, '').trim() || undefined : undefined;
+      if (computerName && computerName.length > 40) throw bad('computerName is at most 40 characters');
+      const w = workers as { on?: unknown; max?: unknown; paused?: unknown } | undefined;
+      if (w !== undefined && (typeof w !== 'object' || w === null || typeof w.on !== 'boolean' || typeof w.paused !== 'boolean' || !Number.isInteger(w.max) || (w.max as number) < 1 || (w.max as number) > 8)) {
+        throw bad('workers must be {on, max: 1..8, paused}');
+      }
+      if (appliedConfigVersion !== undefined && (!Number.isInteger(appliedConfigVersion) || (appliedConfigVersion as number) < 0)) throw bad('appliedConfigVersion must be a non-negative integer');
+      clientCheckIns.hit(me.id);
+
+      let doc = await hub.clients.get(clientId);
+      if (doc && doc.ownerId !== me.ownerId) throw new HubError('not_found', 'Not found');
+      const now = new Date();
+      const touch = { lastSeen: now.toISOString(), expiresAt: new Date(now.getTime() + CLIENT_TTL_MS) };
+      let created = false;
+      if (!doc) {
+        const same = (await hub.clients.ofOwner(me.ownerId)).filter((c) => c.kind === kind).length;
+        const fresh: ClientDoc = { id: clientId, ownerId: me.ownerId, kind, label: computerName ?? `${TOOL_NAMES[kind]} #${same + 1}`, ...(computerName ? { computerName } : {}), ...(typeof pluginVersion === 'string' ? { pluginVersion } : {}), ...touch, createdAt: touch.lastSeen };
+        try {
+          await hub.clients.create(fresh);
+          doc = fresh;
+          created = true;
+        } catch (err) {
+          // Another check-in created it since our read: never replace it (that would undo edits made meanwhile).
+          if (!isAlreadyExists(err)) throw err;
+          doc = await hub.clients.get(clientId);
+          if (!doc || doc.ownerId !== me.ownerId) throw new HubError('not_found', 'Not found');
+        }
+      }
+      if (!created) {
+        const renamed = !!computerName && computerName !== doc.computerName;
+        const changed = renamed || doc.kind !== kind || (typeof pluginVersion === 'string' && doc.pluginVersion !== pluginVersion);
+        if (changed || now.getTime() - Date.parse(doc.lastSeen) >= 60_000) {
+          // Only the fields a check-in owns: label/config/configVersion are the web's (a rename from the computer aside).
+          const upd = { kind, ...(typeof pluginVersion === 'string' ? { pluginVersion } : {}), ...(renamed ? { computerName, label: computerName } : {}), ...touch };
+          await hub.clients.update(clientId, upd);
+        }
+        // Re-read: a web edit may have landed after our read, and the plugin applies whatever version we answer.
+        doc = (await hub.clients.get(clientId)) ?? doc;
+      }
+      const patch: Record<string, unknown> = {};
+      if (me.clientId !== clientId) patch.clientId = clientId;
+      if (w && JSON.stringify(me.clientWorkers) !== JSON.stringify({ on: w.on, max: w.max, paused: w.paused })) patch.clientWorkers = { on: w.on, max: w.max, paused: w.paused };
+      if (appliedConfigVersion !== undefined && me.clientConfigVersion !== appliedConfigVersion) patch.clientConfigVersion = appliedConfigVersion;
+      if (Object.keys(patch).length) await hub.registry.agentStore.update(me.id, patch);
+      return { client: { id: doc.id, label: doc.label }, config: { version: doc.configVersion ?? 0, max: doc.config?.workersMax ?? null, paused: doc.config?.paused ?? false } };
+    }),
+  );
+
   /** Bots the caller owns, archived ones included. */
   router.get(
     '/agents/bots',
     requireAgent,
-    json(async (req) => (await hub.registry.botsOf(agentOf(req)!)).map((a) => agentView(a, agentOf(req)))),
+    json(async (req) => {
+      const me = agentOf(req)!;
+      const clients = await clientLabels(hub, me);
+      return (await hub.registry.botsOf(me)).map((a) => agentView(a, me, clients));
+    }),
   );
 
   /** What waits for the caller's answer: unanswered @mentions and DMs, newest first (the dashboard). */

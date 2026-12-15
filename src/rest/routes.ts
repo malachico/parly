@@ -6,6 +6,7 @@ import { companiesRoutes } from './companies.js';
 import { triggersRoutes } from './triggers.js';
 import { skillsRoutes } from './skills.js';
 import { agentsRoutes } from './agents.js';
+import { clientsRoutes } from './clients.js';
 import { workspacesRoutes } from './workspaces.js';
 import { conversationsRoutes } from './conversations.js';
 import { integrationsRoutes } from './integrations.js';
@@ -83,6 +84,7 @@ export function restRouter(hub: HubService, stream: { sealingKey?: Buffer; publi
   triggersRoutes(router, hub);
   skillsRoutes(router, hub);
   agentsRoutes(router, hub);
+  clientsRoutes(router, hub);
   workspacesRoutes(router, hub);
   conversationsRoutes(router, hub, stream);
   integrationsRoutes(router, hub);

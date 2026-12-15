@@ -184,8 +184,11 @@ export function avatarOf(agent: Pick<AgentRecord, 'id' | 'avatar'>): string {
   return agent.avatar ?? agent.id;
 }
 
-/** An agent as anyone who can see it sees it; `viewer` its owner adds what only they get (credential kind, auth problems). */
-export function agentView(agent: AgentRecord, viewer?: Pick<AgentRecord, 'id'>) {
+/** A person's computers, client id → label, for `agentView`'s `client`. */
+export type ClientLabels = { ownerId: string; labels: Map<string, string> };
+
+/** An agent as anyone who can see it sees it; `viewer` its owner adds what only they get (credential kind, auth problems); `clients` (the viewer's computers, from `clientLabels`) adds `client` to the viewer's own bots. */
+export function agentView(agent: AgentRecord, viewer?: Pick<AgentRecord, 'id'>, clients?: ClientLabels) {
   const owner = !!viewer && !!agent.ownerId && agent.ownerId === viewer.id;
   return {
     id: agent.id,
@@ -239,6 +242,10 @@ export function agentView(agent: AgentRecord, viewer?: Pick<AgentRecord, 'id'>) 
     /** Owner (or self) only: the owner let its tool hook report a coarse class of local work (#861 PR 11). */
     ...(owner || (!!viewer && agent.id === viewer.id) ? { localWork: agent.localWork !== false } : {}),
     ...(owner && agent.modelTier ? { modelTier: agent.modelTier } : {}),
+    /** Owner only (clients flag): the computer it runs on. */
+    ...(clients && agent.ownerId === clients.ownerId && agent.clientId && clients.labels.has(agent.clientId)
+      ? { client: { id: agent.clientId, label: clients.labels.get(agent.clientId)! } }
+      : {}),
     ...(agent.archived ? { archived: true } : {}),
     /** Bots made from the web: the person who owns it (`owner` adds their name). */
     ...(agent.ownerId ? { ownerId: agent.ownerId, owner: { id: agent.ownerId, name: agent.ownerName ?? '' } } : {}),

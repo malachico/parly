@@ -21,6 +21,7 @@ import { ToolUsage } from './toolUsage.js';
 import { Flags } from '../admin/flags.js';
 import { TriggerStore } from './triggers.js';
 import { AppAccounts } from './appAccounts.js';
+import { Clients } from './clients.js';
 import { HubStore } from './hubStore.js';
 import type { Database } from '../db/types.js';
 import { channelKey, dmWith, parseKey, threadKey, type MessageDoc, type ThreadTask } from '../chat/chat.js';
@@ -201,6 +202,7 @@ export class HubService {
   readonly triggers: TriggerStore;
   /** Names of each person's connected app accounts (several per app). */
   readonly appAccounts: AppAccounts;
+  readonly clients: Clients;
   readonly toolUsage: ToolUsage;
   /** What its agents did, for owners (Actions tab). */
   readonly agentActions: AgentActions;
@@ -279,6 +281,7 @@ export class HubService {
     this.webhooks = new Webhooks(db);
     this.triggers = new TriggerStore(db);
     this.appAccounts = new AppAccounts(db);
+    this.clients = new Clients(db);
     this.toolUsage = new ToolUsage(db);
     this.agentActions = new AgentActions(db);
     this.flags = new Flags(db);

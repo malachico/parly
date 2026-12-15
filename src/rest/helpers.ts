@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { HubService } from '../hub/hubService.js';
-import { channelView, messageView, workspaceView } from '../lib/present.js';
+import { type ClientLabels, channelView, messageView, workspaceView } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
 import { seatStatus } from '../registry/workspaces.js';
 import { isOwner } from '../lib/admin.js';
@@ -27,6 +27,12 @@ export const json = (fn: Handler) => (req: Request, res: Response, next: NextFun
 };
 
 /** Who a management route acts as: the caller, or the owner of a delegated bot (hub/managementActor.ts). Behind requireAgent. */
+/** The viewer's computers for an agent list (clients flag): one read per list, not per agent. */
+export async function clientLabels(hub: HubService, viewer: AgentRecord | undefined): Promise<ClientLabels | undefined> {
+  if (!viewer || viewer.kind !== 'human' || !(await hub.flags.on('clients'))) return undefined;
+  return { ownerId: viewer.id, labels: new Map((await hub.clients.ofOwner(viewer.id)).map((c) => [c.id, c.label])) };
+}
+
 export async function manager(req: Request, hub: HubService, action: string): Promise<AgentRecord> {
   const { person, via } = await managementActor(hub.registry, agentOf(req)!, delegationOf(req), action);
   if (via) req.res!.locals.delegated = { hub, action, person, via };

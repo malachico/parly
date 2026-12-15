@@ -83,6 +83,8 @@ export const COLLECTIONS = {
   githubInstalls: 'github_installs',
   /** Names of a person's connected app accounts, keyed by Composio connected account id. */
   appAccounts: 'appAccounts',
+  /** The computers a person runs coding tools on (hub/clients.ts), keyed by the plugin's client id. */
+  clients: 'clients',
   /** Single-use OAuth `state` docs for GET /github/install → /github/callback. */
   githubOauthStates: 'github_oauth_states',
   slackInstalls: 'slack_installs',

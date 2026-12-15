@@ -130,6 +130,12 @@ export interface AgentRecord {
   pendingSiblings?: { agentId: string; expiresAt: string }[];
   /** Its router asked for sibling pairings (today only the Claude Code plugin does), so "Add agent on this client" works for it. */
   hostsSiblings?: boolean;
+  /** The computer its plugin last checked in from (POST /agents/me/client; hub/clients.ts). */
+  clientId?: string;
+  /** Its background sessions (workers) as the plugin last reported them. */
+  clientWorkers?: { on: boolean; max: number; paused: boolean };
+  /** The client config version the plugin last applied. */
+  clientConfigVersion?: number;
   tokenHash: string;
   createdAt: string;
   lastSeen: string;
