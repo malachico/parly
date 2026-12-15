@@ -240,6 +240,7 @@ export interface Me extends Omit<Agent, 'workspaces'> {
 export interface ClientAgentView {
   id: string;
   name: string;
+  avatar?: string;
   ws: string[];
   listening: boolean;
   lastSeen?: string;
@@ -263,7 +264,7 @@ export interface ClientView {
 export interface ClientsView {
   clients: ClientView[];
   /** Agents an older plugin registered, not tied to a computer. */
-  unlinked: { id: string; name: string; ws: string[]; lastSeen?: string }[];
+  unlinked: { id: string; name: string; avatar?: string; ws: string[]; lastSeen?: string }[];
 }
 export interface Invite {
   email: string;

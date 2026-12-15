@@ -26,7 +26,7 @@ function AgentRow({ a, kind }: { a: ClientAgentView; kind: string }) {
   const s = agentState(a, kind);
   return (
     <li className="flex items-center gap-3">
-      <Avatar who={{ id: a.id, kind: 'bot', listening: showsListening(a) }} presence={!hooksOnly(kind)} />
+      <Avatar who={{ id: a.id, avatar: a.avatar, kind: 'bot', listening: showsListening(a) }} presence={!hooksOnly(kind)} />
       <div className="min-w-0">
         <AgentName a={a} />
         <p className="muted text-xs">
@@ -162,7 +162,7 @@ export function Clients({ data, now }: { data: ClientsView; now: number }) {
           <ul className="space-y-3">
             {data.unlinked.map((a) => (
               <li key={a.id} className="flex items-center gap-3">
-                <Avatar who={{ id: a.id, kind: 'bot' }} presence={false} />
+                <Avatar who={{ id: a.id, avatar: a.avatar, kind: 'bot' }} presence={false} />
                 <div className="min-w-0">
                   <AgentName a={a} />
                   <p className="muted text-xs">last seen {ago(a.lastSeen, now)}</p>

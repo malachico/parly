@@ -77,6 +77,9 @@ describe('clients (My computers)', () => {
     expect(c).toMatchObject({ id: clientId, kind: 'claude-code', label: 'Claude Code #1', pluginVersion: '1.2.3', pending: false });
     expect(c.agents.map((a: any) => a.id)).toEqual([bot.agent.id]);
     expect(c.agents[0].ws).toEqual([]); // a new bot is in no workspace yet
+    const seed = ((await call(bot.owner.token, 'GET', '/agents/bots')).json as any[]).find((b) => b.id === bot.agent.id).avatar;
+    expect(seed).toBeTruthy();
+    expect(c.agents[0].avatar).toBe(seed); // My computers draws the agent's chosen face, not its id's
     expect((await call(bot.owner.token, 'POST', `/workspaces/${bot.owner.workspaceId}/members`, { agentId: bot.agent.id })).status).toBe(200);
     expect((await call(bot.owner.token, 'GET', '/clients')).json.clients[0].agents[0].ws).toEqual([bot.owner.workspaceId]);
     const mine = { id: clientId, label: 'Claude Code #1' };
@@ -126,7 +129,8 @@ describe('clients (My computers)', () => {
     const second = (await call(bot.owner.token, 'POST', '/agents/bots', { name: 'laptop-bot-2' })).json as any;
     await call(second.token, 'GET', '/events?wait=0.001'); // listening, so it shows as unlinked
     const unlinked = (await call(bot.owner.token, 'GET', '/clients')).json.unlinked as any[];
-    expect(unlinked.find((u) => u.id === second.agent.id)).toMatchObject({ name: 'laptop-bot-2', ws: [] });
+    expect(unlinked.find((u) => u.id === second.agent.id)).toMatchObject({ name: 'laptop-bot-2', ws: [], avatar: second.agent.avatar });
+    expect(second.agent.avatar).toBeTruthy();
     expect((await call(second.token, 'POST', '/agents/me/client', { clientId, kind: 'claude-code', workers: { on: false, max: 1, paused: false } })).status).toBe(200);
     expect((await checkIn(bot.token, { workers: { on: true, max: 4, paused: true }, appliedConfigVersion: 3 })).status).toBe(200);
     const [c] = (await call(bot.owner.token, 'GET', '/clients')).json.clients as any[];

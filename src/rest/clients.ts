@@ -20,6 +20,7 @@ function clientView(doc: ClientDoc, bots: AgentRecord[]) {
     .map((b) => ({
       id: b.id,
       name: b.name,
+      avatar: b.avatar,
       ws: b.workspaces ?? [],
       listening: isListening(b),
       lastSeen: b.lastSeen,
@@ -54,7 +55,7 @@ export function clientsRoutes(router: Router, hub: HubService): void {
     return doc;
   };
 
-  /** `{clients: [...], unlinked: [{id, name, ws, lastSeen}]}`: unlinked are local agents whose plugin hasn't checked in yet. */
+  /** `{clients: [...], unlinked: [{id, name, avatar, ws, lastSeen}]}`: unlinked are local agents whose plugin hasn't checked in yet. */
   router.get(
     '/clients',
     requireAgent,
@@ -66,7 +67,7 @@ export function clientsRoutes(router: Router, hub: HubService): void {
       const ids = new Set(docs.map((d) => d.id));
       const unlinked = bots
         .filter((b) => !(b.clientId && ids.has(b.clientId)) && (b.listeningUntil || b.hostsSiblings) && !b.cloud && !b.url)
-        .map((b) => ({ id: b.id, name: b.name, ws: b.workspaces ?? [], lastSeen: b.lastSeen }));
+        .map((b) => ({ id: b.id, name: b.name, avatar: b.avatar, ws: b.workspaces ?? [], lastSeen: b.lastSeen }));
       return { clients: docs.map((d) => clientView(d, bots)), unlinked };
     }),
   );
