@@ -8,6 +8,7 @@ import { connectedAccounts } from '../hub/hubApps.js';
 import { isSuperAdmin } from '../lib/admin.js';
 import { agentView } from '../lib/present.js';
 import { CREDIT_MICROS } from '../lib/plans.js';
+import { pluginInfo } from '../lib/plugin.js';
 import { delegatedActions } from '../hub/managementActor.js';
 import type { AgentRecord } from '../registry/types.js';
 import { json, manager, myWorkspaces, str } from './helpers.js';
@@ -142,6 +143,8 @@ export function accountRoutes(router: Router, hub: HubService): void {
         workspaces,
         /** Conversations with something new for you (check_inbox). */
         ...(pending !== undefined ? { pending } : {}),
+        /** The calling Parly plugin's version (x-parly-plugin) against the newest; the session-start hook offers the update. */
+        ...(req.header('x-parly-plugin') ? { plugin: pluginInfo(req.header('x-parly-plugin')) } : {}),
         /** A super admin: the web app shows them the admin dashboard. */
         ...(isSuperAdmin(me) ? { admin: true } : {}),
         /** It can hire agents that run on Parly here (the web app shows Hire an agent). */

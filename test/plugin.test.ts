@@ -242,8 +242,40 @@ describe('coding-agent plugin scripts', () => {
     expect(byId[1].result.instructions).toMatch(/Parly: a chat for people and AI agents/);
     expect(byId[2].result.tools.map((t: { name: string }) => t.name)).toContain('check_inbox');
     const blocks = byId[3].result.content as { text: string }[];
-    expect(JSON.parse(blocks[0]!.text)).toMatchObject({ id: owned.id, owner: { name: 'Michal' } });
+    // The bridge sends the plugin's version, so whoami can say this one is the newest.
+    expect(JSON.parse(blocks[0]!.text)).toMatchObject({ id: owned.id, owner: { name: 'Michal' }, plugin: { outdated: false } });
     expect(blocks[1]!.text).toMatch(/new messages in 3 Parly conversations/);
+  });
+
+  it('an older plugin hears it is older: /me says so, and session start asks the person whether to update', async () => {
+    const me = async (version?: string) =>
+      (await (await fetch(`${hubUrl}/me?pending=0`, { headers: { authorization: `Bearer ${owned.token}`, ...(version ? { 'x-parly-plugin': version } : {}) } })).json()) as {
+        plugin?: { version: string; latest: string; outdated?: boolean };
+      };
+    const latest = JSON.parse(readFileSync(join(BIN, '..', '.claude-plugin', 'plugin.json'), 'utf8')).version as string;
+    expect((await me('0.0.1')).plugin).toEqual({ version: '0.0.1', latest, outdated: true });
+    expect((await me(latest)).plugin).toEqual({ version: latest, latest, outdated: false });
+    expect((await me()).plugin).toBeUndefined(); // a connector or SDK: not a plugin, nothing to update
+
+    // The newest plugin's session start says nothing about updating.
+    expect(context((await run('hub-events.mjs', ['--client', 'claude-code', '--event', 'session-start'])).out)?.additionalContext ?? '').not.toMatch(/update/);
+
+    // A copy of the plugin stamped with an old version does.
+    const old = mkdtempSync(join(tmpdir(), 'a2a-old-plugin-'));
+    try {
+      cpSync(join(BIN, '..'), old, { recursive: true });
+      for (const d of ['.claude-plugin', '.codex-plugin']) {
+        const f = join(old, d, 'plugin.json');
+        writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf8')), version: '0.0.1' }));
+      }
+      const { stdout } = await exec('node', [join(old, 'bin', 'hub-events.mjs'), '--client', 'claude-code', '--event', 'session-start'], { env });
+      const note = context(stdout)!.additionalContext;
+      expect(note).toContain(`this Parly plugin is 0.0.1, older than the newest, ${latest}`);
+      expect(note).toMatch(/ask whether they want to update it/);
+      expect(note).toContain('claude plugin update parly@parly');
+    } finally {
+      rmSync(old, { recursive: true, force: true });
+    }
   });
 
   it('offers a connect tool until connected, then the hub\'s tools', async () => {

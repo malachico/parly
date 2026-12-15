@@ -14,6 +14,8 @@ WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+# The newest Parly plugin's version: whoami and /me tell an older plugin to update (src/lib/plugin.ts).
+COPY plugins/parly/.claude-plugin/plugin.json ./plugins/parly/.claude-plugin/plugin.json
 USER node
 # Cloud Run sets PORT (default 8080).
 EXPOSE 8080

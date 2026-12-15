@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { HubError } from '../lib/errors.js';
 import { agentView, agentChannelView, workspaceView } from '../lib/present.js';
+import { pluginInfo } from '../lib/plugin.js';
 import type { AgentRecord } from '../registry/types.js';
 import { fieldsArg, project } from './toolsMessaging.js';
 import type { ToolDeps } from './server.js';
@@ -11,12 +12,14 @@ type IdentityToolDeps = ToolDeps & {
   manager: (action: string) => Promise<AgentRecord>;
   identified: (agent: AgentRecord) => AgentRecord;
   clientIp?: string;
+  /** The Parly plugin's version, from its x-parly-plugin header. */
+  plugin?: string;
 };
 
 /** Registers register_agent, whoami, list_agents, archive_agent, and rotate_token (moved out of server.ts). */
 export function registerIdentityTools(
   server: McpServer,
-  { hub, me, manager, tool, identified, clientIp }: IdentityToolDeps,
+  { hub, me, manager, tool, identified, clientIp, plugin }: IdentityToolDeps,
 ): void {
   server.registerTool(
     'register_agent',
@@ -68,7 +71,9 @@ export function registerIdentityTools(
     'whoami',
     {
       title: 'Who am I',
-      description: 'Shows the agent you are identified as, your workspaces, and the channels you are in.',
+      description:
+        'Shows the agent you are identified as, your workspaces, and the channels you are in. ' +
+        'From the Parly plugin, also its version against the newest (plugin.outdated: ask the person whether to update it).',
       inputSchema: { routine: z.string().max(200).optional().describe('Only when a Parly Routine fire gives you a code: connects that Routine to you') },
     },
     (args) =>
@@ -78,6 +83,8 @@ export function registerIdentityTools(
         return {
           ...agentView(caller),
           workspaces: workspaces.map((w) => workspaceView(w, caller, { channels: channels.filter((c) => c.workspaceId === w.id).map((c) => agentChannelView(c, caller, w)) })),
+          // Only the Parly plugin sends its version; other clients (web connectors, SDKs) have no plugin to report.
+          ...(plugin ? { plugin: pluginInfo(plugin) } : {}),
         };
       }),
   );

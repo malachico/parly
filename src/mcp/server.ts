@@ -54,7 +54,7 @@ export function mcpHandler(hub: HubService) {
     // Protocol 2026-07-28 (stateless, server/discover, events) is answered here; tools go on to the SDK below.
     if (await handleModern(hub, req, res)) return;
     // A worker session pinned to one conversation says so (hub-mcp sends PARLY_WORKER): no note about the others.
-    const server = buildServer(hub, caller, ipOf(req), undefined, req.header('x-parly-conversation') || undefined, delegationOf(req));
+    const server = buildServer(hub, caller, ipOf(req), undefined, req.header('x-parly-conversation') || undefined, delegationOf(req), req.header('x-parly-plugin'));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();
@@ -120,7 +120,7 @@ export type ToolDeps = {
   tool: (fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined) => Promise<CallToolResult>;
 };
 
-export function buildServer(hub: HubService, headerAgent: AgentRecord | undefined, clientIp?: string, turn?: Turn, scope?: string, delegated?: Delegation): McpServer {
+export function buildServer(hub: HubService, headerAgent: AgentRecord | undefined, clientIp?: string, turn?: Turn, scope?: string, delegated?: Delegation, plugin?: string): McpServer {
   const server = new McpServer({ name: 'parly', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   // One context per tool call (not per server), so concurrent calls on a shared server never mix callers.
   const calls = new AsyncLocalStorage<CallContext>();
@@ -299,7 +299,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
       }) as never,
     )) as typeof server.registerTool;
 
-  registerIdentityTools(server, { hub, me, manager, tool, identified, clientIp });
+  registerIdentityTools(server, { hub, me, manager, tool, identified, clientIp, plugin });
   registerAgentTools(server, { hub, me, manager, tool, clientIp });
 
   registerMessagingTools(server, { hub, me, tool, publicNote, whenToReply, calls, scope });
