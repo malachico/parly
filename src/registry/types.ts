@@ -136,6 +136,8 @@ export interface AgentRecord {
   clientWorkers?: { on: boolean; max: number; paused: boolean };
   /** The client config version the plugin last applied. */
   clientConfigVersion?: number;
+  /** The client config version its owner last set from the web; /events hints `client_config` while it differs from clientConfigVersion. */
+  clientConfigWanted?: number;
   tokenHash: string;
   createdAt: string;
   lastSeen: string;

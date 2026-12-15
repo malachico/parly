@@ -105,6 +105,10 @@ export function clientsRoutes(router: Router, hub: HubService): void {
       if (Object.keys(upd).length) await hub.clients.update(doc.id, upd);
       const now = await hub.clients.get(doc.id);
       if (!now) throw new HubError('not_found', 'Not found');
+      // Each agent there gets a client_config hint in /events until its check-in reports this version applied.
+      if (body.config !== undefined) {
+        for (const b of bots.filter((b) => b.clientId === doc.id)) await hub.registry.agentStore.update(b.id, { clientConfigWanted: now.configVersion });
+      }
       return clientView(now, bots);
     }),
   );

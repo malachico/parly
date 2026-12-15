@@ -100,9 +100,15 @@ describe('clients (My computers)', () => {
     expect(set.json).toMatchObject({ config: { workersMax: 4, paused: true }, pending: true });
     expect(set.json.config.version).toBeUndefined();
     expect(set.json.agents[0]).toMatchObject({ workers: { on: true, max: 2, paused: false }, wantPaused: true, pending: true });
+    const hint = async () => ((await call(bot.token, 'GET', '/events?wait=0')).json.events as any[]).filter((e) => e.type === 'client_config');
+    expect(await hint()).toEqual([{ type: 'client_config' }]);
+    expect((await call(adminToken, 'POST', '/admin/flags', { key: 'clients', on: false })).status).toBe(200);
+    expect(await hint()).toEqual([]);
+    expect((await call(adminToken, 'POST', '/admin/flags', { key: 'clients', on: true })).status).toBe(200);
 
     const applied = await checkIn(bot.token, { workers: { on: true, max: 4, paused: true }, appliedConfigVersion: 1 });
     expect(applied.json.config).toEqual({ version: 1, max: 4, paused: true });
+    expect(await hint()).toEqual([]);
     expect((await call(bot.owner.token, 'GET', '/clients')).json.clients[0].pending).toBe(false);
   });
 

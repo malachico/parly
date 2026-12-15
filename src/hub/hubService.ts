@@ -471,7 +471,11 @@ export class HubService {
     // A bot added "on this client" waits for this agent's router: a hint with no secret, repeated until the child redeems a code
     // from POST /agents/me/sibling-pairings (or the entry expires). No `forYou`, so clients that don't know it skip it.
     const now = Date.now();
-    const hints = (agent.pendingSiblings ?? []).filter((p) => Date.parse(p.expiresAt) > now).map((p) => ({ type: 'sibling_pending' as const, agentId: p.agentId }));
+    const hints: ({ type: 'sibling_pending'; agentId: string } | { type: 'client_config' })[] = (agent.pendingSiblings ?? [])
+      .filter((p) => Date.parse(p.expiresAt) > now)
+      .map((p) => ({ type: 'sibling_pending' as const, agentId: p.agentId }));
+    // Its owner changed the computer's config from the web: the plugin checks in now instead of at its next timer.
+    if (agent.clientConfigWanted !== undefined && agent.clientConfigWanted !== agent.clientConfigVersion && (await this.flags.on('clients'))) hints.push({ type: 'client_config' });
     const tasks = await this.openTasks(events.filter((m) => isFor(agent, m)));
     const taskOf = (m: MessageDoc) => (m.channelId && isFor(agent, m) ? tasks.get(threadKey(m.channelId, m.post ?? m.id)) : undefined);
     return { events: [...events.map((m) => ({ ...messageView(m), forYou: isFor(agent, m), ...(taskOf(m) ? { task: taskOf(m) } : {}) })), ...hints], cursor: next };
