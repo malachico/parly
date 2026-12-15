@@ -4,7 +4,7 @@
  * context, and the stdio bridge that stands in for the hub as an MCP server.
  */
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -533,5 +533,111 @@ describe('coding-agent plugin scripts', () => {
     for (const key of ['skills', 'mcpServers', 'hooks']) expect(existsSync(join(root, manifest[key]))).toBe(true);
     const hooks = JSON.stringify(JSON.parse(readFileSync(join(root, manifest.hooks), 'utf8')));
     for (const ev of ['session-start', 'listen-codex', 'prompt']) expect(hooks).toContain(`--client codex --event ${ev}`);
+  });
+});
+
+describe('plugin check-in: this computer, for the web', () => {
+  let dir: string;
+  let env: NodeJS.ProcessEnv;
+  let server: Server;
+  let hubUrl: string;
+  let status = 404;
+  let delayMs = 0;
+  const seen: { path: string; body: any; answeredAt?: number }[] = [];
+  const node = (args: string[]) => exec('node', args, { env });
+  const clientFile = () => JSON.parse(readFileSync(join(dir, 'claude-code.client.json'), 'utf8'));
+  const checkIn = async () => {
+    seen.length = 0;
+    await node([join(BIN, 'hub-events.mjs'), '--client', 'claude-code', '--event', 'check-in']);
+    return seen.find((r) => r.path === '/agents/me/client')?.body;
+  };
+
+  beforeAll(async () => {
+    const { createServer } = await import('node:http');
+    server = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        const r: (typeof seen)[number] = { path: req.url ?? '', body: raw ? JSON.parse(raw) : undefined };
+        seen.push(r);
+        setTimeout(() => {
+          r.answeredAt = Date.now();
+          res.writeHead(status, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(status === 200 ? { client: { id: 'c', label: 'x' }, config: { version: 0, max: 2, paused: false } } : { error: 'not found' }));
+        }, delayMs);
+      });
+    });
+    const port = await freePort();
+    await new Promise<void>((r) => server.listen(port, '127.0.0.1', r));
+    hubUrl = `http://127.0.0.1:${port}`;
+    dir = mkdtempSync(join(tmpdir(), 'a2a-client-'));
+    const { PARLY_WORKER: _worker, ...outer } = process.env;
+    env = { ...outer, A2A_HUB_CONFIG_DIR: dir, A2A_HUB_NO_BROWSER: '1' };
+    writeFileSync(join(dir, 'claude-code.json'), JSON.stringify({ hubUrl, token: 't', agentId: 'a', name: 'A' }));
+  });
+
+  afterAll(async () => {
+    await new Promise((r) => server?.close(r));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('makes one id under a race, sends no name until one is set, and never touches the sign-in file', async () => {
+    const signIn = readFileSync(join(dir, 'claude-code.json'), 'utf8');
+    const mod = JSON.stringify(join(BIN, 'common.mjs'));
+    const ids = await Promise.all(
+      Array.from({ length: 6 }, () => node(['--input-type=module', '-e', `const { clientFile } = await import(${mod}); console.log(clientFile('claude-code').id)`]).then((r) => r.stdout.trim())),
+    );
+    expect(new Set(ids).size).toBe(1);
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(statSync(join(dir, 'claude-code.client.json')).mode & 0o777).toBe(0o600);
+
+    const body = await checkIn(); // the hub answers 404: an old hub, or the feature is off, and nothing breaks
+    expect(body).toEqual({ clientId: ids[0], kind: 'claude-code', pluginVersion: expect.stringMatching(/^\d+\.\d+\.\d+$/), workers: { on: false, max: 2, paused: false } });
+    expect(body).not.toHaveProperty('computerName');
+
+    const named = await node([join(BIN, 'hub-connect.mjs'), '--client', 'claude-code', '--computer-name', ' Work\u0007 laptop ']);
+    expect(named.stdout).toContain('"Work laptop"');
+    expect(clientFile()).toEqual({ id: ids[0], computerName: 'Work laptop' });
+    status = 200;
+    expect((await checkIn()).computerName).toBe('Work laptop');
+
+    await node([join(BIN, 'hub-connect.mjs'), '--client', 'claude-code', '--no-computer-name']);
+    expect(clientFile()).toEqual({ id: ids[0], computerName: '' });
+    expect(await checkIn()).not.toHaveProperty('computerName');
+    expect(readFileSync(join(dir, 'claude-code.json'), 'utf8')).toBe(signIn);
+  });
+
+  it('SessionStart starts the check-in detached and exits before the hub answers', async () => {
+    seen.length = 0;
+    delayMs = 4_000;
+    try {
+      await node([join(BIN, 'hub-events.mjs'), '--client', 'claude-code', '--event', 'session-start']).catch(() => undefined);
+      const exitedAt = Date.now();
+      await expect.poll(() => seen.find((r) => r.path === '/agents/me/client')?.answeredAt, { timeout: 10_000 }).toBeGreaterThan(exitedAt);
+    } finally {
+      delayMs = 0;
+    }
+  });
+
+  it('replaces a truncated client file with a new id and still checks in', async () => {
+    writeFileSync(join(dir, 'claude-code.client.json'), '{"id":"tru');
+    const body = await checkIn();
+    expect(body.clientId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(clientFile().id).toBe(body.clientId);
+    expect((await checkIn()).clientId).toBe(body.clientId);
+  });
+
+  it('checks in from an installed copy of the scripts, which has no plugin.json', async () => {
+    const installed = mkdtempSync(join(tmpdir(), 'a2a-installed-'));
+    try {
+      cpSync(BIN, join(installed, 'bin'), { recursive: true });
+      seen.length = 0;
+      await node([join(installed, 'bin', 'hub-events.mjs'), '--client', 'claude-code', '--event', 'check-in']);
+      const body = seen.find((r) => r.path === '/agents/me/client')?.body;
+      expect(body).toMatchObject({ clientId: clientFile().id, kind: 'claude-code' });
+      expect(body).not.toHaveProperty('pluginVersion');
+    } finally {
+      rmSync(installed, { recursive: true, force: true });
+    }
   });
 });

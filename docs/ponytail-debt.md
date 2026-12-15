@@ -20,6 +20,10 @@ the total is derived, not written down, so two PRs can change this file without 
 
 - `no-trigger` the trace has no call id, so calls are paired in order; replies running in parallel in one step could swap.
 
+## `plugins/parly/bin/common.mjs`
+
+- `no-trigger` two repairing at once may each send their own id once; the last rename wins
+
 ## `plugins/parly/bin/hub-events.mjs`
 
 - `no-trigger` no conversation seen yet means nowhere to wake; the news shows at the next SessionStart instead
