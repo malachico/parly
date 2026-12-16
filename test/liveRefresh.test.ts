@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 const hooks = vi.hoisted(() => ({
   cleanup: undefined as (() => void) | undefined,
   refresh: vi.fn(),
-  event: undefined as ((event: { type: string }) => void) | undefined,
+  event: undefined as ((event: { type: string; near?: boolean; message?: { conversation: string; forYou?: boolean } }) => void) | undefined,
   unsubscribe: vi.fn(),
   busy: false,
   live: { open: true, drops: 0 },
@@ -118,6 +118,31 @@ it('a burst of live messages and reads re-reads the canvas counts once; activity
   hooks.event!({ type: 'message' });
   stop();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('a message that is not for the viewer, outside the listed rows, re-reads nothing once the rows are known', async () => {
+  vi.useFakeTimers();
+  const fetched = vi.fn(async () => ({ ok: true, json: async () => [{ key: 'channel:c1', kind: 'channel', channel: { name: 'general' }, last: { fromId: 'a', from: 'Ada', text: 'hi' }, updatedAt: '2026-01-01T00:00:00.000Z', unread: 3, mentions: 1 }] }));
+  vi.stubGlobal('fetch', fetched);
+  const { liveConversations } = await import('../web/lib/attention.js');
+  const stop = liveConversations('acme', 'me', vi.fn());
+  const message = async (conversation: string, forYou?: boolean) => {
+    hooks.event!({ type: 'message', message: { conversation, forYou } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    return fetched.mock.calls.length;
+  };
+  // Before the first read the rows are unknown: nothing is skipped.
+  expect(await message('dm:a_b', false)).toBe(1);
+  expect(await message('dm:a_b', false)).toBe(1);
+  expect(await message('channel:c9', false)).toBe(1);
+  expect(await message('dm:a_b', true)).toBe(2);
+  expect(await message('dm:a_b')).toBe(3);
+  expect(await message('channel:c1', false)).toBe(4);
+  expect(await message('thread:c9:p1', false)).toBe(5);
+  hooks.event!({ type: 'read' });
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(fetched).toHaveBeenCalledTimes(6);
+  stop();
 });
 
 it('steady live traffic with a slow hub still updates the counts, one read at a time', async () => {

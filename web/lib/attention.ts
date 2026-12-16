@@ -54,6 +54,8 @@ export function liveConversations(ws: string, meId: string, set: (list: CanvasCo
   let busy = false;
   let again = false;
   let stopped = false;
+  // The rows of the last read. Unknown until one succeeds, and while unknown no event is skipped.
+  let keys: Set<string> | undefined;
   const load = async () => {
     timer = undefined;
     busy = true;
@@ -61,6 +63,7 @@ export function liveConversations(ws: string, meId: string, set: (list: CanvasCo
       const res = await fetch(`/api/conversations?unread=1&workspace=${encodeURIComponent(ws)}`, { cache: 'no-store' });
       if (res.ok) {
         const list = canvasConversations((await res.json()) as Conversation[], meId);
+        keys = new Set(list.map((c) => c.key));
         if (!stopped) set(list);
       }
     } catch {
@@ -75,6 +78,11 @@ export function liveConversations(ws: string, meId: string, set: (list: CanvasCo
   // Not reset by later events: a steady stream still reads every 400ms, or as fast as the hub answers.
   const stop = subscribeLive((e) => {
     if (e.type === 'activity' || e.type === 'presence') return;
+    // A message that is not for the viewer (agents talking to each other, the viewer's own send) changes no count, and
+    // outside the listed rows it changes no preview either. Threads always read: they roll up into their channel's row.
+    // ponytail: `keys` is the last read here, not the server-rendered list; after a page re-render a row missing from
+    // it can keep an old preview (never a wrong count) until the next read.
+    if (e.type === 'message' && e.message?.forYou === false && !e.message.conversation.startsWith('thread:') && keys && !keys.has(e.message.conversation)) return;
     if (busy) again = true;
     else timer ??= setTimeout(load, 400);
   });

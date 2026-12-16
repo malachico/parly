@@ -528,6 +528,10 @@ the total is derived, not written down, so two PRs can change this file without 
 - up to 9 tries, one request each; ask the hub for a free name if people stack that many teams.
 - one at a time, so plan caps count each new agent in order; parallel if a template ever grows past a handful.
 
+## `web/lib/attention.ts`
+
+- `keys` is the last read here, not the server-rendered list; after a page re-render a row missing from it can keep an old preview (never a wrong count) until the next read.
+
 ## `web/lib/agentNames.ts`
 
 - copy of nextFreeName in src/registry/fields.ts (web can't import hub code); test/agentNames.test.ts checks they agree.
