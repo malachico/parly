@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from '../web/node_modules/react-dom/server.node.
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error TSX outside the root tsconfig's JSX settings
 import { AgentRow, MyAgentsCounts } from '../web/components/MyAgents.js';
-import { type AgentActivityRow, leadItem, liveHref, rowKind, sortRows, summarize } from '../web/lib/myAgents.js';
+import { type AgentActivityRow, addPlaces, groupRows, leadItem, liveHref, rowKind, sortRows, summarize } from '../web/lib/myAgents.js';
 
 const now = Date.parse('2026-12-13T12:00:00Z');
 const ago = (s: number) => new Date(now - s * 1000).toISOString();
@@ -50,6 +50,63 @@ describe('myAgents lib', () => {
     expect(liveHref('w', 'a', 'me', item('working', 1, { conversation: 'dm:a_me' }))).toBe('/w/w/c/agent%3Aa');
     expect(liveHref('w', 'a', 'me', item('working', 1, { conversation: 'dm:a_bob' }))).toBe('/w/w/agents/a/activity/dm%3Aa_bob');
     expect(liveHref('w', 'a', 'me', { private: true, state: 'working', at: ago(1) })).toBeUndefined();
+  });
+});
+
+describe('My agents grouping', () => {
+  const mac = { id: 'c1', label: 'MacBook' };
+  const pc = { id: 'c2', label: 'Desktop' };
+  const people = {
+    macIdle: { ownerId: 'me', client: mac },
+    macWorking: { ownerId: 'me', client: mac },
+    pcIdle: { ownerId: 'me', client: pc },
+    loose: { ownerId: 'me' },
+    cloudy: { ownerId: 'me', cloud: true, client: mac },
+    bobs: { ownerId: 'bob', client: mac },
+  };
+
+  it('groups mine by computer, then mine elsewhere, cloud, then others; working first in each', () => {
+    const rows = [row('bobs', []), row('unknown', []), row('cloudy', []), row('loose', []), row('pcIdle', []), row('macIdle', []), row('macWorking', [item('working', 10)])];
+    const groups = groupRows(rows, people, 'me', now);
+    expect(groups.map((g) => [g.title, g.rows.map((r) => r.agentId)])).toEqual([
+      ['On MacBook', ['macWorking', 'macIdle']],
+      ['On Desktop', ['pcIdle']],
+      ['My agents', ['loose']],
+      ['In Parly cloud', ['cloudy']],
+      ["Other people's agents in this workspace", ['bobs', 'unknown']],
+    ]);
+  });
+
+  it('drops empty groups', () => {
+    expect(groupRows([row('bobs', [])], people, 'me', now).map((g) => g.key)).toEqual(['others']);
+  });
+});
+
+describe('Add agent places', () => {
+  const mac = { id: 'c1', label: 'MacBook' };
+  const bot = (id: string, more: Record<string, unknown> = {}) => ({ id, name: id, kind: 'mailbox', ...more });
+
+  it('one place per computer, added under an agent there that runs background sessions', () => {
+    const places = addPlaces([bot('Pro', { client: mac }), bot('Worker', { client: mac, hostsSiblings: true })]);
+    expect(places).toEqual([{ key: 'client:c1', label: 'MacBook', parentId: 'Worker', suggested: 'Worker 2' }]);
+  });
+
+  it('without background sessions the place has no parent; ready places come first', () => {
+    const places = addPlaces([bot('Pro', { client: mac }), bot('Other', { client: { id: 'c2', label: 'Desktop' }, hostsSiblings: true })]);
+    expect(places.map((p) => [p.label, p.parentId])).toEqual([
+      ['Desktop', 'Other'],
+      ['MacBook', undefined],
+    ]);
+  });
+
+  it('with no computer known, one place per agent', () => {
+    expect(addPlaces([bot('A', { hostsSiblings: true }), bot('B')]).map((p) => p.label)).toEqual(['Next to A', 'Next to B']);
+  });
+
+  it('skips archived, cloud, hosted and non-mailbox agents; suggests a name no live agent has', () => {
+    const places = addPlaces([bot('Pro', { hostsSiblings: true }), bot('Pro 2'), bot('Gone', { archived: true }), bot('Cloud', { cloud: true }), bot('Hosted', { hosted: true }), bot('Hook', { kind: 'webhook' })]);
+    expect(places.map((p) => p.label)).toEqual(['Next to Pro', 'Next to Pro 2']);
+    expect(places[0]?.suggested).toBe('Pro 3');
   });
 });
 

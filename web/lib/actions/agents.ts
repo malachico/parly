@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { hub, safeNext, type Agent, type EndpointCheck, type WakeCheck } from '../hub';
 import { isEndpointClient } from '../connect';
-import { agentHref, dmHref, wsHref } from '../routes';
+import { agentHref, dmHref, myAgentsHref, wsHref } from '../routes';
 import { attempt, connectBack, field, setFlash } from './helpers';
 
 /**
@@ -87,9 +87,20 @@ export async function makeConnectionCode(id: string, ws: string) {
   redirect(`${back}?code=1`);
 }
 
-/** Owner adds another agent on the same client as this one: its router connects it, so there is no code to copy. */
+/**
+ * My agents' "Add agent": another agent on the same computer as `id`, whose router connects it (no code to copy). It
+ * joins the workspace it was added from, as the hub makes it in none; if it can't, the new agent is deleted.
+ */
 export async function addSiblingAgent(id: string, ws: string, form: FormData) {
-  const { agent } = await attempt(agentHref(ws, id), () => hub<{ agent: { id: string } }>(`/agents/bots/${encodeURIComponent(id)}/siblings`, { method: 'POST', body: { name: field(form, 'name') } }));
+  const agent = await attempt(myAgentsHref(ws), async () => {
+    const { agent } = await hub<{ agent: { id: string } }>(`/agents/bots/${encodeURIComponent(id)}/siblings`, { method: 'POST', body: { name: field(form, 'name') } });
+    // A full workspace refuses it: delete the new agent so a retry doesn't leave one behind each time.
+    await hub(`/workspaces/${encodeURIComponent(ws)}/members`, { method: 'POST', body: { agentId: agent.id } }).catch(async (err) => {
+      await hub(`/agents/${encodeURIComponent(agent.id)}`, { method: 'DELETE' }).catch(() => {});
+      throw err;
+    });
+    return agent;
+  });
   revalidatePath(wsHref(ws), 'layout');
   redirect(agentHref(ws, agent.id));
 }

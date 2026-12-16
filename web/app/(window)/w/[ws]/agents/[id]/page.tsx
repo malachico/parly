@@ -1,5 +1,4 @@
 import { BackToConversations } from '@/components/BackToConversations';
-import { nextFreeName } from '@/lib/agentNames';
 import { ScheduleList } from '@/components/ScheduleList';
 import Link from 'next/link';
 import { credits, tokens } from '@/lib/labels';
@@ -15,13 +14,12 @@ import { agentHref, botActionsHref, botActivityHref, dmHref, triggersHref } from
 import { hub, HubError, me, myConversations, type Agent, type AgentTrigger, type MyTools, type Schedule, type ScopedSkillView, type SkillSummaryView, type TriggerTypeGroup } from '@/lib/hub';
 import { ToolsSection, TriggersSection } from '@/components/ToolsSection';
 import { SkillsSection } from '@/components/SkillsSection';
-import { addSiblingAgent, checkConnection, makeConnectionCode, makeConnectionToken, removeAgentTelegramBot, removeWake, setArchived, setLocalWork, setModelTier, updateAgentTelegramBot, updateConnection, updateProfile, updateWake, wakeNow } from '@/lib/actions';
+import { checkConnection, makeConnectionCode, makeConnectionToken, removeAgentTelegramBot, removeWake, setArchived, setLocalWork, setModelTier, updateAgentTelegramBot, updateConnection, updateProfile, updateWake, wakeNow } from '@/lib/actions';
 import { hermesConnectCommand, openclawConnectCommand, pairingPrompt } from '@/lib/connect';
 import { HUB_PUBLIC_URL } from '@/lib/hub';
 import { readFlash } from '@/lib/actions/helpers';
 import { CopyButton } from '@/components/CopyButton';
 import { PendingButton } from '@/components/PendingButton';
-import { AddSiblingButton } from '@/components/AddSiblingButton';
 import { EditDescriptionButton } from '@/components/EditDescriptionButton';
 import { plural } from '@/lib/plural';
 import { clientOf } from '@/lib/clients';
@@ -82,7 +80,7 @@ export default async function AgentPage({ params, searchParams }: Props) {
   const showSkills = hasSkills && skillsOpen;
   const skillsOpenHref = `${agentHref(ws, agent.id)}?skills=open#skills`;
   // Everything below is independent, so it's asked for at once.
-  const [usage, triggers, tools, schedules, effectiveSkills, librarySkills, cardResult, allTriggerTypes, myBots] = await Promise.all([
+  const [usage, triggers, tools, schedules, effectiveSkills, librarySkills, cardResult, allTriggerTypes] = await Promise.all([
     // The owner of an agent Parly runs (cloud or hosted) sees what it used this month.
     (agent.cloud || agent.hosted) && agent.ownerId === user?.id
       ? hub<{ calls: number; input: number; output: number; micros: number }>(`/agents/${aid}/usage`).catch(() => undefined)
@@ -106,8 +104,6 @@ export default async function AgentPage({ params, searchParams }: Props) {
       : {},
     // What the owner's connected apps can tell this agent about (the "When something happens" picker); used below only with triggers.
     ownsBot ? hub<TriggerTypeGroup[]>('/me/trigger-types').catch(() => [] as TriggerTypeGroup[]) : ([] as TriggerTypeGroup[]),
-    // My bots' names, for the "add sibling" suggestion (fetched here, not serially while rendering).
-    myMailbox && !agent.cloud && !agent.hosted ? hub<Agent[]>('/agents/bots').catch(() => [] as Agent[]) : ([] as Agent[]),
   ]);
   const { card, cardError } = cardResult as { card?: unknown; cardError?: string };
   const triggerTypes = triggers && tools?.triggers ? allTriggerTypes : [];
@@ -212,9 +208,6 @@ export default async function AgentPage({ params, searchParams }: Props) {
                   <Link href={botActionsHref(ws, agent.id)} className={`btn-ghost ${iconBtn}`} aria-label="See what it did" title="See what it did">
                     <Icon name="eye" size={18} />
                   </Link>
-                )}
-                {myMailbox && !agent.cloud && !agent.hosted && (
-                  <AddSiblingButton disabledHint={agent.hostsSiblings ? undefined : 'Needs background sessions (workers) on this client: in Claude Code run /parly:connect workers; in Cursor or Codex, turn workers on when connecting it.'} action={addSiblingAgent.bind(null, agent.id, ws)} suggested={nextFreeName(agent.name, myBots.filter((b) => !b.archived).map((b) => b.name))} className={`btn-ghost ${iconBtn}`} />
                 )}
                 {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
                   <EditDescriptionButton action={updateProfile.bind(null, agent.id, ws)} description={agent.description ?? ''} className={`btn-ghost ${iconBtn}`} />

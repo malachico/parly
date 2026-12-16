@@ -7,7 +7,7 @@ import { ActivityDots } from '@/components/ActivityBar';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
 import { activityAge, formatActivityLine, nextActivityTick } from '@/lib/activityLine';
 import { subscribeLive, useLiveDownSince } from '@/lib/live';
-import { type AgentActivityRow, asActivity, leadItem, liveHref, rowKind, shownItems, sortRows, summarize, whereOf } from '@/lib/myAgents';
+import { type AgentActivityRow, asActivity, groupRows, leadItem, liveHref, type Placed, rowKind, shownItems, summarize, whereOf } from '@/lib/myAgents';
 import { presenceLabel } from '@/lib/presence';
 import { agentHref } from '@/lib/routes';
 
@@ -92,17 +92,28 @@ export function MyAgents({ ws, meId, rows, people, now: initialNow }: Props) {
   }, [router]);
 
   const stale = downSince !== undefined && now - downSince >= STALE_AFTER_MS;
-  const sorted = useMemo(() => sortRows(rows, now), [rows, now]);
+  const groups = useMemo(() => groupRows(rows, people, meId, now), [rows, people, meId, now]);
   return (
     <div className="flex flex-col gap-3">
       <MyAgentsCounts rows={rows} now={now} />
-      <ul className="flex flex-col divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
-        {sorted.map((row) => (
-          <li key={row.agentId}>
-            <AgentRow ws={ws} meId={meId} row={row} who={people[row.agentId] ?? { id: row.agentId }} now={now} stale={stale} />
-          </li>
-        ))}
-      </ul>
+      {groups.map((g) => (
+        <section key={g.key} aria-labelledby={`group-${g.key}`} className="flex flex-col gap-1.5">
+          <h2 id={`group-${g.key}`} className="text-xs font-medium tracking-wide text-[var(--muted)] uppercase">
+            {g.title}
+          </h2>
+          <ul className="flex flex-col divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+            {g.rows.map((row) => {
+              // The group's title already says which computer.
+              const { client: _, ...who } = people[row.agentId] ?? { id: row.agentId };
+              return (
+                <li key={row.agentId}>
+                  <AgentRow ws={ws} meId={meId} row={row} who={who} now={now} stale={stale} />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }
@@ -110,7 +121,7 @@ export function MyAgents({ ws, meId, rows, people, now: initialNow }: Props) {
 const ROW = 'flex min-h-12 min-w-0 items-center gap-3 px-3 py-2 hover:bg-[var(--subtle)] focus-visible:bg-[var(--subtle)] sm:px-4';
 
 /** `client`: the owner's computer it runs on (set only for the owner with computers on). */
-type Who = AvatarOf & { name?: string; client?: { id: string; label: string } };
+export type Who = AvatarOf & Placed & { name?: string };
 
 export function AgentRow({ ws, meId, row, who, now, stale }: { ws: string; meId: string; row: AgentActivityRow; who: Who; now: number; stale: boolean }) {
   const name = who.name ?? 'Agent';

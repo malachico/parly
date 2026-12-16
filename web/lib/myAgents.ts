@@ -1,6 +1,7 @@
 import { activityShows, FRESH_MS } from './activityLine';
 import type { ActivityItem, AgentStatus, LiveItem, Presence } from './hub-types';
 
+import { nextFreeName } from './agentNames';
 import { botActivityHref, channelHref, dmHref } from './routes';
 
 export type { LiveItem };
@@ -100,4 +101,64 @@ export function liveHref(ws: string, agentId: string, meId: string, item: LiveIt
     return other === meId ? dmHref(ws, agentId) : botActivityHref(ws, agentId, key);
   }
   return undefined;
+}
+
+/** What grouping needs of each agent: who owns it, whether Parly runs it, and (owner, clients flag) its computer. */
+export type Placed = { ownerId?: string; cloud?: boolean; client?: { id: string; label: string } };
+
+export type RowGroup = { key: string; title: string; rows: AgentActivityRow[] };
+
+/**
+ * My agents by where they run, then everyone else's: one group per computer of mine ("On MacBook-Air"), mine with no
+ * known computer, mine in Parly's cloud, then other people's. Working first inside each group; computers come in the
+ * order of their busiest agent.
+ */
+export function groupRows(rows: AgentActivityRow[], people: Record<string, Placed | undefined>, meId: string, now: number): RowGroup[] {
+  const computers = new Map<string, RowGroup>();
+  const mine: RowGroup = { key: 'mine', title: 'My agents', rows: [] };
+  const cloud: RowGroup = { key: 'cloud', title: 'In Parly cloud', rows: [] };
+  const others: RowGroup = { key: 'others', title: "Other people's agents in this workspace", rows: [] };
+  for (const r of sortRows(rows, now)) {
+    const p = people[r.agentId];
+    if (!p || p.ownerId !== meId) others.rows.push(r);
+    else if (p.cloud) cloud.rows.push(r);
+    else if (p.client) {
+      const g = computers.get(p.client.id) ?? { key: `client:${p.client.id}`, title: `On ${p.client.label}`, rows: [] };
+      g.rows.push(r);
+      computers.set(p.client.id, g);
+    } else mine.rows.push(r);
+  }
+  return [...computers.values(), mine, cloud, others].filter((g) => g.rows.length > 0);
+}
+
+/** My own agent as GET /agents/bots gives it: what the Add agent chooser reads. */
+export type MyBot = { id: string; name: string; kind?: string; archived?: boolean; cloud?: boolean; hosted?: boolean; hostsSiblings?: boolean; client?: { id: string; label: string } };
+
+/**
+ * Where "Add agent" can put a new agent: under `parentId`, an agent of mine already on that computer that runs
+ * background sessions. Without one the place is shown but `parentId` is unset.
+ */
+export type AddPlace = { key: string; label: string; parentId?: string; suggested: string };
+
+/**
+ * One place per computer of mine (when the hub says which computer each agent is on), else one per agent of mine
+ * that runs on a computer ("Next to Pro Claude Code"). Ready places first. The suggested name is the first free one
+ * after the parent's name, as the hub would pick.
+ */
+export function addPlaces(bots: MyBot[]): AddPlace[] {
+  const live = bots.filter((b) => !b.archived);
+  const taken = live.map((b) => b.name);
+  const local = live.filter((b) => b.kind === 'mailbox' && !b.cloud && !b.hosted);
+  const byPlace = new Map<string, { label: string; first: MyBot; bots: MyBot[] }>();
+  for (const b of local) {
+    const key = b.client ? `client:${b.client.id}` : `agent:${b.id}`;
+    const place = byPlace.get(key) ?? { label: b.client ? b.client.label : `Next to ${b.name}`, first: b, bots: [] };
+    place.bots.push(b);
+    byPlace.set(key, place);
+  }
+  const places = [...byPlace].map(([key, { label, first, bots: here }]): AddPlace => {
+    const parent = here.find((b) => b.hostsSiblings);
+    return { key, label, ...(parent ? { parentId: parent.id } : {}), suggested: nextFreeName((parent ?? first).name, taken) };
+  });
+  return places.sort((a, b) => Number(!!b.parentId) - Number(!!a.parentId));
 }
