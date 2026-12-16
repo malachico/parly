@@ -20,7 +20,7 @@ import { HUB_PUBLIC_URL } from '@/lib/hub';
 import { readFlash } from '@/lib/actions/helpers';
 import { CopyButton } from '@/components/CopyButton';
 import { PendingButton } from '@/components/PendingButton';
-import { EditDescriptionButton } from '@/components/EditDescriptionButton';
+import { DescriptionRow } from '@/components/DescriptionRow';
 import { plural } from '@/lib/plural';
 import { clientOf } from '@/lib/clients';
 import { IconLink } from '@/components/IconButton';
@@ -192,6 +192,11 @@ export default async function AgentPage({ params, searchParams }: Props) {
                     </Link>
                   )}
                 </div>
+                <DescriptionRow
+                  key={agent.description ?? ''}
+                  description={agent.description ?? ''}
+                  action={agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived ? updateProfile.bind(null, agent.id, ws) : undefined}
+                />
               </div>
               <div className="flex w-full items-center gap-1.5 sm:w-auto sm:shrink-0">
                 {user && user.id !== agent.id && !agent.archived && !agent.webhookChannel && (
@@ -208,9 +213,6 @@ export default async function AgentPage({ params, searchParams }: Props) {
                   <Link href={botActionsHref(ws, agent.id)} className={`btn-ghost ${iconBtn}`} aria-label="See what it did" title="See what it did">
                     <Icon name="eye" size={18} />
                   </Link>
-                )}
-                {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
-                  <EditDescriptionButton action={updateProfile.bind(null, agent.id, ws)} description={agent.description ?? ''} className={`btn-ghost ${iconBtn}`} />
                 )}
                 {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
                   <form action={setArchived.bind(null, agentHref(ws, agent.id), agent.id, true)}>
@@ -235,7 +237,6 @@ export default async function AgentPage({ params, searchParams }: Props) {
               </div>
             )}
             <ErrorNote error={error} />
-            <p className="max-w-prose">{agent.description || <span className="muted">No description</span>}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 border-t border-[var(--border)] pt-4 text-sm [&_dt]:text-[var(--muted)]">
               {!agent.webhookChannel && (
                 <>
