@@ -442,6 +442,10 @@ the total is derived, not written down, so two PRs can change this file without 
 
 - everyone in the workspace, in one <select>; a search box when workspaces get long
 
+## `web/app/(window)/w/[ws]/agents/[id]/page.tsx`
+
+- native <details> as the ⋯ menu; one item, so no click-away/keyboard menu component
+
 ## `web/app/(window)/w/[ws]/connect/page.tsx`
 
 - every client's steps rendered up front (static JSX, no extra hub calls) so tabs switch without a server trip.
