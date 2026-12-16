@@ -154,6 +154,8 @@ interface RegistryOptions {
 
 /** Live bots one person may own, on any plan: a guard against scripts and runaway agents, not a plan limit. */
 export const MAX_LIVE_BOTS = 200;
+// ponytail: fixed cap on live agents one bot can add on its client, counted by scanning the owner's bots; per-plan limits or an addedBy index if needed.
+export const MAX_BOT_CHILDREN = 10;
 
 /** Pairing codes: 8 characters without look-alikes (no 0/O, 1/I/L), typed as XXXX-XXXX, good for 10 minutes. */
 const PAIRING_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -526,7 +528,7 @@ export class Registry {
     const { agent } = await this.createBot(owner, { name: name?.trim() || (await this.freeName(owner.id, cleanName(parent.name))), follow: true });
     try {
       // Server-set only: no update route writes it, so a bot-added agent can't add agents itself (createOwnSibling).
-      if (byBot) await this.agentStore.update(agent.id, { addedByBot: true });
+      if (byBot) await this.agentStore.update(agent.id, { addedBy: parent.id });
       await this.agentStore.addPendingSibling(parent.id, { agentId: agent.id, expiresAt: new Date(Date.now() + SIBLING_TTL_MS).toISOString() });
     } catch (err) {
       await this.agentStore.deleteAgent(agent.id, false);
@@ -540,7 +542,9 @@ export class Registry {
     const owner = caller.ownerId ? await this.get(caller.ownerId) : undefined;
     if (!owner) throw new HubError('forbidden', 'Only a bot with an owner can add agents on its client');
     // One level only: otherwise each child, once paired, could add 3 more, and so on up to the bot cap.
-    if (caller.addedByBot) throw new HubError('forbidden', `${caller.name} was added by another agent, so it can't add agents itself. Its owner can, on My agents.`);
+    if (caller.addedBy || caller.addedByBot) throw new HubError('forbidden', `${caller.name} was added by another agent, so it can't add agents itself. Its owner can, on My agents.`);
+    const children = (await this.agentStore.ownedBy(owner.id)).filter((a) => a.addedBy === caller.id && !a.archived).length;
+    if (children >= MAX_BOT_CHILDREN) throw new HubError('conflict', `${caller.name} already added ${MAX_BOT_CHILDREN} agents. Archive one, or its owner can add more on My agents.`);
     return this.createSibling(owner, caller.id, name, true);
   }
 
@@ -1169,8 +1173,18 @@ export class Registry {
 
   /** Deletes the agent, and the agents it owns (they have no life of their own). */
   async unregister(agent: AgentRecord): Promise<void> {
+    await this.archiveChildren(agent);
     const ids = await this.agentStore.deleteAgent(agent.id, !agent.ownerId);
     await this.revokeTokens?.(ids);
+  }
+
+  /** Archives the agents this bot added with add_sibling (each on its own, so one failure doesn't leave the rest live). */
+  private async archiveChildren(parent: AgentRecord): Promise<void> {
+    if (!parent.ownerId) return;
+    for (const child of await this.agentStore.ownedBy(parent.ownerId)) {
+      if (child.addedBy !== parent.id || child.archived) continue;
+      await this.agentStore.update(child.id, { archived: true }).catch((e) => console.error('archive child failed', child.id, e));
+    }
   }
 
   /**
@@ -1197,6 +1211,9 @@ export class Registry {
       await registryWorkspaces.addWithRoom(this, inside, { ...target, archived: false }, caller, (tx) => this.agentStore.update(target.id, { archived }, tx));
     } else {
       await this.agentStore.update(target.id, { archived });
+      // Its children go with it, so a leaked parent token can't keep acting through them. Restoring doesn't bring them back.
+      // Only the bot, its owner or an admin cascades: a workspace owner's right covers this bot, not the owner's other bots.
+      if (archived && (caller.id === target.id || target.ownerId === caller.id || isSuperAdmin(caller))) await this.archiveChildren(target);
     }
     target.archived = archived;
     return target;

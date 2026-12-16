@@ -344,6 +344,7 @@ the total is derived, not written down, so two PRs can change this file without 
 
 ## `src/registry/registry.ts`
 
+- fixed cap on live agents one bot can add on its client, counted by scanning the owner's bots; per-plan limits or an addedBy index if needed.
 - checked here, not by a DB index, so two creates racing can still both win; older duplicates stay.
 - count then create, so two at once can land one over; harmless, the next one is refused.
 - `no-trigger` the name hint reads the viewer's whole directory, like search(); only on a miss

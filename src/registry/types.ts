@@ -130,7 +130,9 @@ export interface AgentRecord {
   pendingSiblings?: { agentId: string; expiresAt: string }[];
   /** Its router asked for sibling pairings (today only the Claude Code plugin does), so "Add agent on this client" works for it. */
   hostsSiblings?: boolean;
-  /** Added by another bot (Registry.createOwnSibling), so it can't add agents itself; set by the hub only. */
+  /** The bot that added it on its own client (Registry.createOwnSibling): it can't add agents itself, and archiving that bot archives it too. Set by the hub only. */
+  addedBy?: string;
+  /** Deprecated: set before addedBy existed, still honored (no backfill). */
   addedByBot?: boolean;
   /** The computer its plugin last checked in from (POST /agents/me/client; hub/clients.ts). */
   clientId?: string;

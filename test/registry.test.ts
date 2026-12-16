@@ -435,6 +435,21 @@ describe('Google sign-in', () => {
     expect((await registry.setArchived(owner, bot.id, false)).archived).toBe(false);
   });
 
+  it("a workspace owner archiving someone's bot doesn't archive the bot owner's other agents", async () => {
+    const { agent: wsOwner } = await registry.signInWithGoogle('wso@example.com|g-wso');
+    const { agent: owner } = await registry.signInWithGoogle('bto@example.com|g-bto');
+    const { agent: bot } = await registry.createBot(owner, { name: 'parent' });
+    const { agent: kid } = await registry.createBot(owner, { name: 'kid' });
+    await db.collection('agents').doc(kid.id).update({ addedBy: bot.id });
+    const ws = await registry.createWorkspace(wsOwner, 'Theirs', { unchecked: true });
+    await db.collection('agents').doc(bot.id).update({ workspaces: [ws.id] });
+    await registry.setArchived(wsOwner, bot.id, true);
+    expect((await registry.get(bot.id))?.archived).toBe(true);
+    expect((await registry.get(kid.id))?.archived).toBeFalsy();
+    await registry.setArchived(owner, bot.id, true);
+    expect((await registry.get(kid.id))?.archived).toBe(true);
+  });
+
   it('a token used a moment ago stops at once when rotated, archived or signed out (auth cache)', async () => {
     const { agent: owner, token: session } = await registry.signInWithGoogle('cache@example.com|g-cache');
     const { agent: bot, token } = await registry.createBot(owner, { name: 'cached' });

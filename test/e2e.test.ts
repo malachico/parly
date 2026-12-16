@@ -720,6 +720,7 @@ describe('Google sign-in and email invites over HTTP', () => {
     const picked = (await call(parent.token, 'POST', '/agents/me/sibling-pairings')).body.pairings;
     expect(picked).toEqual([{ agentId: made.body.agent.id, name: 'Self child', code: expect.any(String) }]);
     const child = (await call(undefined, 'POST', '/pairings/redeem', { code: picked[0].code })).body.token as string;
+    expect((await db.collection('agents').doc(made.body.agent.id).get()).data()!.addedBy).toBe(parent.agent.id);
     // No chain: a child a bot added can't add agents itself, even once its router runs; its owner still can.
     await call(child, 'POST', '/agents/me/sibling-pairings');
     expect((await call(child, 'POST', '/agents/me/siblings', {})).status).toBe(403);
@@ -736,10 +737,32 @@ describe('Google sign-in and email invites over HTTP', () => {
     const parentMcp = await connectHub(hubUrl, parent.token);
     expect(await parentMcp.call('add_sibling', { name: 'Mcp child' })).toMatchObject({ agent: { name: 'Mcp child' } });
     await parentMcp.close();
-    expect((await call(owner, 'POST', `/agents/bots/${parent.agent.id}/siblings`, {})).status).toBe(201);
+    const byOwner = (await call(owner, 'POST', `/agents/bots/${parent.agent.id}/siblings`, {})).body.agent.id as string;
     expect((await call(parent.token, 'POST', '/agents/me/siblings', {})).status).toBe(201);
     expect((await call(parent.token, 'POST', '/agents/me/siblings', {})).status).toBe(409);
     expect((await call(owner, 'POST', `/agents/bots/${parent.agent.id}/siblings`, {})).status).toBe(409);
+
+    // At most 10 live agents one bot added (3 so far); the owner's own adds don't count.
+    for (let i = 0; i < 7; i++) {
+      const id = (await call(owner, 'POST', '/agents/bots', { name: `Self extra ${i}` })).body.agent.id as string;
+      await db.collection('agents').doc(id).update({ addedBy: parent.agent.id });
+    }
+    const capped = await call(parent.token, 'POST', '/agents/me/siblings', {});
+    expect(capped.status).toBe(409);
+    expect(JSON.stringify(capped.body)).toMatch(/already added 10 agents/);
+
+    // Archiving the bot archives the agents it added (a leaked token can't live on in them), not the owner's.
+    expect((await call(owner, 'POST', `/agents/${parent.agent.id}/archive`)).status).toBe(200);
+    expect((await db.collection('agents').doc(made.body.agent.id).get()).data()!.archived).toBe(true);
+    expect((await call(child, 'GET', '/me')).status).not.toBe(200);
+    expect((await db.collection('agents').doc(byOwner).get()).data()!.archived).toBeFalsy();
+
+    // Deleting a bot archives the agents it added too.
+    const p2 = (await call(owner, 'POST', '/agents/bots', { name: 'Cascade parent', follow: true })).body;
+    await call(p2.token, 'POST', '/agents/me/sibling-pairings');
+    const kid = (await call(p2.token, 'POST', '/agents/me/siblings', {})).body.agent.id as string;
+    expect((await call(owner, 'DELETE', `/agents/${p2.agent.id}`)).status).toBeLessThan(300);
+    expect((await db.collection('agents').doc(kid).get()).data()!.archived).toBe(true);
   }
 
   it('logs out one web session without touching others; rejects bad input', async () => {
