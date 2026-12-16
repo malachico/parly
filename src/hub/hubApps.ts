@@ -1,4 +1,5 @@
-import { dmKey } from '../chat/chat.js';
+import { dmKey, parseKey } from '../chat/chat.js';
+import { CREDIT_MICROS } from '../billing/billing.js';
 import { HubError } from '../lib/errors.js';
 import { isPublicWorkspace, type AgentRecord } from '../registry/types.js';
 import { appsOf, hasGitHubToolkit, pick, useAppTool, writeApps } from './cloudTools.js';
@@ -177,6 +178,13 @@ async function identity(hub: HubService, ownerId: string, toolkit: string, accou
   return out?.ok && typeof email === 'string' && email ? email : undefined;
 }
 
+/** The workspace a conversation bills: a DM's billingWsId, a channel's workspace; never a room workspace (as app.ts workspaceOf). */
+async function billingWorkspace(hub: HubService, conversationId: string): Promise<string | undefined> {
+  const key = parseKey(conversationId);
+  const wsId = key.kind === 'dm' ? (await hub.chat.store.conversation(conversationId))?.billingWsId : (await hub.registry.channelDoc(key.channelId))?.workspaceId;
+  return wsId && !(await hub.registry.workspaceDoc(wsId))?.room ? wsId : undefined;
+}
+
 /**
  * find_tools / run_tool for a computer agent (Parly MCP): the same apps as a cloud agent's, used as its owner on the
  * hub, so no token ever reaches its computer. Nothing connected yet: the link to send its owner.
@@ -214,14 +222,24 @@ export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_t
     };
   }
   const owner = agent.ownerId ?? agent.id;
-  const out = (await useAppTool(hub.composio, owner, composioApps, write, name, args, hub.llm, await hub.llm.payerOf(agent), hub.appAccounts)) as { ok?: boolean };
+  // Where it is working (its live activity), else its DM with its owner.
+  const live = name === 'run_tool' ? ((await hub.chat.activity?.ofAgent(agent.id, { freshOnly: true }).catch(() => [])) ?? []) : [];
+  const conversationId = live[0]?.conversationId ?? dmKey(agent.ownerId!, agent.id);
+  // Seat plans: a run bills that conversation's workspace, never a person (pricing §3/§9); no billable workspace = refused (fail closed).
+  let credits: Parameters<typeof useAppTool>[6] = hub.llm;
+  if (name === 'run_tool' && hub.registry.plans) {
+    const wsId = await billingWorkspace(hub, conversationId);
+    // ponytail: a self-hosted agent's own DM has no paying workspace (pricing §9), so it is refused; fall back to its last channel if that bites.
+    if (!wsId) return { ok: false, error: 'Apps run in a channel of a workspace, or in a DM that a workspace pays for.' };
+    if (await hub.llm.store.wsBlocked(wsId))
+      return { ok: false, error: "This workspace's Parly credits are used up, so apps are paused until it upgrades, tops up or the month renews." };
+    credits = { hasCredits: async () => true, charge: (_payer, c) => hub.llm.store.spendWs(wsId, Math.round(c * CREDIT_MICROS), undefined, undefined, agent.id) };
+  }
+  const out = (await useAppTool(hub.composio, owner, composioApps, write, name, args, credits, await hub.llm.payerOf(agent), hub.appAccounts)) as { ok?: boolean };
   // What it ran shows in its day, as a cloud agent's does.
   if (name === 'run_tool') {
     const app = toolkitOf(String(args.tool ?? ''), composioApps);
     if (app) await hub.toolUsage.record(agent.ownerId!, agent.id, app, String(args.tool), out.ok !== false).catch((err) => console.error('tool use', err));
-    // Where it was working when it ran it (its live activity), else its DM with its owner.
-    const live = (await hub.chat.activity?.ofAgent(agent.id, { freshOnly: true }).catch(() => [])) ?? [];
-    const conversationId = live[0]?.conversationId ?? dmKey(agent.ownerId!, agent.id);
     await hub.registry
       .logActivity(agent.id, { text: `${out.ok === false ? 'Tried' : 'Ran'} ${String(args.tool ?? 'a tool')}`, at: new Date().toISOString(), conversationId })
       .catch((err) => console.error('tool log', err));
@@ -255,7 +273,7 @@ async function findComputerAgentTools(
   if (wanted === 'github' || !composioApps.length || !hub.composio) {
     return { ok: true, tools: ghTools };
   }
-  const composioRes = (await useAppTool(hub.composio, agent.ownerId ?? agent.id, composioApps, write, 'find_tools', args, hub.llm, await hub.llm.payerOf(agent))) as {
+  const composioRes = (await useAppTool(hub.composio, agent.ownerId ?? agent.id, composioApps, write, 'find_tools', args)) as {
     ok?: boolean;
     tools?: unknown[];
     error?: string;

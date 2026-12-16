@@ -217,6 +217,7 @@ the total is derived, not written down, so two PRs can change this file without 
 ## `src/hub/hubApps.ts`
 
 - Composio has no displayName for some apps (Reddit, Google Analytics); they keep "<App>".
+- a self-hosted agent's own DM has no paying workspace (pricing §9), so it is refused; fall back to its last channel if that bites.
 
 ## `src/hub/hubService.ts`
 

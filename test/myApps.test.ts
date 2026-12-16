@@ -1,5 +1,6 @@
 import { CREDIT_MICROS } from '../src/lib/plans.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { dmKey } from '../src/chat/chat.js';
 import { createApp } from '../src/app.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
@@ -14,6 +15,8 @@ describe('your apps, from the apps side', () => {
       return Response.json({ items: [] });
     }) as typeof fetch;
     const { hub } = createApp({ db: testDb(), config: testConfig({ composioApiKey: 'ak_test', cloudAgents: { model: 'm', project: 'p', location: 'global', prices: { input: 2, output: 12 } } }), composioFetch, cloudToken: async () => 't' });
+    // Legacy (no seat plans): the owner pays. cloudAgents in the config turns plans on.
+    (hub.registry as { plans: boolean }).plans = false;
     const person = await testPerson(hub.registry, 'Yael');
     const { agent: tool } = await hub.registry.createBot(person, { name: 'MyCodex' });
     const { agent: idle } = await hub.registry.createBot(person, { name: 'Idle' });
@@ -45,5 +48,45 @@ describe('your apps, from the apps side', () => {
     expect((await hub.llm.balance(person.id)).spentMicros).toBe(2 * CREDIT_MICROS / 10);
     await hub.llm.charge(person.id, 1_000_000);
     expect(await hub.appTool((await hub.registry.get(tool.id))!, 'run_tool', { tool: 'LINEAR_LIST_ISSUES', arguments: {} })).toMatchObject({ ok: false, error: expect.stringMatching(/credits .* used up/) });
+  });
+});
+
+describe('app runs on seat plans', () => {
+  it('bill the conversation workspace, never the person; no workspace or a blocked one refuses', async () => {
+    const composioFetch = (async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/connected_accounts')) return Response.json({ items: [{ id: 'ca_lin', status: 'ACTIVE', toolkit: { slug: 'linear' } }] });
+      if (u.pathname.endsWith('/tools/LINEAR_LIST_ISSUES')) return Response.json({ slug: 'LINEAR_LIST_ISSUES', description: 'List issues' });
+      if (u.pathname.endsWith('/tools/execute/LINEAR_LIST_ISSUES')) return Response.json({ successful: true, data: { items: [] } });
+      return Response.json({ items: [] });
+    }) as typeof fetch;
+    const db = testDb();
+    const { hub } = createApp({ db, config: testConfig({ composioApiKey: 'ak_test', cloudAgents: { model: 'm', project: 'p', location: 'global', prices: { input: 2, output: 12 } } }), composioFetch, cloudToken: async () => 't' });
+    const person = await testPerson(hub.registry, 'Yael');
+    const ws = await hub.registry.createWorkspace(person, 'team');
+    const { agent } = await hub.registry.createBot(person, { name: 'MyCodex' });
+    await hub.setAgentTools(person, agent.id, { toolkits: ['linear'], write: [] });
+    const run = async () => hub.appTool((await hub.registry.get(agent.id))!, 'run_tool', { tool: 'LINEAR_LIST_ISSUES', arguments: {} });
+    const spend = vi.spyOn(hub.llm.store, 'spendWs');
+
+    // No billable workspace for its DM → refused, nothing charged.
+    expect(await run()).toMatchObject({ ok: false, error: expect.stringMatching(/Apps run in a channel/) });
+    expect(spend).not.toHaveBeenCalled();
+
+    await db.collection('conversations').doc(dmKey(person.id, agent.id)).set({ billingWsId: ws.id }, { merge: true });
+    expect(await run()).toMatchObject({ ok: true });
+    expect(spend).toHaveBeenCalledWith(ws.id, CREDIT_MICROS / 10, undefined, undefined, agent.id);
+    expect((await hub.llm.balance(person.id)).spentMicros).toBe(0);
+
+    // Live in a channel → that channel's workspace pays.
+    const channel = await hub.registry.createChannel(person, ws.id, 'apps-here');
+    const ofAgent = vi.spyOn(hub.chat.activity!, 'ofAgent').mockResolvedValue([{ conversationId: `channel:${channel.id}` } as never]);
+    expect(await run()).toMatchObject({ ok: true });
+    expect(spend).toHaveBeenLastCalledWith(ws.id, CREDIT_MICROS / 10, undefined, undefined, agent.id);
+    ofAgent.mockRestore();
+
+    vi.spyOn(hub.llm.store, 'wsBlocked').mockResolvedValue(true);
+    expect(await run()).toMatchObject({ ok: false, error: expect.stringMatching(/workspace's Parly credits/) });
+    expect(spend).toHaveBeenCalledTimes(2);
   });
 });
