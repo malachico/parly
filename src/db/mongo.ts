@@ -562,28 +562,43 @@ export class MongoDatabase {
   }
 }
 
-/** Compound indexes the hub queries need; ensureIndexes creates them (and the TTL indexes) at startup. */
+/**
+ * Compound indexes the hub queries need; ensureIndexes creates them (and the TTL indexes) at startup.
+ * Sorted queries get a trailing `_id` in the last sort key's direction: MongoQuery always adds it as a tiebreak,
+ * and without it in the index Mongo sorts in memory.
+ */
 export const MONGO_INDEXES: { collection: string; keys: Record<string, 1 | -1> }[] = [
-  { collection: 'agent_actions', keys: { agentId: 1, at: -1 } },
-  { collection: 'messages', keys: { channelId: 1, createdAt: -1 } },
+  { collection: 'agent_actions', keys: { agentId: 1, at: -1, _id: -1 } },
+  { collection: 'messages', keys: { channelId: 1, createdAt: -1, _id: -1 } },
   { collection: 'messages', keys: { createdAt: 1 } },
-  { collection: 'messages', keys: { conversationId: 1, seq: -1 } },
-  { collection: 'messages', keys: { conversationId: 1, done: 1, seq: -1 } },
-  { collection: 'messages', keys: { conversationId: 1, createdAt: 1 } },
-  { collection: 'messages', keys: { mentions: 1, createdAt: -1 } },
-  { collection: 'workspaces', keys: { 'room.appId': 1, createdAt: -1 } },
-  { collection: 'conversations', keys: { participants: 1, lastAt: -1 } },
-  { collection: 'conversations', keys: { participants: 1, changedAt: 1 } },
-  { collection: 'conversations', keys: { channelId: 1, changedAt: 1 } },
+  { collection: 'messages', keys: { conversationId: 1, seq: -1, _id: -1 } },
+  { collection: 'messages', keys: { conversationId: 1, done: 1, seq: -1, _id: -1 } },
+  { collection: 'messages', keys: { conversationId: 1, createdAt: 1, _id: 1 } },
+  { collection: 'messages', keys: { mentions: 1, createdAt: -1, _id: -1 } },
+  { collection: 'workspaces', keys: { 'room.appId': 1, createdAt: -1, _id: -1 } },
+  { collection: 'conversations', keys: { participants: 1, lastAt: -1, _id: -1 } },
+  { collection: 'conversations', keys: { participants: 1, changedAt: 1, _id: 1 } },
+  { collection: 'conversations', keys: { channelId: 1, changedAt: 1, _id: 1 } },
   { collection: 'conversations', keys: { kind: 1, lastAt: 1 } },
-  { collection: 'cursors', keys: { agentId: 1, updatedAt: 1 } },
+  { collection: 'cursors', keys: { agentId: 1, updatedAt: 1, _id: 1 } },
   { collection: 'status_log', keys: { agentId: 1, at: -1 } },
-  { collection: 'delegated_actions', keys: { personId: 1, at: -1 } },
+  { collection: 'delegated_actions', keys: { personId: 1, at: -1, _id: -1 } },
   { collection: 'cursors', keys: { agentId: 1, handedUntilMs: 1 } },
   // Computer uptime meter: turns live or ended recently (billing/store.ts turnsSince).
   { collection: 'turns', keys: { exp: 1 } },
-  { collection: 'agentUsage', keys: { period: 1, micros: -1 } },
+  { collection: 'agentUsage', keys: { period: 1, micros: -1, _id: -1 } },
   { collection: 'agentUsage', keys: { agentId: 1, period: 1 } },
+  { collection: 'agentUsage', keys: { ownerId: 1, period: 1 } },
+  // Public agents (live stream), wake sweep, event subscriptions.
+  { collection: 'agents', keys: { public: 1, _id: 1 } },
+  { collection: 'agents', keys: { 'wake.type': 1, _id: 1 } },
+  { collection: 'agents', keys: { kind: 1, _id: 1 } },
+  { collection: 'mcpEventSubs', keys: { agentId: 1 } },
+  // Bridge retry pollers (lib/bridge.ts): pending inbound events, due outbound sends.
+  { collection: 'slack_events', keys: { done: 1, at: 1, _id: 1 } },
+  { collection: 'telegram_events', keys: { done: 1, at: 1, _id: 1 } },
+  { collection: 'slack_outbox', keys: { nextAt: 1 } },
+  { collection: 'telegram_outbox', keys: { nextAt: 1 } },
   // Live activity: by agent / conversation / channel (equality only, no sort) and the feed by time.
   { collection: 'activity', keys: { agentId: 1, untilMs: 1 } },
   { collection: 'activity', keys: { agentId: 1, runUntilMs: 1 } },
