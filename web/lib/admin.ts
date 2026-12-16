@@ -91,7 +91,36 @@ export interface AdminLogEntry {
   detail?: string;
 }
 
+export type AccountFlag = 'new' | 'growing' | 'near_limit' | 'quiet' | 'grace_ends' | 'never_connected';
+type Problem = { count: number; items: { id: string; name: string }[] };
+
+/** GET /admin/dashboard: growth, usage and visibility for a 7/30/90-day range. */
+export interface Dashboard {
+  range: { days: number; internal: boolean; since: string; generatedAt: string };
+  growth: { newPeople: number; newWorkspaces: number; paying: number; mrrCents: number; signupsByWeek: { week: string; count: number }[]; funnel: { step: string; count: number }[] };
+  usage: { activePeople: number; activeWorkspaces: number; msgsPerDay: number; agentShare: number; llmCostUsd: number; llmPeriod: string; revenueUsd: number; msgsByDay: { day: string; count: number }[]; runtimes: Record<string, number> };
+  accounts: { id: string; name: string; plan: 'paid' | 'comp' | 'free'; people: number; agents: number; msgs7d: number; lastActive?: string; flags: AccountFlag[] }[];
+  accountsTotal: number;
+  problems: { failingEndpoints: Problem; oldPlugins: Problem; inGrace: Problem; hostedOver80: Problem; deliveryFailures24h: Problem };
+}
+
+/** GET /admin/workspaces/:id. */
+export interface AdminWorkspace {
+  id: string;
+  name: string;
+  createdAt: string;
+  ownerId: string;
+  ownerIds?: string[];
+  room?: string;
+  archived?: boolean;
+  public: boolean;
+  members: AdminRow[];
+  billing?: NonNullable<AdminAgent['workspaceList']>[number]['billing'];
+  messages: { last7d: number; last30d: number };
+}
+
 export const adminAgentHref = (id: string) => `/admin/agents/${encodeURIComponent(id)}`;
+export const adminWorkspaceHref = (id: string) => `/admin/workspaces/${encodeURIComponent(id)}`;
 
 /** GET from the admin API; a 404 (not an admin, or no such agent) is this site's 404 too. */
 export async function adminGet<T>(path: string, next: string): Promise<T> {

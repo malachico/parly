@@ -566,6 +566,7 @@ export class MongoDatabase {
 export const MONGO_INDEXES: { collection: string; keys: Record<string, 1 | -1> }[] = [
   { collection: 'agent_actions', keys: { agentId: 1, at: -1 } },
   { collection: 'messages', keys: { channelId: 1, createdAt: -1 } },
+  { collection: 'messages', keys: { createdAt: 1 } },
   { collection: 'messages', keys: { conversationId: 1, seq: -1 } },
   { collection: 'messages', keys: { conversationId: 1, done: 1, seq: -1 } },
   { collection: 'messages', keys: { conversationId: 1, createdAt: 1 } },

@@ -1,4 +1,4 @@
-import type { Database } from '../db/types.js';
+import { COLLECTIONS, type Database } from '../db/types.js';
 import type { NoticeMailer } from '../lib/mail.js';
 import type { HubService } from '../hub/hubService.js';
 import { HubError } from '../lib/errors.js';
@@ -10,6 +10,10 @@ import type { AgentRecord, WorkspaceRecord } from '../registry/types.js';
 import { AdminStore } from './store.js';
 import { FLAGS, isFlagKey, type FlagKey } from './flags.js';
 import { CREDIT_MICROS } from '../lib/plans.js';
+import { accountFlags, dayBuckets, funnel, isPaying, mrrCents, weekBuckets } from './dashboard.js';
+import { ANNUAL_SEAT_PRICE_CENTS, FREE_WS_CREDIT_MICROS, SEAT_PRICE_CENTS, periodOf, periodOfWs, type WorkspaceBilling } from '../billing/store.js';
+import { FREE_MEMBERS, takesSeat } from '../registry/workspaces.js';
+import { LATEST_PLUGIN } from '../lib/plugin.js';
 
 /**
  * The hub as a whole, for super admins: health, every agent, and a few actions on them.
@@ -88,6 +92,16 @@ function adminRow(a: AgentRecord) {
     channels: (a.channels ?? []).length,
   };
 }
+
+const DAY = 86_400_000;
+/** Most ids or names a dashboard problem lists (its count is the full number). */
+const PROBLEM_LIST = 10;
+type Named = { id: string; name: string };
+const problem = (items: Named[]) => ({ count: items.length, items: items.slice(0, PROBLEM_LIST) });
+
+/** Client kinds as the dashboard's "Where agents run" groups them. */
+const RUNTIME: Record<string, string> = { 'claude-code': 'claude-code', cursor: 'cursor', codex: 'codex', opencode: 'opencode', cline: 'cline', 'cline-cli': 'cline' };
+const newer = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true }) > 0;
 
 export class Admin {
   constructor(
@@ -312,6 +326,220 @@ export class Admin {
             },
           }
         : {}),
+    };
+  }
+
+  /**
+   * GET /admin/dashboard: growth, usage, every workspace and what is broken, over the last `days`. Counts only, never
+   * message text. `internal` leaves out super admins, their bots and the workspaces they own.
+   */
+  // ponytail: reads every agent, workspace, billing doc and client and the window's message counts per day, workspace and sender; move to a nightly rollup doc once that is slow
+  async dashboard(days = 30, internal = true, now = Date.now()) {
+    const since = now - days * DAY;
+    const window = now - (Math.max(days, 30) + 14) * DAY;
+    const period = periodOf(new Date(now));
+    const [agents, wsSnap, billSnap, clientSnap, msgRows, llmSnap, eventSnap, schedSnap] = await Promise.all([
+      this.hub.registry.list(),
+      this.db.collection(COLLECTIONS.workspaces).get(),
+      this.db.collection('billing').get(),
+      this.db.collection(COLLECTIONS.clients).get(),
+      this.db.execute(() =>
+        this.db.mongoDb
+          .collection(COLLECTIONS.messages)
+          .aggregate<{ _id: { day: string; ws?: string; from: string }; n: number }>([
+            { $match: { createdAt: { $gte: new Date(window) } } },
+            { $group: { _id: { day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, ws: '$workspaceId', from: '$fromId' }, n: { $sum: 1 } } },
+          ])
+          .toArray(),
+      ),
+      this.db.collection('agentUsage').where('period', '==', period).get(),
+      this.db.collection('app_events').where('createdAt', '>=', new Date(now - DAY).toISOString()).get(),
+      this.db.collection(COLLECTIONS.schedules).get(),
+    ]);
+
+    const byId = new Map(agents.map((a) => [a.id, a]));
+    const staff = new Set(internal ? agents.filter((a) => a.kind === 'human' && isSuperAdmin(a)).map((a) => a.id) : []);
+    const isStaff = (id: string | undefined) => !!id && (staff.has(id) || staff.has(byId.get(id)?.ownerId ?? ''));
+    const live = agents.filter((a) => !a.archived && !isStaff(a.id));
+    const people = live.filter((a) => a.kind === 'human');
+    const bots = live.filter((a) => a.kind !== 'human');
+    const billing = new Map(billSnap.docs.map((d) => [d.id, d.data() as WorkspaceBilling]));
+    const workspaces = wsSnap.docs
+      .map((d) => ({ ...(d.data() as WorkspaceRecord), id: d.id }))
+      .filter((w) => !w.room && !w.archived && !isStaff(w.ownerId));
+    const wsIds = new Set(workspaces.map((w) => w.id));
+    const members = new Map<string, AgentRecord[]>(workspaces.map((w) => [w.id, []]));
+    for (const a of live) for (const w of a.workspaces ?? []) members.get(w)?.push(a);
+
+    // Message counts: dropped when sent in a left-out workspace or, outside workspaces, by staff.
+    const msgs = msgRows.filter((r) => (r._id.ws ? wsIds.has(r._id.ws) : !isStaff(r._id.from)));
+    const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+    const [d7, d14, dRange] = [day(now - 6 * DAY), day(now - 13 * DAY), day(since + DAY)];
+    const inRange = msgs.filter((r) => r._id.day >= dRange);
+    const total = inRange.reduce((n, r) => n + r.n, 0);
+    const human = inRange.reduce((n, r) => n + (byId.get(r._id.from)?.kind === 'human' ? r.n : 0), 0);
+    const perWs = new Map<string, { m7: number; p7: number; before: boolean; last?: string }>();
+    for (const r of msgs) {
+      if (!r._id.ws) continue;
+      const s = perWs.get(r._id.ws) ?? { m7: 0, p7: 0, before: false };
+      if (r._id.day >= d7) s.m7 += r.n;
+      else if (r._id.day >= d14) s.p7 += r.n;
+      if (r._id.day < d7) s.before = true;
+      if (!s.last || r._id.day > s.last) s.last = r._id.day;
+      perWs.set(r._id.ws, s);
+    }
+
+    // One read for every workspace's credit use and grant this period (doc ids as in BillingStore.wsState).
+    const periods = workspaces.map((w) => periodOfWs(billing.get(w.id), new Date(now)));
+    const credit = await this.db.getAll(
+      ...workspaces.flatMap((w, i) => [this.db.collection('usage').doc(`${w.id}_${periods[i]}`), this.db.collection('wsGrants').doc(`${w.id}|${periods[i]}`)]),
+    );
+    const cap = new Map(
+      workspaces.map((w, i) => {
+        const u = credit[2 * i]!.data() ?? {};
+        const g = credit[2 * i + 1]!.data() ?? {};
+        const b = billing.get(w.id);
+        const free = g.freeMicros ?? (b?.plan === 'paid' ? 0 : FREE_WS_CREDIT_MICROS);
+        return [w.id, { used: (u.micros as number) ?? 0, cap: free + (g.seatMicros ?? 0) + (g.provisionalMicros ?? 0) }];
+      }),
+    );
+
+    let mrr = 0;
+    const accounts = workspaces.map((w) => {
+      const b = billing.get(w.id);
+      const m = members.get(w.id)!;
+      const seated = m.filter((a) => takesSeat(w, a));
+      mrr += mrrCents(b, { person: seated.filter((a) => a.kind === 'human').length, agent: seated.filter((a) => a.kind !== 'human').length }, SEAT_PRICE_CENTS, ANNUAL_SEAT_PRICE_CENTS);
+      const s = perWs.get(w.id) ?? { m7: 0, p7: 0, before: false };
+      const c = cap.get(w.id)!;
+      const paying = isPaying(b);
+      const agentsIn = m.filter((a) => a.kind !== 'human').length;
+      return {
+        id: w.id,
+        name: w.name,
+        plan: paying ? 'paid' : b?.plan === 'paid' ? 'comp' : 'free',
+        people: m.length - agentsIn,
+        agents: agentsIn,
+        msgs7d: s.m7,
+        ...(s.last ? { lastActive: s.last } : {}),
+        flags: accountFlags(
+          { createdAt: w.createdAt, msgs7d: s.m7, msgsPrev7d: s.p7, activeBefore: s.before, seatsUsed: seated.length, seatsMax: b?.plan === 'paid' || !this.hub.registry.plans ? 0 : FREE_MEMBERS, usedMicros: c.used, capMicros: c.cap, graceUntil: b?.graceUntil, agents: agentsIn },
+          now,
+          days,
+        ),
+      };
+    });
+    accounts.sort((a, b) => b.msgs7d - a.msgs7d || (b.lastActive ?? '').localeCompare(a.lastActive ?? ''));
+
+    // Funnel: the people who signed up in range, step by step.
+    const cohort = people.filter((p) => Date.parse(p.createdAt) >= since);
+    const owners = new Set(bots.map((b) => b.ownerId));
+    const senders = new Set(msgs.map((r) => r._id.from));
+    const teamWs = new Set(workspaces.filter((w) => members.get(w.id)!.filter((a) => a.kind === 'human').length >= 2).map((w) => w.id));
+    const paidWs = new Set(workspaces.filter((w) => isPaying(billing.get(w.id))).map((w) => w.id));
+    const inAny = (p: AgentRecord, set: Set<string>) => (p.workspaces ?? []).some((w) => set.has(w));
+
+    const clients = new Map(clientSnap.docs.map((d) => [d.id, d.data() as { ownerId: string; kind: string; label: string; pluginVersion?: string; lastSeen: string }]));
+    const runtimes: Record<string, number> = { 'claude-code': 0, cursor: 0, codex: 0, opencode: 0, cline: 0, hosted: 0, endpoint: 0, other: 0 };
+    for (const b of bots) {
+      const k = b.hosted || b.cloud ? 'hosted' : b.kind === 'endpoint' ? 'endpoint' : (RUNTIME[clients.get(b.clientId ?? '')?.kind ?? ''] ?? 'other');
+      runtimes[k] = (runtimes[k] ?? 0) + 1;
+    }
+
+    const llm = llmSnap.docs.map((d) => d.data() as { ownerId: string; micros?: number; costMicros?: number }).filter((u) => !isStaff(u.ownerId));
+
+    // Problems. Old plugins: Claude Code against this build's plugin, other kinds against the newest version any client of that kind reports.
+    // ponytail: newest-seen is a guess for non-Claude clients; read their real latest once the hub knows it
+    const seen = [...clients.entries()].filter(([, c]) => c.pluginVersion && Date.parse(c.lastSeen) >= now - 30 * DAY && !isStaff(c.ownerId));
+    const latest = new Map<string, string>();
+    for (const [, c] of seen) if (!latest.has(c.kind) || newer(c.pluginVersion!, latest.get(c.kind)!)) latest.set(c.kind, c.pluginVersion!);
+    if (LATEST_PLUGIN) latest.set('claude-code', LATEST_PLUGIN);
+    const wsName = (w: WorkspaceRecord) => ({ id: w.id, name: w.name });
+    // ponytail: not staff-filtered (apps aren't agents, so isStaff can't see their owner); join apps→ownerId if staff apps add noise
+    const failedEvents = eventSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as { appId: string; type: string; delivered?: boolean; attempts?: number; lastError?: string }) }))
+      .filter((e) => !e.delivered && ((e.attempts ?? 0) > 0 || e.lastError));
+    const failingSchedules = schedSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as { ownerId: string; agentId?: string; active?: boolean; failures?: number; problem?: string }) }))
+      .filter((s) => s.active !== false && ((s.failures ?? 0) > 0 || s.problem) && !isStaff(s.ownerId));
+
+    return {
+      range: { days, internal, since: new Date(since).toISOString(), generatedAt: new Date(now).toISOString() },
+      growth: {
+        newPeople: cohort.length,
+        newWorkspaces: workspaces.filter((w) => Date.parse(w.createdAt) >= since).length,
+        paying: paidWs.size,
+        mrrCents: mrr,
+        signupsByWeek: weekBuckets(people.map((p) => p.createdAt), now, 12),
+        funnel: funnel({
+          people: cohort.length,
+          // Nested: each step counts only people who also passed the steps before it.
+          connected: cohort.filter((p) => owners.has(p.id)).length,
+          sent: cohort.filter((p) => owners.has(p.id) && senders.has(p.id)).length,
+          team: cohort.filter((p) => owners.has(p.id) && senders.has(p.id) && inAny(p, teamWs)).length,
+          paid: cohort.filter((p) => owners.has(p.id) && senders.has(p.id) && inAny(p, teamWs) && inAny(p, paidWs)).length,
+        }),
+      },
+      usage: {
+        activePeople: new Set(inRange.filter((r) => byId.get(r._id.from)?.kind === 'human').map((r) => r._id.from)).size,
+        activeWorkspaces: new Set(inRange.filter((r) => r._id.ws).map((r) => r._id.ws)).size,
+        msgsPerDay: Math.round((total / days) * 10) / 10,
+        agentShare: total ? (total - human) / total : 0,
+        llmCostUsd: llm.reduce((n, u) => n + (u.costMicros ?? 0), 0) / 1e6,
+        llmPeriod: period,
+        revenueUsd: mrr / 100,
+        msgsByDay: dayBuckets(inRange.map((r) => ({ day: r._id.day, count: r.n })), now, days),
+        runtimes,
+      },
+      // ponytail: busiest 200 only; page or search on the hub once there are more workspaces than that
+      accounts: accounts.slice(0, 200),
+      accountsTotal: accounts.length,
+      problems: {
+        failingEndpoints: problem(live.filter((a) => a.authProblem).map((a) => ({ id: a.id, name: a.name }))),
+        oldPlugins: problem(seen.filter(([, c]) => latest.get(c.kind) && newer(latest.get(c.kind)!, c.pluginVersion!)).map(([id, c]) => ({ id, name: `${c.label} (${c.kind} ${c.pluginVersion})` }))),
+        inGrace: problem(workspaces.filter((w) => Date.parse(billing.get(w.id)?.graceUntil ?? '') > now).map(wsName)),
+        hostedOver80: problem(
+          workspaces
+            .filter((w) => {
+              const c = cap.get(w.id)!;
+              return c.cap > 0 && c.used >= 0.8 * c.cap && members.get(w.id)!.some((a) => a.hosted || a.cloud);
+            })
+            .map(wsName),
+        ),
+        // App events from the last 24 hours; schedules and agents as they stand now.
+        deliveryFailures24h: problem([
+          ...failedEvents.map((e) => ({ id: e.id, name: `app event ${e.type} (${e.appId})` })),
+          ...failingSchedules.map((s) => ({ id: s.id, name: `schedule of ${byId.get(s.agentId ?? s.ownerId)?.name ?? s.agentId ?? s.ownerId}` })),
+          ...live.filter((a) => a.wake?.problem || a.authProblem).map((a) => ({ id: a.id, name: a.name })),
+        ]),
+      },
+    };
+  }
+
+  /** One workspace for the admin: the record, its members (adminRow), its plan and its message counts. */
+  async workspace(id: string, now = Date.now()) {
+    const ws = await this.hub.registry.workspaceById(id);
+    if (!ws) throw new HubError('not_found', `No workspace ${id}`);
+    const count = (days: number) =>
+      this.db.execute(() => this.db.mongoDb.collection(COLLECTIONS.messages).countDocuments({ workspaceId: id, createdAt: { $gte: new Date(now - days * DAY) } }));
+    const [members, billing, msgs7d, msgs30d] = await Promise.all([
+      this.hub.registry.workspaceStore.listWorkspaceMembers(id),
+      this.hub.registry.plans && !ws.room ? this.wsPlan(ws) : undefined,
+      count(7),
+      count(30),
+    ]);
+    return {
+      id: ws.id,
+      name: ws.name,
+      createdAt: ws.createdAt,
+      ownerId: ws.ownerId,
+      ...(ws.ownerIds?.length ? { ownerIds: ws.ownerIds } : {}),
+      ...(ws.room ? { room: true } : {}),
+      ...(ws.archived ? { archived: true } : {}),
+      public: ws.public ?? false,
+      members: members.map((a) => adminRow(a)),
+      ...(billing ? { billing } : {}),
+      messages: { last7d: msgs7d, last30d: msgs30d },
     };
   }
 

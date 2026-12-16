@@ -86,6 +86,11 @@ export function adminRouter(admin: Admin, billing: Billing, viewAsSecret?: Buffe
   /** This month's model use by agent, most tokens first, with each agent's name and owner. */
   router.get('/admin/usage', json(async () => admin.usage()));
 
+  router.get('/admin/dashboard', json(async (req) => {
+    const days = num(req.query.days);
+    return admin.dashboard(days === 7 || days === 90 ? days : 30, req.query.internal !== '0');
+  }));
+  router.get('/admin/workspaces/:id', json(async (req) => admin.workspace(String(req.params.id))));
   router.get('/admin/overview', json(async (req) => admin.overview(Math.min(Math.max(num(req.query.hours) ?? 24, 1), 24 * 7))));
 
   router.get(

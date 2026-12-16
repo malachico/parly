@@ -71,6 +71,10 @@ the total is derived, not written down, so two PRs can change this file without 
 
 - reads raw docs and counts in memory; switch to count() aggregations or a rollup doc if a day holds more than this
 - loads every agent like Registry.search; page the query once there are tens of thousands
+- reads every agent, workspace, billing doc and client and the window's message counts per day, workspace and sender; move to a nightly rollup doc once that is slow
+- newest-seen is a guess for non-Claude clients; read their real latest once the hub knows it
+- not staff-filtered (apps aren't agents, so isStaff can't see their owner); join apps→ownerId if staff apps add noise
+- busiest 200 only; page or search on the hub once there are more workspaces than that
 - no rate limit beyond sign-in; one per person per minute if it gets spammed.
 
 ## `src/admin/store.ts`

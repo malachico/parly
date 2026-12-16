@@ -2,9 +2,9 @@ import Link from 'next/link';
 import type { Hour } from '@/lib/admin';
 
 const TABS = [
-  { href: '/admin', label: 'Health' },
+  { href: '/admin', label: 'Overview' },
   { href: '/admin/agents', label: 'Agents' },
-  { href: '/admin/vouchers', label: 'Vouchers' },
+  { href: '/admin/vouchers', label: 'Billing' },
   { href: '/admin/clients', label: 'Connect page' },
   { href: '/admin/flags', label: 'Flags' },
   { href: '/admin/log', label: 'Audit log' },

@@ -3,7 +3,7 @@
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { adminAgentHref } from '../admin';
+import { adminAgentHref, adminWorkspaceHref } from '../admin';
 import { hub, HubError, safeNext, type EndpointCheck } from '../hub';
 import { WORKSPACE_COOKIE } from '../routes';
 import { cookieSecure } from '../auth-cookie';
@@ -166,7 +166,7 @@ export async function adminSetFlag(key: string, on: boolean) {
 
 /** Comps a workspace (paid limits and seats, nothing billed) or sets it back to free, optionally with a grace date (seat plans, super admins). */
 export async function adminSetWorkspacePlan(agentId: string, wsId: string, form: FormData) {
-  const back = adminAgentHref(agentId);
+  const back = agentId ? adminAgentHref(agentId) : adminWorkspaceHref(wsId);
   const now = field(form, 'now');
   const plan = now ? 'free' : field(form, 'plan');
   // Each date box belongs to one plan; drop the other so a stray date can't fail the save.
@@ -184,7 +184,7 @@ export async function adminSetWorkspacePlan(agentId: string, wsId: string, form:
 
 /** Adds top-up credits to a workspace, or takes them back with a negative amount (1 credit = 1¢, super admins). */
 export async function adminAddWorkspaceCredits(agentId: string, wsId: string, form: FormData) {
-  const back = adminAgentHref(agentId);
+  const back = agentId ? adminAgentHref(agentId) : adminWorkspaceHref(wsId);
   const r = await attempt(back, () =>
     hub<{ appliedCredits: number }>(`/admin/workspaces/${encodeURIComponent(wsId)}/credits`, {
       method: 'POST',
