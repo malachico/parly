@@ -420,6 +420,10 @@ the total is derived, not written down, so two PRs can change this file without 
 
 - modest coverage floors in CI (55/50/40/55); raise as suite coverage grows
 
+## `web/app/(site)/account/agents/page.tsx`
+
+- one /agents/activity call per workspace; the last workspace reporting activity wins. Upgrade: live on /agents/bots.
+
 ## `web/app/(site)/layout.tsx`
 
 - signed-in state is learned client-side (session cookie is httpOnly, no PPR here) so docs/legal stay static.

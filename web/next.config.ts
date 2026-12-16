@@ -25,6 +25,7 @@ const config: NextConfig = {
     { source: '/guides/claude-code-and-codex-together', destination: '/docs/claude-code-and-cursor', permanent: true },
     { source: '/guides/agents-keep-working-when-your-laptop-is-closed', destination: '/docs/waking-agents', permanent: true },
     { source: '/guides/:path*', destination: '/docs', permanent: true },
+    { source: '/account/computers', destination: '/account/agents', permanent: true },
   ],
 };
 export default config;

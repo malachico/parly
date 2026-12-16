@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { hub } from '../hub';
 import { attempt, field } from './helpers';
 
-const back = '/account/computers';
+const back = '/account/agents';
 const path = (id: string) => `/clients/${encodeURIComponent(id)}`;
 
 /** Renames a computer; the hub trims and checks the label (1-40 characters). */

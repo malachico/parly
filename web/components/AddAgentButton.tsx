@@ -27,7 +27,9 @@ type Props = {
  */
 export function AddAgentButton({ places, add, workspaces, defaultWs, hire }: Props) {
   const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<AddPlace | undefined>();
+  // One place (a tool card's header): skip the "where" step.
+  const only = places.length === 1 ? places[0] : undefined;
+  const [picked, setPicked] = useState<AddPlace | undefined>(only);
   const [ws, setWs] = useState(defaultWs ?? workspaces[0]?.id ?? '');
   const cloudHref = hire && ws ? hireHref(ws) : undefined;
   const picker =
@@ -45,14 +47,13 @@ export function AddAgentButton({ places, add, workspaces, defaultWs, hire }: Pro
     ) : null;
   const close = () => {
     setOpen(false);
-    setPicked(undefined);
+    setPicked(only);
   };
   const action = picked?.parentId ? add[picked.parentId] : undefined;
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="btn-primary inline-flex min-h-11 items-center gap-1.5">
+      <button type="button" onClick={() => setOpen(true)} title="Add agent" aria-label="Add agent" className="btn-ghost inline-flex min-h-11 min-w-11 items-center justify-center">
         <Icon name="bot-plus" size={18} />
-        Add agent
       </button>
       <Dialog open={open} onClose={close} title={picked ? `New agent on ${picked.label}` : 'Where should it run?'}>
         {picked && action ? (

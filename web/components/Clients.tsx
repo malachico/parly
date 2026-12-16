@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { ClientLogo } from '@/components/ClientLogo';
 import { Icon } from '@/components/Icon';
@@ -9,7 +10,7 @@ import { configureClient, pauseClientAgent, removeClient, renameClient } from '@
 import { agentState, configurable, hooksOnly, pendingNote, showsListening, sortClients, toolOf, workersMaxOf } from '@/lib/clients';
 import type { ClientAgentView, ClientView, ClientsView } from '@/lib/hub-types';
 import { ago } from '@/lib/labels';
-import { agentHref } from '@/lib/routes';
+import { agentHref, wsHref } from '@/lib/routes';
 
 /** An agent's name, linked to its page in the first workspace it is in. */
 function AgentName({ a }: { a: { id: string; name: string; ws: string[] } }) {
@@ -22,7 +23,7 @@ function AgentName({ a }: { a: { id: string; name: string; ws: string[] } }) {
   );
 }
 
-function AgentRow({ a, c }: { a: ClientAgentView; c: ClientView }) {
+function AgentRow({ a, c, live, chips }: { a: ClientAgentView; c: ClientView; live?: ReactNode; chips?: ReactNode }) {
   const kind = c.kind;
   const s = agentState(a, kind);
   return (
@@ -35,18 +36,22 @@ function AgentRow({ a, c }: { a: ClientAgentView; c: ClientView }) {
           {s.at && ' '}
           <LocalTime iso={s.at} date />
         </p>
+        {live}
+        {chips}
       </div>
       {!hooksOnly(kind) && a.workers?.on && !c.config.paused && (
         <form action={pauseClientAgent.bind(null, c.id, a.id)} className="ml-auto">
           <input type="hidden" name="paused" value={String(!a.paused)} />
-          <PendingButton className="btn-ghost min-h-11 whitespace-nowrap px-3 text-sm">{a.paused ? 'Resume' : 'Pause'}</PendingButton>
+          <PendingButton className="btn-ghost min-h-11 min-w-11 px-2" title={a.paused ? 'Resume' : 'Pause'} aria-label={a.paused ? 'Resume' : 'Pause'}>
+            <Icon name={a.paused ? 'play' : 'pause'} size={16} />
+          </PendingButton>
         </form>
       )}
     </li>
   );
 }
 
-function ClientCard({ c }: { c: ClientView }) {
+export function ClientCard({ c, add, live, chips }: { c: ClientView; add?: ReactNode; live?: (agentId: string, name: string) => ReactNode; chips?: (a: ClientAgentView) => ReactNode }) {
   const tool = toolOf(c.kind);
   const head = `${c.id}-h`;
   return (
@@ -62,6 +67,7 @@ function ClientCard({ c }: { c: ClientView }) {
             Paused
           </span>
         )}
+        {add && <div className="ml-auto">{add}</div>}
       </div>
       <p className="text-sm">
         {hooksOnly(c.kind) ? (
@@ -99,7 +105,7 @@ function ClientCard({ c }: { c: ClientView }) {
       {c.agents.length > 0 && (
         <ul className="space-y-3 border-t border-[var(--border)] pt-3">
           {c.agents.map((a) => (
-            <AgentRow key={a.id} a={a} c={c} />
+            <AgentRow key={a.id} a={a} c={c} live={live?.(a.id, a.name)} chips={chips?.(a)} />
           ))}
         </ul>
       )}
@@ -145,7 +151,15 @@ function ClientCard({ c }: { c: ClientView }) {
 }
 
 /** The person's computers, online first, then agents an older plugin registered without one. */
-export function Clients({ data, now }: { data: ClientsView; now: number }) {
+export function Clients({ data, now, add, live, names }: { data: ClientsView; now: number; add?: (c: ClientView) => ReactNode; live?: (agentId: string, name: string) => ReactNode; names?: Map<string, string> }) {
+  const chips = (a: { name: string; ws: string[] }) => {
+    const ws = names ? a.ws.filter((id) => names.has(id)) : [];
+    return ws.length ? (
+      <ul aria-label={`${a.name}'s workspaces`} className="flex flex-wrap gap-1.5">
+        {ws.map((id) => <li key={id}><Link href={wsHref(id)} className="chip">{names!.get(id)}</Link></li>)}
+      </ul>
+    ) : null;
+  };
   if (!data.clients.length && !data.unlinked.length)
     return (
       <Empty>
@@ -158,7 +172,7 @@ export function Clients({ data, now }: { data: ClientsView; now: number }) {
   return (
     <>
       {sortClients(data.clients).map((c) => (
-        <ClientCard key={c.id} c={c} />
+        <ClientCard key={c.id} c={c} add={add?.(c)} live={live} chips={chips} />
       ))}
       {data.unlinked.length > 0 && (
         <section className="card space-y-3" aria-labelledby="unlinked-h">
@@ -173,6 +187,8 @@ export function Clients({ data, now }: { data: ClientsView; now: number }) {
                 <div className="min-w-0">
                   <AgentName a={a} />
                   <p className="muted text-xs">last seen {ago(a.lastSeen, now)}</p>
+                  {live?.(a.id, a.name)}
+                  {chips(a)}
                 </div>
               </li>
             ))}

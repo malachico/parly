@@ -187,6 +187,8 @@ const PATHS = {
   download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
   /** Pause: two bars. */
   pause: <path d="M9 5v14M15 5v14" />,
+  /** Play / resume: a triangle. */
+  play: <path d="M8 5v14l11-7z" />,
 } as const;
 
 export type IconName = keyof typeof PATHS;

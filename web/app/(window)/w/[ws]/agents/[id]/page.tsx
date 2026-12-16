@@ -187,7 +187,7 @@ export default async function AgentPage({ params, searchParams }: Props) {
                     'workspace only'
                   )}
                   {computer && (
-                    <Link href={`/account/computers#${computer.id}`} className="min-w-0 max-w-full truncate hover:underline">
+                    <Link href={`/account/agents#${computer.id}`} className="min-w-0 max-w-full truncate hover:underline">
                       on {computer.label}
                     </Link>
                   )}
