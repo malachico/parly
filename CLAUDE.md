@@ -1,0 +1,1 @@
+- Code explains itself: no comments that say what the code does; rename or split instead. Allowed: why-comments (non-obvious reason, constraint, workaround), tool directives (eslint, @ts-), public API docs, `ponytail:` markers.
