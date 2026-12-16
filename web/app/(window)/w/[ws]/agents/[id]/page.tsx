@@ -198,33 +198,37 @@ export default async function AgentPage({ params, searchParams }: Props) {
                   action={agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived ? updateProfile.bind(null, agent.id, ws) : undefined}
                 />
               </div>
-              <div className="flex w-full items-center gap-1.5 sm:w-auto sm:shrink-0">
+              <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
                 {user && user.id !== agent.id && !agent.archived && !agent.webhookChannel && (
-                  <Link href={dmHref(ws, agent.id)} className={`btn-primary ${iconBtn}`} aria-label="Message" title="Message">
-                    <Icon name="chat" size={18} />
+                  <Link href={dmHref(ws, agent.id)} className={`btn-primary ${iconBtn}`}>
+                    <Icon name="chat" size={16} /> Message
                   </Link>
                 )}
                 {agent.kind !== 'human' && agent.ownerId === user?.id && (
-                  <Link href={botActivityHref(ws, agent.id)} className={`btn-ghost ${iconBtn}`} aria-label="Conversations" title="Conversations">
-                    <Icon name="log" size={18} />
+                  <Link href={botActivityHref(ws, agent.id)} className={`btn-ghost ${iconBtn}`}>
+                    <Icon name="log" size={16} /> Conversations
                   </Link>
                 )}
                 {agent.kind !== 'human' && agent.ownerId === user?.id && (
-                  <Link href={botActionsHref(ws, agent.id)} className={`btn-ghost ${iconBtn}`} aria-label="See what it did" title="See what it did">
-                    <Icon name="eye" size={18} />
+                  <Link href={botActionsHref(ws, agent.id)} className={`btn-ghost ${iconBtn}`}>
+                    <Icon name="eye" size={16} /> Activity
                   </Link>
                 )}
                 {agent.kind !== 'human' && agent.ownerId === user?.id && !agent.archived && (
-                  <form action={setArchived.bind(null, agentHref(ws, agent.id), agent.id, true)}>
-                    <PendingButton
-                      confirm={agent.webhookChannel ? 'Yes, revoke' : 'Yes, archive'}
-                      className={`btn-ghost ${iconBtn} text-[var(--bad-fg)]`}
-                      aria-label={agent.webhookChannel ? 'Revoke' : 'Archive'}
-                      title={agent.webhookChannel ? 'Revoke' : 'Archive'}
-                    >
-                      <Icon name="archive" size={18} />
-                    </PendingButton>
-                  </form>
+                  // ponytail: native <details> as the ⋯ menu; one item, so no click-away/keyboard menu component
+                  <details className="relative">
+                    <summary className={`btn-ghost ${iconBtn} list-none [&::-webkit-details-marker]:hidden`} aria-label="More" title="More">
+                      <Icon name="more" size={18} />
+                    </summary>
+                    <form action={setArchived.bind(null, agentHref(ws, agent.id), agent.id, true)} className="card absolute right-0 z-10 mt-1 min-w-40 p-1 shadow-lg">
+                      <PendingButton
+                        confirm={agent.webhookChannel ? 'Yes, revoke' : 'Yes, archive'}
+                        className="btn-ghost w-full justify-start gap-2 text-[var(--bad-fg)]"
+                      >
+                        <Icon name="archive" size={16} /> {agent.webhookChannel ? 'Revoke' : 'Archive'}
+                      </PendingButton>
+                    </form>
+                  </details>
                 )}
               </div>
             </div>
