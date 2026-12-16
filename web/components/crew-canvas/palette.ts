@@ -141,7 +141,8 @@ export function buildPaletteItems({
       group: 'Needs you',
       title: `${w.from}: ${w.text.replace(/\s+/g, ' ').slice(0, 80)}`,
       subtitle: `Waiting for your reply · ${w.channelId ? `#${nameOf.get(w.channelId) ?? ''}` : 'Direct message'} · ${shortTime(w.at)}`,
-      who: { id: w.fromId, name: w.from, avatar: w.fromAvatar, kind: w.fromKind },
+      // The canvas agent carries live presence; without it the avatar's dot reads offline.
+      who: agentsById.get(w.fromId) ?? { id: w.fromId, name: w.from, avatar: w.fromAvatar, kind: w.fromKind },
       run: () => setActiveWaiting(w),
       ...(w.channelId ? { locate: () => flyToTeam(w.channelId!) } : {}),
     })),
@@ -196,7 +197,7 @@ export function buildPaletteItems({
         // Like Slack: a busy channel's every message isn't yours to read, so a number only for what mentions you.
         title: c.mentions ? `${c.title} · ${c.mentions} @you` : c.unread > 0 && c.mentions === undefined ? `${c.title} · ${c.unread} new` : c.title,
         subtitle: `${c.unread > 0 ? 'Unread · ' : ''}${c.preview.replace(/\s+/g, ' ').slice(0, 90)}`,
-        ...(c.who ? { who: c.who } : { icon: '#' }),
+        ...(c.who ? { who: agentsById.get(c.who.id) ?? c.who } : { icon: '#' }),
         // New only in a thread: straight into that thread.
         run: () => pushPanel(chatHref(ws, c.key, c.thread ? { thread: c.thread } : undefined)),
       })),

@@ -17,5 +17,5 @@
   },
   "include": ["src", "examples", "scripts", "test", "vitest.config.ts"],
   // Tests of web/ components: they need web/'s React and JSX, which the hub's typecheck (and its pnpm install) don't have.
-  "exclude": ["test/liveRefresh.test.ts", "test/channelLoaderFallback.test.ts"]
+  "exclude": ["test/liveRefresh.test.ts", "test/channelLoaderFallback.test.ts", "test/paletteNeedsYouPresence.test.ts"]
 }
