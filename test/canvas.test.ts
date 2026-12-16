@@ -23,6 +23,13 @@ describe('The canvas (PLAN-CANVAS.md)', () => {
     expect(theirs.updates).toEqual([]);
   });
 
+  it('shows a cloud agent as on by its type, without probing anything (it runs on Parly)', async () => {
+    const hub = createHub({ db: testDb(), config: testConfig() });
+    const owner = { id: 'owner', kind: 'human', name: 'Owner' } as AgentRecord;
+    const cloud = { id: 'scout', ownerId: 'owner', name: 'Scout', kind: 'endpoint', cloud: true, authProblem: 'bad token' } as unknown as AgentRecord;
+    expect(await hub.canvasService.presence(cloud, owner)).toMatchObject({ state: 'listening', source: 'runs on Parly' });
+  });
+
   it("offers the viewer's own agents that aren't in this workspace, until they're added", async () => {
     const hub = createHub({ db: testDb(), config: testConfig() });
     const { owner, workspace } = await crew(hub.registry, `cv-${uid()}`, []);

@@ -157,7 +157,7 @@ export class CanvasService {
           name: a.name,
           kind: a.kind,
           avatar: avatarOf(a),
-          presence: await this.presence(a, viewer),
+          presence: await this.presence(a, viewer, workspace.room?.moderator),
           // Only a status about a conversation the viewer can read: a private channel's work stays private.
           ...(a.status && (await once(readable, a.status.conversationId, () => this.chat.canRead(viewer, a.status!.conversationId).catch(() => false))) ? { status: a.status } : {}),
           // A Scheduled bot's channel is one of the viewer's (everyone here is), so its schedules are theirs to see.
@@ -197,13 +197,17 @@ export class CanvasService {
    * when that was checked), wakes (a working Routine or webhook wakes it on a message), or quiet (with when last seen).
    * Only the agent or its owner triggers a fresh outbound endpoint check; other channel members reuse the cache.
    */
-  async presence(a: AgentRecord, viewer: AgentRecord): Promise<Presence> {
+  async presence(a: AgentRecord, viewer: AgentRecord, moderatorId?: string): Promise<Presence> {
     if (a.kind === 'human') return { state: 'person', lastSeen: a.lastSeen };
+    // A room's moderator is the hub itself (no client listens for it): always there.
+    if (a.id === moderatorId) return { state: 'listening', source: 'room moderator', checkedAt: new Date().toISOString() };
+    // A cloud agent runs on Parly's own servers: always on, so no need to probe it.
+    if (a.cloud) return { state: 'listening', source: 'runs on Parly', checkedAt: new Date().toISOString() };
     if (a.webhookChannel) return { state: 'posts', source: a.scheduler ? 'schedule' : 'webhook' };
     const mayProbe = viewer.id === a.id || viewer.id === a.ownerId;
     if (await this.hub.online(a, { probe: mayProbe })) {
       const checkedAt = a.kind === 'endpoint' ? this.hub.lastCheckedAt(a.id) : a.lastSeen;
-      return { state: 'listening', source: a.cloud ? 'runs on Parly' : a.kind === 'endpoint' ? 'endpoint answers' : 'open wait', checkedAt };
+      return { state: 'listening', source: a.kind === 'endpoint' ? 'endpoint answers' : 'open wait', checkedAt };
     }
     if (a.wake && !a.wake.problem) return { state: 'wakes', source: a.wake.type, lastSeen: a.lastSeen };
     return { state: 'quiet', lastSeen: a.lastSeen };
@@ -265,7 +269,7 @@ export class CanvasService {
           newest: live[0]?.atMs ?? 0,
           row: {
             agentId: a.id,
-            presence: await this.presence(a, viewer),
+            presence: await this.presence(a, viewer, workspace.room?.moderator),
             live: live.map((d) => items.get(d)!),
             ...(a.status && readable.has(a.status.conversationId) ? { status: a.status } : {}),
           } satisfies AgentActivityRow,

@@ -43,6 +43,15 @@ describe("a room's agents negotiate by themselves", () => {
     return { ws: workspace.id, shared: info.shared, buyer: await get(buyer.id), seller: await get(seller.id), b: await get(b.id), s: await get(s.id) };
   }
 
+  it("shows the room's moderator as there (the hub runs it), not offline", async () => {
+    const r = await room('presence');
+    const moderatorId = (await hub.registry.workspaceById(r.ws))!.room!.moderator!;
+    const mod = (await hub.canvasService.canvas(r.buyer, r.ws)).agents.find((a) => a.id === moderatorId);
+    expect(mod?.presence).toMatchObject({ state: 'listening', source: 'room moderator' });
+    // The sides' own agents still report what they really are.
+    expect((await hub.canvasService.canvas(r.buyer, r.ws)).agents.find((a) => a.id === r.b.id)?.presence.state).not.toBe('listening');
+  });
+
   it('starts by itself, and each answer goes to the other side only, until DONE', async () => {
     const r = await room('talks');
     // The start reaches both agents, from the room's moderator, and is handed to no person.

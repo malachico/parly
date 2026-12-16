@@ -5,6 +5,7 @@ import { ago } from './labels';
 export function presenceLabel(p: Presence, now = Date.now()): { text: string; color: string; dot: string; stale: boolean } {
   // Cloud agents (the hub answers for them) are always there.
   if (p.state === 'listening' && p.source === 'runs on Parly') return { text: 'Cloud agent · thinks and writes, no computer', color: 'var(--ok-fg)', dot: 'var(--ok-fg)', stale: false };
+  if (p.state === 'listening' && p.source === 'room moderator') return { text: 'Room moderator · run by Parly', color: 'var(--ok-fg)', dot: 'var(--ok-fg)', stale: false };
   if (p.state === 'listening') {
     return {
       text: `Listening · ${p.source}, checked ${p.checkedAt ? ago(p.checkedAt, now) : 'just now'}`,
