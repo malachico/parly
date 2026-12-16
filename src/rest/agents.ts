@@ -197,6 +197,17 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     }),
   );
 
+  /** A bot adds an agent on its own client (`{name?}`), as its owner would with /agents/bots/:id/siblings for it. */
+  router.post(
+    '/agents/me/siblings',
+    requireAgent,
+    json(async (req, res) => {
+      const agent = await hub.registry.createOwnSibling(agentOf(req)!, str(((req.body ?? {}) as Record<string, unknown>).name));
+      res.status(201);
+      return { agent: agentView(agent, agentOf(req)) };
+    }),
+  );
+
   /** A bot's own call (its router, after a `sibling_pending` event): a fresh pairing code for each bot added on its client and not yet paired. */
   router.post(
     '/agents/me/sibling-pairings',

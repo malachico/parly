@@ -326,6 +326,10 @@ the total is derived, not written down, so two PRs can change this file without 
 
 - not a transaction; a refusal mid-way leaves earlier steps applied (the audit records the failed call). One update if that bites.
 
+## `src/registry/agentStore.ts`
+
+- fixed cap so a bot (or its owner) can't stack unpaired children on one client.
+
 ## `src/registry/auth.ts`
 
 - 10k entries, then the oldest goes; a hit still costs 1 doc read (caching the record would make it 0 but serve stale workspaces/channels).

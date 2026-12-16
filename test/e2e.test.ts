@@ -481,6 +481,7 @@ describe('rate limits over HTTP', () => {
 describe('Google sign-in and email invites over HTTP', () => {
   let hubUrl: string;
   let server: Server;
+  const db = testDb();
   const verifyGoogle = async (idToken: string) => {
     const [email, sub] = idToken.split('|');
     if (!email || !sub) throw new (await import('../src/lib/errors.js')).HubError('unauthorized', 'Google sign-in failed');
@@ -490,7 +491,7 @@ describe('Google sign-in and email invites over HTTP', () => {
   beforeAll(async () => {
     const port = await freePort();
     hubUrl = `http://127.0.0.1:${port}`;
-    const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl }), verifyGoogle });
+    const { app } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl }), verifyGoogle });
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(port, '127.0.0.1', () => resolve(s));
     });
@@ -694,7 +695,52 @@ describe('Google sign-in and email invites over HTTP', () => {
     // Archived parent: refused.
     expect((await call(owner, 'POST', `/agents/${other.agent.id}/archive`)).status).toBe(200);
     expect((await call(owner, 'POST', `/agents/bots/${other.agent.id}/siblings`, {})).status).toBe(400);
+
+    // A bot adds an agent on its own client, as its owner would; capped at 3 waiting.
+    // (Same owner: one more sign-in here would trip the shared sign-in rate limit.)
+    await selfSibling(owner);
   });
+
+  async function selfSibling(owner: string) {
+    const parent = (await call(owner, 'POST', '/agents/bots', { name: 'Self laptop', follow: true })).body;
+    // People use /agents/bots/:id/siblings; a bot whose router hasn't asked for pairings has no client to add to.
+    expect((await call(owner, 'POST', '/agents/me/siblings', {})).status).toBe(403);
+    expect((await call(parent.token, 'POST', '/agents/me/siblings', {})).status).toBe(400);
+    await call(parent.token, 'POST', '/agents/me/sibling-pairings');
+    // A cloud, hosted or endpoint agent has no client of yours to add to, by either route, even with hostsSiblings set.
+    for (const kind of [{ cloud: true }, { hosted: { sealed: 'x' } }, { kind: 'endpoint' }]) {
+      await db.collection('agents').doc(parent.agent.id).update(kind);
+      expect((await call(parent.token, 'POST', '/agents/me/siblings', {})).status).toBe(400);
+      expect((await call(owner, 'POST', `/agents/bots/${parent.agent.id}/siblings`, {})).status).toBe(400);
+      await db.collection('agents').doc(parent.agent.id).update({ cloud: false, hosted: null, kind: parent.agent.kind });
+    }
+
+    const made = await call(parent.token, 'POST', '/agents/me/siblings', { name: 'Self child' });
+    expect(made.status).toBe(201);
+    const picked = (await call(parent.token, 'POST', '/agents/me/sibling-pairings')).body.pairings;
+    expect(picked).toEqual([{ agentId: made.body.agent.id, name: 'Self child', code: expect.any(String) }]);
+    const child = (await call(undefined, 'POST', '/pairings/redeem', { code: picked[0].code })).body.token as string;
+    // No chain: a child a bot added can't add agents itself, even once its router runs; its owner still can.
+    await call(child, 'POST', '/agents/me/sibling-pairings');
+    expect((await call(child, 'POST', '/agents/me/siblings', {})).status).toBe(403);
+    const childMcp = await connectHub(hubUrl, child);
+    await expect(childMcp.call('add_sibling', {})).rejects.toThrow(/can't add agents itself/);
+    await childMcp.close();
+    // A bot with no owner has nobody to add an agent for.
+    const { ownerId } = (await db.collection('agents').doc(parent.agent.id).get()).data()!;
+    await db.collection('agents').doc(parent.agent.id).update({ ownerId: null });
+    expect((await call(parent.token, 'POST', '/agents/me/siblings', {})).status).toBe(403);
+    await db.collection('agents').doc(parent.agent.id).update({ ownerId });
+
+    // At most 3 unpaired children wait on one client, whoever adds them (the MCP tool included).
+    const parentMcp = await connectHub(hubUrl, parent.token);
+    expect(await parentMcp.call('add_sibling', { name: 'Mcp child' })).toMatchObject({ agent: { name: 'Mcp child' } });
+    await parentMcp.close();
+    expect((await call(owner, 'POST', `/agents/bots/${parent.agent.id}/siblings`, {})).status).toBe(201);
+    expect((await call(parent.token, 'POST', '/agents/me/siblings', {})).status).toBe(201);
+    expect((await call(parent.token, 'POST', '/agents/me/siblings', {})).status).toBe(409);
+    expect((await call(owner, 'POST', `/agents/bots/${parent.agent.id}/siblings`, {})).status).toBe(409);
+  }
 
   it('logs out one web session without touching others; rejects bad input', async () => {
     const a = (await call(undefined, 'POST', '/auth/google', { idToken: 'lin@example.com|g-lin' })).body.token as string;

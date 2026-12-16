@@ -22,7 +22,7 @@ import { isSignedInPerson, newAgentToken } from './auth.js';
 import * as registryChannels from './channels.js';
 import * as registrySkillResolve from './skillResolve.js';
 import * as registrySkills from './skills.js';
-import { AgentStore } from './agentStore.js';
+import { AgentStore, MAX_PENDING_SIBLINGS, pendingSiblingsFull } from './agentStore.js';
 import { AuthStore } from './authStore.js';
 import { ChannelStore } from './channelStore.js';
 import { SkillStore } from './skillStore.js';
@@ -514,21 +514,34 @@ export class Registry {
    * the parent's own client (its router) picks it up with siblingPairings and connects it there.
    * Nothing secret is stored on the parent: only the child's id, until the child is paired or SIBLING_TTL_MS passes.
    */
-  async createSibling(owner: AgentRecord, parentId: string, name?: string): Promise<AgentRecord> {
+  async createSibling(owner: AgentRecord, parentId: string, name?: string, byBot = false): Promise<AgentRecord> {
     if (!isSignedInPerson(owner)) throw new HubError('forbidden', 'Sign in to add agents');
     const parent = await this.requireSelfOrOwned(owner, parentId);
     if (parent.id === owner.id) throw new HubError('invalid', 'Add an agent next to one of your bots, not next to you');
     if (parent.archived) throw new HubError('invalid', `${parent.name} is archived. Restore it first.`);
     if (parent.cloud || parent.hosted || parent.kind === 'endpoint') throw new HubError('invalid', `${parent.name} doesn't run on a client of yours, so there is nothing to add an agent to.`);
     if (!parent.hostsSiblings) throw new HubError('invalid', `${parent.name}'s client can't add agents: it isn't running the Parly router (Claude Code, Codex or Cursor with the Parly plugin).`);
+    // Checked again in addPendingSibling's transaction; this one just saves making a bot only to delete it.
+    if ((parent.pendingSiblings ?? []).filter((p) => Date.parse(p.expiresAt) > Date.now()).length >= MAX_PENDING_SIBLINGS) throw pendingSiblingsFull();
     const { agent } = await this.createBot(owner, { name: name?.trim() || (await this.freeName(owner.id, cleanName(parent.name))), follow: true });
     try {
+      // Server-set only: no update route writes it, so a bot-added agent can't add agents itself (createOwnSibling).
+      if (byBot) await this.agentStore.update(agent.id, { addedByBot: true });
       await this.agentStore.addPendingSibling(parent.id, { agentId: agent.id, expiresAt: new Date(Date.now() + SIBLING_TTL_MS).toISOString() });
     } catch (err) {
       await this.agentStore.deleteAgent(agent.id, false);
       throw err;
     }
     return agent;
+  }
+
+  /** A bot's own "Add agent on this client": the same as its owner adding one next to it (createSibling, as the owner). */
+  async createOwnSibling(caller: AgentRecord, name?: string): Promise<AgentRecord> {
+    const owner = caller.ownerId ? await this.get(caller.ownerId) : undefined;
+    if (!owner) throw new HubError('forbidden', 'Only a bot with an owner can add agents on its client');
+    // One level only: otherwise each child, once paired, could add 3 more, and so on up to the bot cap.
+    if (caller.addedByBot) throw new HubError('forbidden', `${caller.name} was added by another agent, so it can't add agents itself. Its owner can, on My agents.`);
+    return this.createSibling(owner, caller.id, name, true);
   }
 
   /**

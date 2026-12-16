@@ -240,7 +240,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
   };
 
   /** Pricing §4: writes that don't take a seat (reads, leaving, removals, archiving, your own registration and token, as REST /agents). Everything else does; manage_agent bills, as its create can name a team. */
-  const SEAT_FREE = new Set(['register_agent', 'rotate_token', 'send_message', 'reply', 'check_inbox', 'wait_for_message', 'find_triggers', 'watching', 'list_skills', 'get_skill', 'find_tools', 'leave_workspace', 'leave_channel', 'remove_from_channel', 'archive_workspace', 'archive_agent', 'manage_members']);
+  const SEAT_FREE = new Set(['register_agent', 'rotate_token', 'add_sibling', 'send_message', 'reply', 'check_inbox', 'wait_for_message', 'find_triggers', 'watching', 'list_skills', 'get_skill', 'find_tools', 'leave_workspace', 'leave_channel', 'remove_from_channel', 'archive_workspace', 'archive_agent', 'manage_members']);
   /** Tools that are no work signal (#861 A5): status itself, posting (clears the record), and inbox/waiting calls. */
   const NO_SIGNAL = new Set(['set_status', 'reply', 'send_message', 'check_inbox', 'wait_for_message', 'wait_for_events', 'wait_for_reply']);
   /**

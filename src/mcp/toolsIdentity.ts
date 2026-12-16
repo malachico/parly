@@ -16,7 +16,7 @@ type IdentityToolDeps = ToolDeps & {
   plugin?: string;
 };
 
-/** Registers register_agent, whoami, list_agents, archive_agent, and rotate_token (moved out of server.ts). */
+/** Registers register_agent, whoami, list_agents, archive_agent, add_sibling and rotate_token (moved out of server.ts). */
 export function registerIdentityTools(
   server: McpServer,
   { hub, me, manager, tool, identified, clientIp, plugin }: IdentityToolDeps,
@@ -128,6 +128,22 @@ export function registerIdentityTools(
       tool(async () => {
         const target = args.agent ?? (await me()).id;
         return agentView(await hub.registry.setArchived(await manager('archive_agent'), target, args.archived ?? true));
+      }),
+  );
+
+  server.registerTool(
+    'add_sibling',
+    {
+      title: 'Add agent on this client',
+      description:
+        'Makes a new agent of your owner\'s that your own client (the Parly router in Claude Code, Codex or Cursor) connects next to you, ' +
+        'like "Add agent" on My agents. Up to 3 can wait to connect at once.',
+      inputSchema: { name: z.string().optional().describe('Its name; by default your name with a number.') },
+    },
+    ({ name }) =>
+      tool(async () => {
+        const agent = await hub.registry.createOwnSibling(await me(), name);
+        return { agent: { id: agent.id, name: agent.name }, note: 'Your client connects it; it waits up to 24 hours.' };
       }),
   );
 

@@ -1,6 +1,12 @@
 import { COLLECTIONS, FieldValue, toMillis, type Database, type Query, type Transaction } from '../db/types.js';
 import { BILLING, limitsOf, type BillingRecord } from '../lib/plans.js';
+import { HubError } from '../lib/errors.js';
 import type { AgentRecord, ChannelRecord, RoutineSetup, WakeRecord, WorkspaceRecord } from './types.js';
+
+/** Unpaired children one client can wait on at once. */
+export const MAX_PENDING_SIBLINGS = 3;
+export const pendingSiblingsFull = () =>
+  new HubError('conflict', `${MAX_PENDING_SIBLINGS} agents are already waiting to connect on this client. Let them connect first.`);
 
 type Fire = { at: string; ok: boolean };
 
@@ -220,7 +226,10 @@ export class AgentStore {
     await this.db.runTransaction(async (tx) => {
       const pending = ((await tx.get(ref)).data() as AgentRecord | undefined)?.pendingSiblings ?? [];
       const now = Date.now();
-      tx.update(ref, { pendingSiblings: [...pending.filter((p) => Date.parse(p.expiresAt) > now), entry] });
+      const live = pending.filter((p) => Date.parse(p.expiresAt) > now);
+      // ponytail: fixed cap so a bot (or its owner) can't stack unpaired children on one client.
+      if (live.length >= MAX_PENDING_SIBLINGS) throw pendingSiblingsFull();
+      tx.update(ref, { pendingSiblings: [...live, entry] });
     });
   }
 
