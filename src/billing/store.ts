@@ -82,6 +82,11 @@ export const SEAT_PRICE_CENTS: Record<SeatKind, number> = { person: 1000, agent:
 export const ANNUAL_SEAT_PRICE_CENTS: Record<SeatKind, number> = { person: 800, agent: 400 };
 /** A Free workspace's AI credit each month (300 credits), unless its period's grants say otherwise. Top-ups spend on top. */
 export const FREE_WS_CREDIT_MICROS = 300 * CREDIT_MICROS;
+
+/** A workspace's allowance for a period: its free credit (none once paid, unless granted) plus its seats' credit. */
+function wsCap(billing: Pick<WorkspaceBilling, 'plan'> | undefined, grants: { freeMicros?: number; seatMicros?: number; provisionalMicros?: number } = {}): number {
+  return (grants.freeMicros ?? (billing?.plan === 'paid' ? 0 : FREE_WS_CREDIT_MICROS)) + (grants.seatMicros ?? 0) + (grants.provisionalMicros ?? 0);
+}
 export const SEAT_CREDIT_MICROS: Record<SeatKind, number> = { person: 500 * CREDIT_MICROS, agent: 250 * CREDIT_MICROS };
 /** `seats/{wsId}|{period}|{memberId}`: one per active member per paid period, charged in arrears. `provisional`: the micros granted up front. */
 type Seat = {
@@ -707,9 +712,7 @@ export class BillingStore {
     const period = periodOfWs(billing, at);
     const usageRef = this.db.collection(USAGE).doc(`${wsId}_${period}`);
     const [grants, usage] = await Promise.all([get(this.db.collection(WS_GRANTS).doc(`${wsId}|${period}`)), get(usageRef)]);
-    const g = (grants.data() ?? {}) as { freeMicros?: number; seatMicros?: number; provisionalMicros?: number };
-    const free = g.freeMicros ?? (billing?.plan === 'paid' ? 0 : FREE_WS_CREDIT_MICROS);
-    const cap = free + (g.seatMicros ?? 0) + (g.provisionalMicros ?? 0);
+    const cap = wsCap(billing, grants.data());
     const u = usage.data() ?? {};
     return {
       billing, billingRef, usageRef, period, cap,
@@ -720,6 +723,19 @@ export class BillingStore {
       // ponytail: PAYG run up before a cancel is scheduled is never billed (≤ the owner's cap); bill it in the final period if that loss matters.
       paygCap: billing?.plan === 'paid' && !billing.comp && !billing.cancelAt && billing.status !== 'past_due' ? (billing.paygCapMicros ?? 0) : 0,
     };
+  }
+
+  /** wsView's cap, used and top-up for each of `wsIds`, in three reads whatever their number. */
+  async wsCredits(wsIds: string[], at = new Date()) {
+    if (!wsIds.length) return [];
+    const billings = (await this.db.getAll(...wsIds.map((id) => this.col().doc(id)))).map((d) => d.data() as WorkspaceBilling | undefined);
+    const periods = billings.map((b) => periodOfWs(b, at));
+    const docs = await this.db.getAll(...wsIds.flatMap((id, i) => [this.db.collection(WS_GRANTS).doc(`${id}|${periods[i]}`), this.db.collection(USAGE).doc(`${id}_${periods[i]}`)]));
+    return wsIds.map((_, i) => ({
+      capMicros: wsCap(billings[i], docs[2 * i]!.data()),
+      usedMicros: (docs[2 * i + 1]!.data()?.micros as number | undefined) ?? 0,
+      topupMicros: billings[i]?.topupMicros ?? 0,
+    }));
   }
 
   /** The owners' billing view of a workspace (§10): plan, standing, this period's grants and usage, top-up and PAYG. */

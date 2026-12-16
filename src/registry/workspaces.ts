@@ -14,7 +14,7 @@ import {
   type RoomInfo,
   type WorkspaceRecord,
 } from './types.js';
-import { FieldValue, type Transaction } from '../db/types.js';
+import { COLLECTIONS, FieldValue, toMillis, type Transaction } from '../db/types.js';
 import { periodOf } from '../billing/store.js';
 import { isShowcaseGuest, MAX_NAME, normalizeEmail, type Registry } from './registry.js';
 import { MAX_ROLE } from './channels.js';
@@ -116,13 +116,55 @@ export async function isReadOnly(registry: Registry, ws: WorkspaceRecord | undef
 }
 
 /** isReadOnly (kept separate: it's on every write and skips the seat read during grace), plus the grace end while a free workspace over the cap still writes (so the web can warn before it locks). */
-export async function seatStatus(registry: Registry, ws: WorkspaceRecord | undefined): Promise<{ readOnly: boolean; graceUntil?: string }> {
+export async function seatStatus(registry: Registry, ws: WorkspaceRecord | undefined): Promise<SeatStatus> {
   if (!ws || ws.room || !registry.plans) return { readOnly: false };
-  const rec = (await registry.db.collection(BILLING).doc(ws.id).get()).data() as { kind?: string; plan?: string; lapsedAt?: string; graceUntil?: string } | undefined;
-  if (rec?.kind !== 'workspace' || rec.plan !== 'free' || (!rec.lapsedAt && !rec.graceUntil)) return { readOnly: false };
-  if ((await seats(registry, ws)).count <= FREE_MEMBERS) return { readOnly: false };
+  const rec = (await registry.db.collection(BILLING).doc(ws.id).get()).data() as SeatBilling;
+  return lapsing(rec) ? seatOf(rec, (await seats(registry, ws)).count) : { readOnly: false };
+}
+
+type SeatBilling = { kind?: string; plan?: string; lapsedAt?: string; graceUntil?: string } | undefined;
+type SeatStatus = { readOnly: boolean; graceUntil?: string };
+
+/** A free workspace that once paid: the only kind that can go read-only. */
+function lapsing(rec: SeatBilling): rec is NonNullable<SeatBilling> {
+  return rec?.kind === 'workspace' && rec.plan === 'free' && (!!rec.lapsedAt || !!rec.graceUntil);
+}
+
+function seatOf(rec: NonNullable<SeatBilling>, count: number): SeatStatus {
+  if (count <= FREE_MEMBERS) return { readOnly: false };
   const over = Boolean(rec.lapsedAt) || Date.parse(rec.graceUntil!) <= Date.now();
   return over ? { readOnly: true } : { readOnly: false, graceUntil: rec.graceUntil };
+}
+
+/**
+ * workspaceUsage and seatStatus for every one of `workspaces` in three reads (billing, members, invites) whatever
+ * their number: GET /me runs on every page.
+ */
+export async function seatsOfMany(registry: Registry, workspaces: WorkspaceRecord[], viewer?: AgentRecord): Promise<{ usage: Usage[]; seat: SeatStatus[] }> {
+  if (!workspaces.length) return { usage: [], seat: [] };
+  const ids = workspaces.map((w) => w.id);
+  const invited = workspaces.filter((w) => !isPublicWorkspace(w)).map((w) => w.id);
+  const now = Date.now();
+  const [recs, agents, invites, owners] = await Promise.all([
+    registry.plans ? registry.db.getAll(...ids.map((id) => registry.db.collection(BILLING).doc(id))) : [],
+    registry.db.collection(COLLECTIONS.agents).where('workspaces', 'array-contains-any', ids).get(),
+    invited.length ? registry.db.collection(COLLECTIONS.invites).where('workspaceId', 'in', invited).get() : undefined,
+    // ponytail: a hub without plans still reads its limits per workspace; batch billingOf if such a hub gets slow.
+    registry.plans ? [] : Promise.all(workspaces.map((w) => registry.agentStore.billingOf(w.ownerId, w.id))),
+  ]);
+  const members = agents.docs.map((d) => d.data() as AgentRecord);
+  const live = (invites?.docs ?? []).map((d) => d.data() as InviteRecord).filter((i) => toMillis(i.expiresAt) > now);
+  const usage: Usage[] = [];
+  const seat: SeatStatus[] = [];
+  workspaces.forEach((ws, i) => {
+    const rec = recs[i]?.data() as SeatBilling;
+    const paid = rec?.kind === 'workspace' && rec.plan === 'paid';
+    const limits = registry.plans ? { maxParticipants: paid ? PAID_MEMBERS : FREE_MEMBERS, plan: paid ? ('paid' as const) : ('free' as const) } : limitsOf(owners[i], 0);
+    const count = members.filter((a) => (a.workspaces ?? []).includes(ws.id) && takesSeat(ws, a)).length + live.filter((inv) => inv.workspaceId === ws.id).length;
+    usage.push({ count, max: exempt(registry, viewer) ? null : limits.maxParticipants, plan: limits.plan });
+    seat.push(!ws.room && registry.plans && lapsing(rec) ? seatOf(rec, count) : { readOnly: false });
+  });
+  return { usage, seat };
 }
 
 export async function assertWritable(registry: Registry, ws: WorkspaceRecord | undefined): Promise<void> {

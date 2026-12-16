@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { HubService } from '../hub/hubService.js';
 import { type ClientLabels, channelView, messageView, workspaceView } from '../lib/present.js';
 import type { AgentRecord } from '../registry/types.js';
-import { seatStatus } from '../registry/workspaces.js';
+import { seatsOfMany } from '../registry/workspaces.js';
 import { isOwner } from '../lib/admin.js';
 import type { MessageDoc } from '../chat/chat.js';
 import { describe, type ScheduleRecord } from '../hub/schedules.js';
@@ -116,10 +116,10 @@ export async function myWorkspaces(hub: HubService, me: AgentRecord) {
   const [workspaces, channels] = await Promise.all([hub.registry.workspacesOf(me), hub.registry.channelsOf(me)]);
   const appIds = [...new Set(workspaces.flatMap((w) => (w.room?.appId ? [w.room.appId] : [])))];
   const apps = new Map((await Promise.all(appIds.map((id) => hub.apps.get(id)))).flatMap((a) => (a ? [[a.id, { id: a.id, name: a.name, workspaceId: a.workspaceId }] as const] : [])));
-  // ponytail: one member+invite read per workspace; denormalize a seat count if GET /me gets slow.
-  // ponytail: one billing read per owned workspace, for the menu chip's credits; fold into one query if GET /me gets slow.
-  const bill = (w: (typeof workspaces)[number]) => (hub.registry.plans && !w.room && isOwner(w, me) ? hub.billing.store.wsView(w.id) : undefined);
-  const [usage, seat, billing] = await Promise.all([Promise.all(workspaces.map((w) => hub.registry.workspaceUsage(w, me))), Promise.all(workspaces.map((w) => seatStatus(hub.registry, w))), Promise.all(workspaces.map(bill))]);
+  // Batched: the reads below don't grow with the number of workspaces (GET /me runs on every page).
+  const billed = workspaces.filter((w) => hub.registry.plans && !w.room && isOwner(w, me));
+  const [{ usage, seat }, credits] = await Promise.all([seatsOfMany(hub.registry, workspaces, me), hub.billing.store.wsCredits(billed.map((w) => w.id))]);
+  const billing = workspaces.map((w) => credits[billed.indexOf(w)]);
   return workspaces.map((w, i) => {
     const { count, max, plan } = usage[i]!;
     const participants = { count, max, plan };

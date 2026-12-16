@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { Collection } from 'mongodb';
+import { describe, expect, it, vi } from 'vitest';
 import { createHub } from '../src/app.js';
+import { periodOfWs } from '../src/billing/store.js';
 import { managementActor } from '../src/hub/managementActor.js';
 import { PlanLimitError } from '../src/lib/errors.js';
 import { FREE_MEMBERS } from '../src/registry/workspaces.js';
@@ -156,5 +158,92 @@ describe('myWorkspaces credits', () => {
     expect(mine.participants).toMatchObject({ plan: 'free' });
     expect(typeof mine.creditsLeftUsd).toBe('number');
     expect((await myWorkspaces(hub, member)).find((w) => w.id === ws.id)).not.toHaveProperty('creditsLeftUsd');
+  });
+});
+
+describe('myWorkspaces batched reads', () => {
+  const KEYS = ['name', 'participants', 'readOnly', 'graceUntil', 'creditsLeftUsd'];
+  // Key order and absent-vs-undefined both matter to the web client, hence JSON text and not toEqual.
+  const shape = (list: object[]) => JSON.stringify(list.map((w) => Object.fromEntries(Object.entries(w).filter(([k]) => KEYS.includes(k)))));
+  const reads = async (fn: () => Promise<unknown>) => {
+    const spies = (['find', 'findOne', 'countDocuments'] as const).map((m) => vi.spyOn(Collection.prototype, m));
+    try {
+      await fn();
+      return spies.reduce((n, s) => n + s.mock.calls.length, 0);
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+  };
+
+  it('same output per viewer', async () => {
+    const db = testDb();
+    const hub = createHub({ db, config: testConfig({ cloudAgents: CLOUD }), verifyGoogle });
+    const r = hub.registry;
+    const [me, other, guest, gone] = await Promise.all([testPerson(r, 'Me'), testPerson(r, 'Other'), testPerson(r, 'Guest'), testPerson(r, 'Gone')]);
+    const invite = (wsId: string, n: number, expiresAt = new Date(Date.now() + 86_400_000)) =>
+      Promise.all(Array.from({ length: n }, (_, i) => db.collection('invites').doc(`${wsId}:p${i}-${expiresAt.getTime()}@x.test`).set({ workspaceId: wsId, email: `p${i}-${expiresAt.getTime()}@x.test`, invitedBy: me.id, invitedByName: 'Me', createdAt: new Date().toISOString(), expiresAt })));
+    const bill = (wsId: string, data: object) => db.collection('billing').doc(wsId).set({ kind: 'workspace', ...data });
+
+    // a: mine, no billing doc; a member, an archived member, one live and one expired invite.
+    const a = await r.createWorkspace(me, 'a', { unchecked: true });
+    await r.inviteToWorkspace(me, a.id, guest.email!);
+    await r.inviteToWorkspace(me, a.id, gone.email!);
+    await db.collection('agents').doc(gone.id).update({ archived: true });
+    await invite(a.id, 1);
+    await invite(a.id, 1, new Date(Date.now() - 1000));
+    // b: mine, paid, with grants, usage and a top-up; two live invites.
+    const b = await r.createWorkspace(me, 'b', { unchecked: true });
+    await bill(b.id, { plan: 'paid', topupMicros: 2_000_000 });
+    const period = periodOfWs({ plan: 'paid' });
+    await db.collection('wsGrants').doc(`${b.id}|${period}`).set({ seatMicros: 5_000_000, provisionalMicros: 1_000_000 });
+    await db.collection('usage').doc(`${b.id}_${period}`).set({ micros: 1_500_000 });
+    await invite(b.id, 2);
+    // c: someone else's, I am a member.
+    const c = await r.createWorkspace(other, 'c', { unchecked: true });
+    await r.inviteToWorkspace(other, c.id, me.email!);
+    await r.inviteToWorkspace(other, c.id, guest.email!);
+    await invite(c.id, 3);
+    // d: mine, free, over the seat limit and inside its grace window.
+    const d = await r.createWorkspace(me, 'd', { unchecked: true });
+    await bill(d.id, { plan: 'free', graceUntil: '2999-01-01T00:00:00.000Z' });
+    await invite(d.id, FREE_MEMBERS);
+    // e: someone else's, free, lapsed and over the seat limit.
+    const e = await r.createWorkspace(other, 'e', { unchecked: true });
+    await r.inviteToWorkspace(other, e.id, me.email!);
+    await bill(e.id, { plan: 'free', lapsedAt: '2020-01-01T00:00:00.000Z' });
+    await invite(e.id, FREE_MEMBERS);
+    // f: mine, public: guests and invites take no seat.
+    const f = await r.createWorkspace(me, 'f', { unchecked: true });
+    await r.inviteToWorkspace(me, f.id, guest.email!);
+    await invite(f.id, 4);
+    await db.collection('workspaces').doc(f.id).update({ public: true });
+
+    const view = async (id: string) => shape(await myWorkspaces(hub, (await r.get(id))!));
+    // The literals were captured from the per-workspace reads this replaced.
+    expect(await view(me.id)).toBe('[{"name":"a","participants":{"count":3,"max":8,"plan":"free"},"creditsLeftUsd":3},{"name":"b","participants":{"count":3,"max":500,"plan":"paid"},"creditsLeftUsd":6.5},{"name":"c","participants":{"count":6,"max":8,"plan":"free"}},{"name":"d","participants":{"count":9,"max":8,"plan":"free"},"graceUntil":"2999-01-01T00:00:00.000Z","creditsLeftUsd":3},{"name":"e","participants":{"count":10,"max":8,"plan":"free"},"readOnly":true},{"name":"f","participants":{"count":1,"max":8,"plan":"free"},"creditsLeftUsd":3}]');
+    expect(await view(guest.id)).toBe('[{"name":"a","participants":{"count":3,"max":8,"plan":"free"}},{"name":"c","participants":{"count":6,"max":8,"plan":"free"}},{"name":"f","participants":{"count":1,"max":8,"plan":"free"}}]');
+    expect(await view(other.id)).toBe('[{"name":"c","participants":{"count":6,"max":8,"plan":"free"},"creditsLeftUsd":3},{"name":"e","participants":{"count":10,"max":8,"plan":"free"},"readOnly":true,"creditsLeftUsd":3}]');
+    expect(await view(gone.id)).toBe('[{"name":"a","participants":{"count":3,"max":8,"plan":"free"}}]');
+    expect(await view((await testPerson(r, 'Nobody')).id)).toBe('[]');
+    // A super admin counts as an owner everywhere and sees no seat limit.
+    const before = process.env.SUPER_ADMIN_EMAILS;
+    process.env.SUPER_ADMIN_EMAILS = me.email;
+    try {
+      expect(await view(me.id)).toBe('[{"name":"a","participants":{"count":3,"max":null,"plan":"free"},"creditsLeftUsd":3},{"name":"b","participants":{"count":3,"max":null,"plan":"paid"},"creditsLeftUsd":6.5},{"name":"c","participants":{"count":6,"max":null,"plan":"free"},"creditsLeftUsd":3},{"name":"d","participants":{"count":9,"max":null,"plan":"free"},"graceUntil":"2999-01-01T00:00:00.000Z","creditsLeftUsd":3},{"name":"e","participants":{"count":10,"max":null,"plan":"free"},"readOnly":true,"creditsLeftUsd":3},{"name":"f","participants":{"count":1,"max":null,"plan":"free"},"creditsLeftUsd":3}]');
+    } finally {
+      if (before === undefined) delete process.env.SUPER_ADMIN_EMAILS;
+      else process.env.SUPER_ADMIN_EMAILS = before;
+    }
+  });
+
+  it('reads do not grow with the workspace count', async () => {
+    const hub = createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), verifyGoogle });
+    const r = hub.registry;
+    const count = async (n: number) => {
+      const who = await testPerson(r, `P${n}`);
+      for (let i = 0; i < n; i++) await r.createWorkspace(who, `w${i}`, { unchecked: true });
+      return reads(() => myWorkspaces(hub, who));
+    };
+    expect(await count(5)).toBe(await count(2));
   });
 });

@@ -365,6 +365,7 @@ the total is derived, not written down, so two PRs can change this file without 
 - archives silently, no notice to owner or members, and paying again doesn't unarchive. Add a notice before the gate flips if users need one.
 - a fair-use ceiling, "unlimited" in product terms; raise it if a real team gets near it.
 - the newest 100 (Mongo index: room.appId + createdAt); add a cursor when an app needs more.
+- a hub without plans still reads its limits per workspace; batch billingOf if such a hub gets slow.
 - the account page doesn't show slots yet; return freeSlotsHeld here when it should.
 - an email to the owners stands in for the approve/deny card; the web card is a later PR (spec §13)
 - the creator can't leave, so a workspace always has an owner; co-owners can. They transfer it first (transferWorkspace)
@@ -384,8 +385,6 @@ the total is derived, not written down, so two PRs can change this file without 
 
 ## `src/rest/helpers.ts`
 
-- one member+invite read per workspace; denormalize a seat count if GET /me gets slow.
-- one billing read per owned workspace, for the menu chip's credits; fold into one query if GET /me gets slow.
 - raw JSON for services without Slack's shape; add an adapter when one is common enough to want prettier.
 
 ## `src/rest/v1Rooms.ts`
