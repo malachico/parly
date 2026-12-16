@@ -15,8 +15,8 @@ export default async function Computers({ searchParams }: { searchParams: Promis
   });
   return (
     <div className="mx-auto max-w-xl space-y-6">
-      <Link href="/account" className="muted inline-flex min-h-11 items-center text-sm hover:underline">
-        ← Account
+      <Link href="/account/agents" className="muted inline-flex min-h-11 items-center text-sm hover:underline">
+        ← My agents
       </Link>
       <LiveRefresh fallbackMs={15000} />
       <PageHeader title="My computers" sub="Each coding tool you connected, and the agents running on it." />

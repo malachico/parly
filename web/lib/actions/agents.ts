@@ -89,9 +89,11 @@ export async function makeConnectionCode(id: string, ws: string) {
 
 /**
  * My agents' "Add agent": another agent on the same computer as `id`, whose router connects it (no code to copy). It
- * joins the workspace it was added from, as the hub makes it in none; if it can't, the new agent is deleted.
+ * joins the workspace picked in the form (`ws`), as the hub makes it in none; if it can't, the new agent is deleted.
  */
-export async function addSiblingAgent(id: string, ws: string, form: FormData) {
+export async function addSiblingAgent(id: string, form: FormData) {
+  const ws = String(form.get('ws') ?? '');
+  if (!ws) redirect(`${myAgentsHref()}?error=${encodeURIComponent('Pick a workspace for the new agent.')}`);
   const agent = await attempt(myAgentsHref(ws), async () => {
     const { agent } = await hub<{ agent: { id: string } }>(`/agents/bots/${encodeURIComponent(id)}/siblings`, { method: 'POST', body: { name: field(form, 'name') } });
     // A full workspace refuses it: delete the new agent so a retry doesn't leave one behind each time.
@@ -102,6 +104,7 @@ export async function addSiblingAgent(id: string, ws: string, form: FormData) {
     return agent;
   });
   revalidatePath(wsHref(ws), 'layout');
+  revalidatePath(myAgentsHref());
   redirect(agentHref(ws, agent.id));
 }
 

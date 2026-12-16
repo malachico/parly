@@ -725,6 +725,7 @@ export function CrewCanvas({
         canUseNotes,
         guest,
         pushPanel,
+        navigate: (href: string) => router.push(href),
         // The template flow, not the name-only ?channel=new dialog (still there for createChannel's error redirect).
         pushNewChannel: () => onNewTeam(), // lazy: onNewTeam is defined below
         flyToBox,

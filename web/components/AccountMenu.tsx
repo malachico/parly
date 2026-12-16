@@ -97,7 +97,7 @@ export function AccountMenu({ me, logout }: { me: { id: string; name: string; av
         <span className="min-w-0 truncate text-sm font-semibold">{me.name}</span>
       </div>
       <Link href="/account" className={row}>Your account and avatar</Link>
-      {me.clients && <Link href="/account/computers" className={row}>My computers</Link>}
+      <Link href="/account/agents" className={row}>My agents</Link>
       <Link href="/docs" className={row}>Documentation</Link>
       {me.admin && <Link href="/admin" className={row}>Admin</Link>}
       <ThemeSwitch />

@@ -6,8 +6,6 @@ import { renderToStaticMarkup } from '../web/node_modules/react-dom/server.node.
 import { describe, expect, it, vi } from 'vitest';
 // @ts-expect-error TSX outside the root tsconfig's JSX settings
 import { Clients } from '../web/components/Clients.js';
-// @ts-expect-error TSX outside the root tsconfig's JSX settings
-import { AgentRow } from '../web/components/MyAgents.js';
 import { configureClient, removeClient, renameClient } from '../web/lib/actions/clients.js';
 import { agentState, clientOf, configurable, hooksOnly, pendingNote, showsListening, sortClients } from '../web/lib/clients.js';
 import type { ClientAgentView, ClientView } from '../web/lib/hub-types.js';
@@ -116,9 +114,5 @@ describe('clients', () => {
     expect(clientOf(a, { id: 'me', clients: true })).toEqual(a.client);
     expect(clientOf(a, { id: 'me' })).toBeUndefined();
     expect(clientOf(a, { id: 'other', clients: true })).toBeUndefined();
-    const row = { agentId: 'a1', presence: { state: 'idle', lastSeen: at }, live: [] };
-    const render = (client?: typeof a.client) => renderToStaticMarkup(createElement(AgentRow, { ws: 'w', meId: 'me', row, who: { id: 'a1', name: 'Compi', client }, now: Date.parse(at), stale: false }));
-    expect(render(a.client)).toContain('on Laptop');
-    expect(render()).not.toContain('on Laptop');
   });
 });

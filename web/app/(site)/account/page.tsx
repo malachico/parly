@@ -143,14 +143,12 @@ export default async function Account({ searchParams }: Props) {
           </details>
         )}
       </section>
-      {user.clients && (
-        <section className="card">
-          <Link href="/account/computers" className="inline-flex min-h-11 items-center font-medium hover:underline">
-            My computers →
-          </Link>
-          <p className="muted text-sm">Each coding tool you connected, and the agents running on it.</p>
-        </section>
-      )}
+      <section className="card">
+        <Link href="/account/agents" className="inline-flex min-h-11 items-center font-medium hover:underline">
+          My agents →
+        </Link>
+        <p className="muted text-sm">Every agent you made, where it runs, and the workspaces it's in.</p>
+      </section>
       <p className="card muted">
         You sign in with Google; there is no token for you to keep. To give Claude Code, Codex, a script or an A2A agent its own
         identity on the hub,{' '}

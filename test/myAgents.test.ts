@@ -1,12 +1,6 @@
-// The root tsconfig has no JSX and the root has no react, so react comes from web/ and is untyped here.
-// @ts-expect-error untyped path import
-import { createElement } from '../web/node_modules/react/index.js';
-// @ts-expect-error untyped path import
-import { renderToStaticMarkup } from '../web/node_modules/react-dom/server.node.js';
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error TSX outside the root tsconfig's JSX settings
-import { AgentRow, MyAgentsCounts } from '../web/components/MyAgents.js';
-import { type AgentActivityRow, addPlaces, groupRows, leadItem, liveHref, rowKind, sortRows, summarize } from '../web/lib/myAgents.js';
+import { type AgentActivityRow, addPlaces, leadItem, liveHref, placeGroups, rowKind } from '../web/lib/myAgents.js';
+import { myAgentsHref } from '../web/lib/routes.js';
 
 const now = Date.parse('2026-12-13T12:00:00Z');
 const ago = (s: number) => new Date(now - s * 1000).toISOString();
@@ -28,22 +22,6 @@ describe('myAgents lib', () => {
     expect(leadItem(r, now)).toMatchObject({ title: 'new' });
   });
 
-  it('sorts working, quiet, waking, then idle by last seen', () => {
-    const rows = [
-      row('idleOld', [], { presence: presence(ago(3600)) }),
-      row('idleNew', [], { presence: presence(ago(60)) }),
-      row('waking', [item('waking', 5)]),
-      row('quiet', [item('working', 10 * 60)]),
-      row('working', [item('working', 10)]),
-    ];
-    expect(sortRows(rows, now).map((r) => r.agentId)).toEqual(['working', 'quiet', 'waking', 'idleNew', 'idleOld']);
-  });
-
-  it('counts working (waking included), idle and quiet', () => {
-    const rows = [row('w', [item('working', 10)]), row('k', [item('waking', 5)]), row('q', [item('working', 10 * 60)]), row('i', [])];
-    expect(summarize(rows, now)).toEqual({ working: 2, idle: 1, quiet: 1 });
-  });
-
   it('links channels, threads, my DM, and someone else’s DM to the owner transcript; private nowhere', () => {
     expect(liveHref('w', 'a', 'me', item('working', 1))).toBe('/w/w/c/channel%3Ac1');
     expect(liveHref('w', 'a', 'me', item('working', 1, { conversation: 'thread:c1:p1' }))).toContain('thread=p1');
@@ -53,32 +31,47 @@ describe('myAgents lib', () => {
   });
 });
 
-describe('My agents grouping', () => {
+describe('My agents by place', () => {
   const mac = { id: 'c1', label: 'MacBook' };
   const pc = { id: 'c2', label: 'Desktop' };
-  const people = {
-    macIdle: { ownerId: 'me', client: mac },
-    macWorking: { ownerId: 'me', client: mac },
-    pcIdle: { ownerId: 'me', client: pc },
-    loose: { ownerId: 'me' },
-    cloudy: { ownerId: 'me', cloud: true, client: mac },
-    bobs: { ownerId: 'bob', client: mac },
-  };
+  const bot = (id: string, more: Record<string, unknown> = {}) => ({ id, name: id, kind: 'mailbox', ...more });
 
-  it('groups mine by computer, then mine elsewhere, cloud, then others; working first in each', () => {
-    const rows = [row('bobs', []), row('unknown', []), row('cloudy', []), row('loose', []), row('pcIdle', []), row('macIdle', []), row('macWorking', [item('working', 10)])];
-    const groups = groupRows(rows, people, 'me', now);
-    expect(groups.map((g) => [g.title, g.rows.map((r) => r.agentId)])).toEqual([
-      ['On MacBook', ['macWorking', 'macIdle']],
-      ['On Desktop', ['pcIdle']],
-      ['My agents', ['loose']],
-      ['In Parly cloud', ['cloudy']],
-      ["Other people's agents in this workspace", ['bobs', 'unknown']],
+  it('one group per computer by name, then unnamed computers, Parly cloud, and the rest; archived left out', () => {
+    const groups = placeGroups([
+      bot('hook', { kind: 'webhook' }),
+      bot('cloudy', { cloud: true }),
+      bot('hosted', { hosted: true }),
+      bot('local'),
+      bot('onMac', { client: mac }),
+      bot('onPc', { client: pc }),
+      bot('onMac2', { client: mac }),
+      bot('gone', { archived: true, client: mac }),
+    ]);
+    expect(groups.map((g) => [g.title, g.bots.map((b) => b.id)])).toEqual([
+      ['On Desktop', ['onPc']],
+      ['On MacBook', ['onMac', 'onMac2']],
+      ['On a computer', ['local']],
+      ['Parly cloud', ['cloudy', 'hosted']],
+      ['Connected another way', ['hook']],
     ]);
   });
 
-  it('drops empty groups', () => {
-    expect(groupRows([row('bobs', [])], people, 'me', now).map((g) => g.key)).toEqual(['others']);
+  it('a connected computer with no agents still gets its group, empty, with its id for the setup link', () => {
+    const groups = placeGroups([bot('onMac', { client: mac }), bot('cloudy', { cloud: true })], [mac, pc]);
+    expect(groups.map((g) => [g.title, g.computer, g.bots.map((b) => b.id)])).toEqual([
+      ['On Desktop', 'c2', []],
+      ['On MacBook', 'c1', ['onMac']],
+      ['Parly cloud', undefined, ['cloudy']],
+    ]);
+  });
+
+  it('no agents, no groups', () => {
+    expect(placeGroups([bot('gone', { archived: true })])).toEqual([]);
+  });
+
+  it('the page is account-wide; a workspace rides along for Add agent', () => {
+    expect(myAgentsHref()).toBe('/account/agents');
+    expect(myAgentsHref('w 1')).toBe('/account/agents?ws=w%201');
   });
 });
 
@@ -107,55 +100,6 @@ describe('Add agent places', () => {
     const places = addPlaces([bot('Pro', { hostsSiblings: true }), bot('Pro 2'), bot('Gone', { archived: true }), bot('Cloud', { cloud: true }), bot('Hosted', { hosted: true }), bot('Hook', { kind: 'webhook' })]);
     expect(places.map((p) => p.label)).toEqual(['Next to Pro', 'Next to Pro 2']);
     expect(places[0]?.suggested).toBe('Pro 3');
-  });
-});
-
-describe('MyAgents rendering', () => {
-  const render = (r: AgentActivityRow, stale = false) => renderToStaticMarkup(createElement(AgentRow, { ws: 'w', meId: 'me', row: r, who: { id: r.agentId, name: 'Compi' }, now, stale }));
-
-  it('a working row is one link to where it works, with live dots', () => {
-    const html = render(row('a', [item('working', 10, { text: 'Running the tests' })]));
-    expect(html).toContain('Running the tests');
-    expect(html).toContain('#design');
-    expect(html).toContain('data-tone="live"');
-    expect(html.match(/<a /g)).toHaveLength(1);
-  });
-
-  it('a private item names no conversation and links to the profile', () => {
-    const html = render(row('a', [{ private: true, state: 'working', at: ago(10) }]));
-    expect(html).toContain('private conversation');
-    expect(html).toContain('href="/w/w/agents/a"');
-  });
-
-  it('more than one conversation opens to each', () => {
-    const html = render(row('a', [item('working', 10), item('working', 20, { conversation: 'channel:c2', title: 'ops' })]));
-    expect(html).toContain('<details');
-    expect(html).toContain('2 conversations');
-    expect(html).toContain('#ops');
-  });
-
-  it('an idle row shows presence and the last status', () => {
-    const html = render(row('a', [], { status: { text: 'Shipped PR 8', at: ago(3600) } as AgentActivityRow['status'] }));
-    expect(html).toContain('data-row-kind="idle"');
-    expect(html).toContain('Last: Shipped PR 8');
-  });
-
-  it('a status time that does not parse drops the age instead of "NaN ago"', () => {
-    const html = render(row('a', [], { status: { text: 'Shipped PR 8', at: 'garbage' } as AgentActivityRow['status'] }));
-    expect(html).toContain('Last: Shipped PR 8');
-    expect(html).not.toContain('NaN');
-    expect(html).toContain('Last: Shipped PR 8</span>');
-  });
-
-  it('live dots go quiet when the stream is stale', () => {
-    expect(render(row('a', [item('working', 10)]), true)).toContain('data-tone="quiet"');
-  });
-
-  it('counts header', () => {
-    const html = renderToStaticMarkup(createElement(MyAgentsCounts, { rows: [row('w', [item('working', 10)]), row('i', [])], now }));
-    expect(html).toContain('1 working');
-    expect(html).toContain('1 idle');
-    expect(html).not.toContain('quiet');
   });
 });
 

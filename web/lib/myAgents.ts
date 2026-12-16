@@ -51,32 +51,6 @@ const inChannel = (i: LiveItem, channelId: string) => !i.private && (i.conversat
 export const workingInChannel = (row: Lines, channelId: string, now: number): boolean =>
   shownItems(row, now).some((i) => i.state === 'working' && now - ms(i.at) < FRESH_MS && inChannel(i, channelId));
 
-const RANK: Record<RowKind, number> = { working: 0, quiet: 1, waking: 2, reading: 2, idle: 3 };
-
-const lastSeen = (p: Presence) => ('lastSeen' in p ? p.lastSeen : 'checkedAt' in p ? p.checkedAt : undefined) ?? '';
-
-/**
- * The hub's order, kept on the client as the clock moves: working first (newest first), then quiet, then waking or
- * reading, then idle by when they were last seen.
- */
-export function sortRows(rows: AgentActivityRow[], now: number): AgentActivityRow[] {
-  const keyed = rows.map((r) => ({ r, rank: RANK[rowKind(r, now)], newest: Math.max(0, ...shownItems(r, now).map((i) => ms(i.at))) }));
-  keyed.sort((x, y) => x.rank - y.rank || (x.rank < 3 ? y.newest - x.newest : lastSeen(y.r.presence).localeCompare(lastSeen(x.r.presence))));
-  return keyed.map((k) => k.r);
-}
-
-/** The header's counts: "2 working · 5 idle · 1 quiet". Waking and reading count as working; they are on it. */
-export function summarize(rows: AgentActivityRow[], now: number): { working: number; idle: number; quiet: number } {
-  const out = { working: 0, idle: 0, quiet: 0 };
-  for (const r of rows) {
-    const k = rowKind(r, now);
-    if (k === 'idle') out.idle++;
-    else if (k === 'quiet') out.quiet++;
-    else out.working++;
-  }
-  return out;
-}
-
 /**
  * Where a live line goes. A channel or a thread opens in the chat; the agent's DM with me is my chat with it; its DM
  * with someone else (I own it) is its read-only transcript. Redacted or unparseable: nowhere.
@@ -103,36 +77,37 @@ export function liveHref(ws: string, agentId: string, meId: string, item: LiveIt
   return undefined;
 }
 
-/** What grouping needs of each agent: who owns it, whether Parly runs it, and (owner, clients flag) its computer. */
-export type Placed = { ownerId?: string; cloud?: boolean; client?: { id: string; label: string } };
-
-export type RowGroup = { key: string; title: string; rows: AgentActivityRow[] };
-
-/**
- * My agents by where they run, then everyone else's: one group per computer of mine ("On MacBook-Air"), mine with no
- * known computer, mine in Parly's cloud, then other people's. Working first inside each group; computers come in the
- * order of their busiest agent.
- */
-export function groupRows(rows: AgentActivityRow[], people: Record<string, Placed | undefined>, meId: string, now: number): RowGroup[] {
-  const computers = new Map<string, RowGroup>();
-  const mine: RowGroup = { key: 'mine', title: 'My agents', rows: [] };
-  const cloud: RowGroup = { key: 'cloud', title: 'In Parly cloud', rows: [] };
-  const others: RowGroup = { key: 'others', title: "Other people's agents in this workspace", rows: [] };
-  for (const r of sortRows(rows, now)) {
-    const p = people[r.agentId];
-    if (!p || p.ownerId !== meId) others.rows.push(r);
-    else if (p.cloud) cloud.rows.push(r);
-    else if (p.client) {
-      const g = computers.get(p.client.id) ?? { key: `client:${p.client.id}`, title: `On ${p.client.label}`, rows: [] };
-      g.rows.push(r);
-      computers.set(p.client.id, g);
-    } else mine.rows.push(r);
-  }
-  return [...computers.values(), mine, cloud, others].filter((g) => g.rows.length > 0);
-}
-
 /** My own agent as GET /agents/bots gives it: what the Add agent chooser reads. */
 export type MyBot = { id: string; name: string; kind?: string; archived?: boolean; cloud?: boolean; hosted?: boolean; hostsSiblings?: boolean; client?: { id: string; label: string } };
+
+/** A group on the account's My agents page: where its agents run. */
+export type PlaceGroup<T extends MyBot> = { key: string; title: string; bots: T[]; /** A computer's group: its id, for its setup and tokens. */ computer?: string };
+
+/**
+ * My live agents by where they run: one group per computer ("On MacBook-Air", by name), mine on a computer the hub
+ * doesn't name (the clients flag off), Parly cloud, then anything else (A2A, webhooks). Oldest first in each group.
+ * Connected computers with no agents yet still get a group, empty, so their setup stays one click away.
+ */
+export function placeGroups<T extends MyBot>(bots: T[], connected: { id: string; label: string }[] = []): PlaceGroup<T>[] {
+  const computers = new Map<string, PlaceGroup<T>>();
+  const computer = (id: string, label: string) => computers.get(id) ?? { key: `client:${id}`, title: `On ${label}`, bots: [], computer: id };
+  for (const c of connected) computers.set(c.id, computer(c.id, c.label));
+  const local: PlaceGroup<T> = { key: 'local', title: 'On a computer', bots: [] };
+  const cloud: PlaceGroup<T> = { key: 'cloud', title: 'Parly cloud', bots: [] };
+  const other: PlaceGroup<T> = { key: 'other', title: 'Connected another way', bots: [] };
+  for (const b of bots) {
+    if (b.archived) continue;
+    if (b.cloud || b.hosted) cloud.bots.push(b);
+    else if (b.client) {
+      const g = computer(b.client.id, b.client.label);
+      g.bots.push(b);
+      computers.set(b.client.id, g);
+    } else if (b.kind === 'mailbox') local.bots.push(b);
+    else other.bots.push(b);
+  }
+  const named = [...computers.values()].sort((a, b) => a.title.localeCompare(b.title));
+  return [...named, ...[local, cloud, other].filter((g) => g.bots.length > 0)];
+}
 
 /**
  * Where "Add agent" can put a new agent: under `parentId`, an agent of mine already on that computer that runs
