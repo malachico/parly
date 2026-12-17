@@ -37,7 +37,7 @@ describe('workspace billing view', () => {
 
     const cancel = await call(a.owner.token, 'POST', `/workspaces/${wsId}/cancel`);
     expect(cancel.status, JSON.stringify(cancel.json)).toBe(200);
-    expect((await call(co.owner.token, 'GET', `/workspaces/${wsId}/billing`)).json).toMatchObject({ plan: 'paid', cancelAt: cancel.json.cancelAt });
+    expect((await call(co.owner.token, 'GET', `/workspaces/${wsId}/billing`)).json).toMatchObject({ plan: 'paid', cancelAt: cancel.json.cancelAt, canceledBy: null });
 
     const cap = await call(co.owner.token, 'PUT', `/workspaces/${wsId}/billing/payg-cap`, { dollars: 20 });
     expect(cap.status, JSON.stringify(cap.json)).toBe(200);

@@ -682,6 +682,7 @@ export class BillingStore {
       status: b?.status ?? 'active',
       goodStanding: b?.goodStanding !== false,
       cancelAt: b?.cancelAt ?? null,
+      canceledBy: b?.canceledBy ?? null,
       managed: !!b?.paddleSubscriptionId,
       comp: !!b?.comp,
       period: s.period,

@@ -3,7 +3,7 @@ import type { WorkspaceBillingView } from '../../lib/hub-types';
 import { billingLine, billingTotals, canvasBilling, workspaceBillingHref } from '../../lib/workspaceBilling';
 
 const view = (o: Partial<WorkspaceBillingView> = {}): WorkspaceBillingView => ({
-  workspaceId: 'w1', plan: 'paid', status: 'active', goodStanding: true, cancelAt: null, managed: true, comp: false, period: '2026-12',
+  workspaceId: 'w1', plan: 'paid', status: 'active', goodStanding: true, cancelAt: null, canceledBy: null, managed: true, comp: false, period: '2026-12',
   capMicros: 20e6, usedMicros: 5e6, topupMicros: 0, paygCapMicros: 0, paygMicros: 0, ...o,
 });
 const ws = { participants: { count: 6, max: null, plan: 'paid' } };
@@ -55,7 +55,9 @@ assert.ok(canvasBilling(view({ capMicros: 0, usedMicros: 0, topupMicros: 1e6 }))
 assert.deepEqual(canvasBilling(view({ goodStanding: false })), { leftUsd: 15, used: 1, blockedBy: 'payment' }, 'payment failed pauses a funded workspace');
 assert.equal(billingLine(view({ goodStanding: false }), ws).text, 'Payment failed: update your card to keep the plan');
 // Cancelled in Paddle (cancelAt set, card gone, status unchanged): not a failed payment. A hub-side cancel still in good standing runs on.
-const gone = view({ goodStanding: false, cancelAt: '2027-01-01T00:00:00Z' });
+const gone = view({ goodStanding: false, cancelAt: '2027-01-01T00:00:00Z', canceledBy: 'paddle' });
 assert.equal(canvasBilling(gone).blockedBy, 'cancelled');
 assert.deepEqual(billingLine(gone, ws), { tone: 'bad', text: 'Plan cancelled: cloud agents are paused' });
 assert.equal(canvasBilling(view({ status: 'cancelling', cancelAt: '2027-01-01T00:00:00Z' })).blockedBy, undefined);
+// Cancelled in Parly, then a seat charge failed: the card is still there to fix.
+assert.equal(canvasBilling(view({ status: 'past_due', goodStanding: false, cancelAt: '2027-01-01T00:00:00Z' })).blockedBy, 'payment');

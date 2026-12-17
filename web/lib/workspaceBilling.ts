@@ -14,11 +14,11 @@ export function creditsLeftUsd(view: Pick<WorkspaceBillingView, 'capMicros' | 'u
 
 /**
  * Why a paid workspace is out of good standing, if it is: the hub then refuses every charge (store.ts wsBlocked), whatever its credits.
- * A subscription cancelled in Paddle always has `cancelAt`; its card is gone, so it must not ask for a new one.
+ * A subscription cancelled in Paddle has no card left, so it must not ask for a new one. One cancelled in Parly can still owe a failed payment.
  */
 function standingProblem(view: WorkspaceBillingView): 'payment' | 'cancelled' | undefined {
   if (view.plan !== 'paid' || (view.goodStanding && view.status !== 'past_due')) return undefined;
-  return view.cancelAt ? 'cancelled' : 'payment';
+  return view.cancelAt && view.canceledBy === 'paddle' ? 'cancelled' : 'payment';
 }
 
 /**

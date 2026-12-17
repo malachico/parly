@@ -694,6 +694,8 @@ export type WorkspaceBillingView = {
   status: 'active' | 'cancelling' | 'past_due';
   goodStanding: boolean;
   cancelAt: string | null;
+  /** 'paddle': cancelled on Paddle's side, so its card is gone. Null for a cancel made in Parly. */
+  canceledBy: 'paddle' | null;
   managed: boolean;
   /** Comped by a Parly admin: paid limits and seats, nothing billed, Team seat credit each month. */
   comp: boolean;

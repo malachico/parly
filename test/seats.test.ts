@@ -446,6 +446,7 @@ describe('seats', () => {
       const cancel = { event_id: 'evt_cancel', event_type: 'subscription.canceled', data: { id: 'sub_1', status: 'canceled', current_billing_period: null } };
       expect(await billing.handle(cancel)).toBe('done');
       expect(await ws(db)).toMatchObject({ plan: 'paid', status: 'active', goodStanding: false, cancelAt: '2027-03-15T00:00:00.000Z' });
+      expect((await billing.store.wsView('ws', IN_P2)).canceledBy).toBe('paddle');
       expect(await billing.store.wsBlocked('ws', IN_P2)).toBe(true);
       expect(await billing.chargeSeats(IN_P2)).toBe(0);
       expect(net.calls).toBe(0);
