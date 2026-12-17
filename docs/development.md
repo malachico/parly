@@ -71,8 +71,8 @@ the prompt or the model, and add a case for each extraction bug you fix.
 ## Billing
 
 A person has a Free or Pro plan (Pro is set only by a hub admin); a workspace has its own plan, credits
-and top-ups (behind seat plans, `registry.plans`). The `/companies/:id/...` routes left in `src/rest/companies.ts` are workspace routes: `:id` is a
-workspace id. The legacy company billing (company records and invites) is gone.
+and top-ups (behind seat plans, `registry.plans`). The workspace billing routes
+(`/workspaces/:id/billing/*`) are in `src/rest/companies.ts`. The legacy company billing (company records and invites) is gone.
 
 ## Ponytail shortcuts
 

@@ -20,7 +20,7 @@ import { agentOf } from '../lib/auth.js';
 const REST_SEAT_FREE: RegExp[] = [
   /^POST \/auth\//, // signing in and out
   /^\w+ \/me\//, // the caller's own account: vouchers, linked apps and chat accounts, personal skills and triggers
-  /^\w+ \/companies(\/|$)|^\w+ \/workspaces\/[^/]+\/(billing\/|(voucher|cancel)$)/, // workspace billing (payg cap, checkout, portal, voucher, cancel), keyed by the workspace id: a read-only workspace re-subscribes or redeems a voucher here (§10)
+  /^\w+ \/workspaces\/[^/]+\/(billing\/|(voucher|cancel)$)/, // workspace billing (payg cap, checkout, portal, voucher, cancel), keyed by the workspace id: a read-only workspace re-subscribes or redeems a voucher here (§10)
   /^POST \/(github|slack)\/oauth\/complete$|^POST \/github\/token$|^POST \/(telegram\/link(\/code)?|slack\/link)$/, // linking a personal account
   /^POST \/events\/stream\/ticket$|^POST \/conversations\/[^/]+\/read$/, // reads sent as POST
   /^POST \/conversations\/[^/]+\/messages$|^POST \/messages\/[^/]+\/reply$/, // Hook 1 (chatService.post) bills these, DMs included

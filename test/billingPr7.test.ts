@@ -46,8 +46,6 @@ describe('workspace billing view', () => {
     const stored = (await db.collection('billing').doc(wsId).get()).data()!;
     await db.collection('billing').doc(wsId).set({ ...stored, cancelAt: null });
     expect((await call(a.owner.token, 'GET', `/workspaces/${wsId}/billing`)).json.paygCapMicros).toBe(20_000_000);
-    expect((await call(co.owner.token, 'PUT', `/companies/${wsId}/payg-cap`, { dollars: 30 })).status).toBe(200);
-    expect((await call(a.owner.token, 'GET', `/workspaces/${wsId}/billing`)).json.paygCapMicros).toBe(30_000_000);
     await db.collection('billing').doc(wsId).set({ ...stored, cancelAt: null, status: 'past_due' });
     expect((await call(a.owner.token, 'GET', `/workspaces/${wsId}/billing`)).json.paygCapMicros).toBe(0);
 
@@ -56,7 +54,6 @@ describe('workspace billing view', () => {
     // The portal opens only for a `kind: 'workspace'` record; a legacy pool record keyed by the workspace id is refused.
     await db.collection('billing').doc(wsId).set({ kind: 'company', plan: 'team', seats: 3 });
     expect((await call(co.owner.token, 'POST', `/workspaces/${wsId}/billing/portal`)).status).toBe(403);
-    expect((await call(co.owner.token, 'POST', `/companies/${wsId}/billing/portal`)).status).toBe(403);
 
     const codes: number[] = [];
     for (let i = 0; i < 6; i++) codes.push((await call(a.owner.token, 'POST', `/workspaces/${wsId}/voucher`, { code: `NOPE${i}` })).status);

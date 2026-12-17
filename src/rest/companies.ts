@@ -6,10 +6,9 @@ import { json } from './helpers.js';
 
 /** Workspace billing routes (seat plans) at `/workspaces/:id/billing/*`. */
 export function companiesRoutes(router: Router, hub: HubService): void {
-  // ponytail: the old /companies/:id paths stay until the web app moves to /workspaces/:id/billing/*, then go
   /** Owner only, seat plans: the workspace's pay-as-you-go cap `{dollars}` (0 = none; never below what this period already billed). */
   router.put(
-    ['/companies/:id/payg-cap', '/workspaces/:id/billing/payg-cap'],
+    '/workspaces/:id/billing/payg-cap',
     requireAgent,
     json(async (req) => {
       if (!hub.registry.plans) throw new HubError('not_found', 'Not found');
@@ -23,7 +22,7 @@ export function companiesRoutes(router: Router, hub: HubService): void {
 
   /** Owner only, seat plans: starts a workspace checkout; the reply is the custom_data Paddle.js must send (the webhook links only on a match). */
   router.post(
-    ['/companies/:id/billing/checkout', '/workspaces/:id/billing/checkout'],
+    '/workspaces/:id/billing/checkout',
     requireAgent,
     json(async (req) => {
       if (!hub.registry.plans) throw new HubError('not_found', 'Not found');
@@ -34,7 +33,7 @@ export function companiesRoutes(router: Router, hub: HubService): void {
 
   /** Workspace owner only, seat plans: Paddle's portal for the workspace's subscription (cards, invoices). */
   router.post(
-    ['/companies/:id/billing/portal', '/workspaces/:id/billing/portal'],
+    '/workspaces/:id/billing/portal',
     requireAgent,
     json(async (req) => {
       const id = String(req.params.id);
