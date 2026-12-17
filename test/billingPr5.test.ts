@@ -143,6 +143,20 @@ describe('cancel and lapse', () => {
     expect((await ws()).plan).toBe('free');
   });
 
+  it('a cancelled plan whose payment goes through mid-sweep is not lapsed before cancelAt', async () => {
+    const { db, billing, ws } = await setup({ status: 'past_due', goodStanding: false, failedAt: '2027-02-16T00:00:00.000Z', cancelAt: END.toISOString() });
+    const now = new Date('2027-02-24T00:00:00Z');
+    const run = db.runTransaction.bind(db);
+    // The payment lands after the sweep's scan, before its transaction.
+    const spy = vi.spyOn(db, 'runTransaction').mockImplementationOnce(async (fn) => {
+      await billing.handle({ event_id: 'evt_ok', event_type: 'subscription.updated', data: { id: 'sub_1', status: 'active', current_billing_period: null } });
+      return run(fn);
+    });
+    expect(await billing.store.lapseWorkspaces(now)).toEqual([]);
+    expect(spy).toHaveBeenCalled();
+    expect(await ws()).toMatchObject({ plan: 'paid', status: 'cancelling', goodStanding: true, cancelAt: END.toISOString() });
+  });
+
   it.each([
     [404, 'is final'],
     [500, 'is retried next sweep'],

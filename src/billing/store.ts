@@ -794,7 +794,7 @@ export class BillingStore {
       if (!(await lapsed(d.id, d.data() as WorkspaceBilling))) continue;
       const done = await this.db.runTransaction(async (tx) => {
         const b = (await tx.get(d.ref)).data() as WorkspaceBilling;
-        if (b.plan !== 'paid' || !(b.failedAt || b.cancelAt)) return undefined; // a dunning payment got in first
+        if (!(await lapsed(d.id, b))) return undefined; // a payment got in first (a cancelled plan then still runs to cancelAt)
         const failed = !b.cancelAt;
         const cancelSubId = paddleCancelled(b) || (failed && !cancelOnFailed) ? undefined : b.paddleSubscriptionId;
         tx.set(
