@@ -373,6 +373,10 @@ the total is derived, not written down, so two PRs can change this file without 
 
 - rows are stamped at flush, so up to the hook's 30s spool gap late; send `at` if order within a turn matters.
 
+## `src/rest/companies.ts`
+
+- the old /companies/:id paths stay until the web app moves to /workspaces/:id/billing/*, then go
+
 ## `src/rest/conversations.ts`
 
 - each stream polls the store like /events does; a pub/sub fan-out when many tabs are open at once

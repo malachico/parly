@@ -5,12 +5,11 @@ import { joinCreatedChannel } from '../hub/managementActor.js';
 import { HubError } from '../lib/errors.js';
 import { agentView, channelView, workspaceView } from '../lib/present.js';
 import { json, managed, manager, roomSetup, str } from './helpers.js';
-import { RateLimiter } from '../lib/rateLimit.js';
-
-const voucherLimiter = new RateLimiter(10, 60_000, 'voucher attempts');
+import { SharedRateLimiter } from '../lib/rateLimit.js';
 
 /** Workspaces, channels and shared rooms: members, owners, roles, invites. */
 export function workspacesRoutes(router: Router, hub: HubService): void {
+  const voucherLimiter = new SharedRateLimiter(hub.registry.db, 'ws-voucher', 5, 60_000, 'voucher attempts');
   // ---- workspaces ----------------------------------------------------------------------
 
   /** My workspaces with member counts. */
@@ -190,7 +189,7 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     json(async (req) => {
       if (!hub.registry.plans) throw new HubError('not_found', 'Not found');
       const me = agentOf(req)!;
-      voucherLimiter.hit(me.id);
+      await voucherLimiter.hit(me.id);
       const ws = await hub.registry.requireWorkspaceOwner(me, String(req.params.id));
       const result = await hub.billing.redeemWsVoucher(ws.id, (req.body ?? {}).code);
       return { ...result, workspaceId: ws.id, billing: await hub.billing.store.wsView(ws.id) };
@@ -202,6 +201,7 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     '/workspaces/:id/cancel',
     requireAgent,
     json(async (req) => {
+      if (!hub.registry.plans) throw new HubError('not_found', 'Not found');
       const ws = await hub.registry.requireWorkspaceOwner(agentOf(req)!, String(req.params.id));
       const cancelAt = await hub.billing.store.cancelWorkspace(ws.id, new Date());
       if (!cancelAt) throw new HubError('conflict', 'This workspace has no paid plan to cancel, or it already ends.');
