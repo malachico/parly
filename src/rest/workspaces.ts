@@ -174,7 +174,12 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     json(async (req) => {
       if (!hub.registry.plans) throw new HubError('not_found', 'Not found');
       const ws = await hub.registry.requireWorkspaceOwner(agentOf(req)!, String(req.params.id));
-      return { workspaceId: ws.id, ...(await hub.billing.store.wsView(ws.id)) };
+      const p = hub.billing.paddle;
+      return {
+        workspaceId: ws.id,
+        ...(await hub.billing.store.wsView(ws.id)),
+        ...(p?.clientToken ? { paddle: { clientToken: p.clientToken, environment: p.environment, prices: { topups: p.prices.topups } } } : {}),
+      };
     }),
   );
 

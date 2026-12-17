@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { WorkspaceBillingView } from '../../lib/hub-types';
-import { billingLine, billingTotals, workspaceBillingHref } from '../../lib/workspaceBilling';
+import { billingLine, billingTotals, canvasBilling, workspaceBillingHref } from '../../lib/workspaceBilling';
 
 const view = (o: Partial<WorkspaceBillingView> = {}): WorkspaceBillingView => ({
   workspaceId: 'w1', plan: 'paid', status: 'active', goodStanding: true, cancelAt: null, managed: true, comp: false, period: '2026-12',
@@ -42,3 +42,15 @@ assert.deepEqual(
   billingTotals([{ ws, view: view() }, { ws: { participants: { count: 2, max: 8 } }, view: view({ plan: 'free', usedMicros: 20e6 }) }]),
   { workspaces: 2, members: 8, paid: 1, leftUsd: 15, problems: 1 },
 );
+
+// Canvas banner (shows at used >= 0.8): the open workspace's credits, not the person's.
+assert.ok(canvasBilling(view()).used < 0.8, 'funded workspace: no banner, whatever the personal balance');
+assert.equal(canvasBilling(view({ usedMicros: 20e6 })).used, 1);
+assert.deepEqual(canvasBilling(view({ usedMicros: 20e6, paygCapMicros: 10e6, paygMicros: 2e6 })), { leftUsd: 0, used: 0 });
+assert.equal(canvasBilling(view({ usedMicros: 20e6, paygCapMicros: 10e6, paygMicros: 10e6 })).blockedBy, 'budget');
+assert.equal(canvasBilling(view({ capMicros: 0, usedMicros: 0 })).used, 1);
+assert.ok(canvasBilling(view({ capMicros: 0, usedMicros: 0, topupMicros: 1e6 })).used < 0.8, 'top-up only');
+
+// Out of good standing: the hub refuses every charge, so it reads as paused whatever the credits.
+assert.equal(canvasBilling(view({ goodStanding: false })).used, 1, 'payment failed pauses a funded workspace');
+assert.equal(billingLine(view({ goodStanding: false }), ws).text, 'Payment failed: update your card to keep the plan');

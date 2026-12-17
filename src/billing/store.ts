@@ -661,7 +661,8 @@ export class BillingStore {
       capMicros: s.cap,
       usedMicros: s.used,
       topupMicros: s.topup,
-      paygCapMicros: b?.paygCapMicros ?? 0,
+      // The cap charges actually run against: 0 while comped, cancelling or past_due, so a paused workspace doesn't look funded.
+      paygCapMicros: s.paygCap,
       paygMicros: s.payg,
     };
   }

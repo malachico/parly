@@ -41,7 +41,13 @@ describe('workspace billing view', () => {
 
     const cap = await call(co.owner.token, 'PUT', `/companies/${wsId}/payg-cap`, { dollars: 20 });
     expect(cap.status, JSON.stringify(cap.json)).toBe(200);
+    // Cancelling stops PAYG, so the view reports the effective cap, not the stored one.
+    expect((await call(a.owner.token, 'GET', `/workspaces/${wsId}/billing`)).json.paygCapMicros).toBe(0);
+    const stored = (await db.collection('billing').doc(wsId).get()).data()!;
+    await db.collection('billing').doc(wsId).set({ ...stored, cancelAt: null });
     expect((await call(a.owner.token, 'GET', `/workspaces/${wsId}/billing`)).json.paygCapMicros).toBe(20_000_000);
+    await db.collection('billing').doc(wsId).set({ ...stored, cancelAt: null, status: 'past_due' });
+    expect((await call(a.owner.token, 'GET', `/workspaces/${wsId}/billing`)).json.paygCapMicros).toBe(0);
 
     expect((await call(a.token, 'GET', `/workspaces/${wsId}/billing`)).status).toBe(403);
 

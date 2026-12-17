@@ -1,4 +1,4 @@
-/** Plan usage from `/me/billing` or a workspace's `participants`. `max` null = unlimited (self-host). */
+/** Plan usage from a workspace's `participants`. `max` null = unlimited (self-host). */
 export type PlanUsage = { count: number; max: number | null; plan?: string };
 
 export function atPlanCap(usage?: PlanUsage): boolean {

@@ -3,8 +3,9 @@ import { BackToConversations } from '@/components/BackToConversations';
 import { HireAgentForm } from '@/components/HireAgentDialog';
 import { ErrorNote, PageHeader } from '@/components/ui';
 import { UsageCard } from '@/components/UsageCard';
-import { hub, meOrLogin, type UsageAllowance } from '@/lib/hub';
+import { meOrLogin, workspaceBilling } from '@/lib/hub';
 import { hireHref } from '@/lib/routes';
+import { canvasBilling } from '@/lib/workspaceBilling';
 
 type Props = {
   params: Promise<{ ws: string }>;
@@ -14,9 +15,10 @@ type Props = {
 export default async function HireAgentPage({ params, searchParams }: Props) {
   const { ws } = await params;
   const { error } = await searchParams;
-  const [user, usage] = await Promise.all([meOrLogin(), hub<UsageAllowance>('/me/usage').catch(() => undefined)]);
+  const user = await meOrLogin();
   const workspace = user.workspaces.find((w) => w.id === ws);
   if (!workspace || !user.hire) notFound();
+  const billing = workspace.owner ? await workspaceBilling(ws) : undefined;
 
   return (
     <main className="flex h-full min-w-0 flex-1 flex-col bg-[var(--bg)]">
@@ -31,7 +33,7 @@ export default async function HireAgentPage({ params, searchParams }: Props) {
           <div className="card">
             <HireAgentForm workspaceId={workspace.id} workspaceName={workspace.name} back={hireHref(workspace.id)} />
           </div>
-          {usage && <UsageCard usage={usage} />}
+          {billing && <UsageCard usage={{ used: canvasBilling(billing).used, period: billing.period, resetsAt: '' }} />}
         </div>
       </div>
     </main>

@@ -703,6 +703,7 @@ export type WorkspaceBillingView = {
   topupMicros: number;
   paygCapMicros: number;
   paygMicros: number;
+  paddle?: BillingView['paddle'];
 };
 
 export type { AgentAction, ActionKind } from './agentActions';

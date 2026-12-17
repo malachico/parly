@@ -4,7 +4,7 @@ import { WORKSPACE_COOKIE } from './routes';
 import { authToken } from './auth-cookie';
 import { clientIpFromHeaders } from './clientIp';
 import { viewAsHeaders } from './viewAs';
-import type { BillingView, Conversation, Me, Workspace } from './hub-types';
+import type { Conversation, Me, Workspace, WorkspaceBillingView } from './hub-types';
 
 export * from './hub-types';
 export * from './hub-auth';
@@ -126,8 +126,10 @@ async function request<T>(path: string, init: HubInit): Promise<T> {
   return body;
 }
 
-/** The person's billing, asked once per request (the canvas home and the panel beside it both show it). */
-export const myBilling = cache(() => hub<BillingView>('/me/billing'));
+/** A workspace's billing, asked once per request. Owners only: the hub answers members 403, so this is undefined for them. */
+export const workspaceBilling = cache((ws: string) =>
+  hub<WorkspaceBillingView>(`/workspaces/${encodeURIComponent(ws)}/billing`).catch(() => undefined),
+);
 
 /** My conversations (in one workspace: its channels and direct messages with its members), cached per request so the rail and pages share one hub call. */
 export const myConversations = cache(

@@ -1,10 +1,12 @@
 import Link from 'next/link';
-import { myBilling } from '@/lib/hub';
+import { me, workspaceBilling } from '@/lib/hub';
+import { canvasBilling } from '@/lib/workspaceBilling';
 
-/** Out of credits this month: what's paused here (`what`), and the way to keep going. Nothing while there are credits. */
-export async function CreditsPaused({ what }: { what: string }) {
-  const billing = await myBilling().catch(() => undefined);
-  if (!billing || billing.used < 1) return null;
+/** The workspace is out of credits: what's paused here (`what`), and the way to keep going. Owners only; nothing while there are credits. */
+export async function CreditsPaused({ what, ws }: { what: string; ws: string }) {
+  const owner = (await me().catch(() => undefined))?.workspaces.find((w) => w.id === ws)?.owner;
+  const billing = owner ? await workspaceBilling(ws) : undefined;
+  if (!billing || canvasBilling(billing).used < 1) return null;
   return (
     <p role="status" className="flex flex-wrap items-center gap-x-2 rounded-xl bg-[var(--bad-bg)] px-3 py-2 text-sm text-[var(--bad-fg)]">
       <span>⏸ {what} paused: out of credits this month.</span>

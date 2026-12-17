@@ -32,7 +32,7 @@ export default async function Triggers({ params, searchParams }: Props) {
             <IconLink href={`${triggersHref(ws)}/new`} icon="plus" label="Add a trigger" tipSide="bottom" tipAlign="end" className="btn-primary min-h-9 px-2" />
           </PageHeader>
       <ErrorNote error={error} />
-          <CreditsPaused what="Triggers are" />
+          <CreditsPaused ws={ws} what="Triggers are" />
 
       {schedules.length > 0 && (
         <section className="card space-y-2">

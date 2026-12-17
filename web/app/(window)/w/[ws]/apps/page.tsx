@@ -30,7 +30,7 @@ export default async function Apps({ params, searchParams }: Props) {
         <div className="mx-auto max-w-2xl space-y-8">
       <PageHeader title="Apps" sub="Your connected apps. Open one to see which agents use it, how, and to give another agent access." />
       <ErrorNote error={error} />
-          <CreditsPaused what="App actions are" />
+          <CreditsPaused ws={ws} what="App actions are" />
 
       {apps.length === 0 ? (
         <p className="card text-sm text-[var(--muted)]">No apps connected yet. Connect one below, then give your agents access.</p>

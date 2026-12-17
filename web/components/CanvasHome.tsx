@@ -2,8 +2,9 @@ import { menuWorkspace } from '@/lib/menuWorkspace';
 import { CrewCanvas } from '@/components/CrewCanvas';
 import { canvasConversations } from '@/lib/attention';
 import { logout } from '@/lib/actions';
-import { hub, myBilling, myUnreadConversations, type Agent, type CanvasAgent, type CanvasView, type CanvasNote, type Me, type WaitingItem, type Workspace } from '@/lib/hub';
+import { hub, myUnreadConversations, workspaceBilling, type Agent, type CanvasAgent, type CanvasView, type CanvasNote, type Me, type WaitingItem, type Workspace } from '@/lib/hub';
 import { siteOrigin } from '@/lib/site';
+import { canvasBilling } from '@/lib/workspaceBilling';
 
 /** Everyone in the workspace not already placed on the canvas: agents for the Bench, and people so they can be
  *  added to a team from the member picker. CrewCanvas keeps the Bench itself agent-only. */
@@ -42,7 +43,7 @@ export async function CanvasHome({ me, workspace }: { me: Me; workspace: Workspa
     hub<CanvasView>(`/workspaces/${encodeURIComponent(ws)}/canvas`),
     hub<{ id: string; name: string }[]>(`/workspaces/${encodeURIComponent(ws)}/channels/joinable`).catch(() => []),
     myUnreadConversations(ws),
-    myBilling().catch(() => undefined),
+    workspace.owner ? workspaceBilling(ws) : undefined,
     siteOrigin(),
     hub<{ notes: CanvasNote[] }>(`/workspaces/${encodeURIComponent(ws)}/notes`).then((result) => ({ notes: result.notes, error: '' })).catch(() => ({ notes: [] as CanvasNote[], error: "Notes couldn't load. Reload the page to retry." })),
   ]);
@@ -60,7 +61,7 @@ export async function CanvasHome({ me, workspace }: { me: Me; workspace: Workspa
       workspaceName={workspace.name}
       shareUrl={workspace.public || workspace.publicShowcase ? `${origin}/p/w/${ws}` : undefined}
       me={{ id: me.id, name: me.name, avatar: me.avatar, kind: me.kind, admin: me.admin, hire: me.hire, graph: me.graph, seats: me.seats, clients: me.clients }}
-      billing={billing && { leftUsd: billing.leftUsd, used: billing.used, blockedBy: billing.blockedBy }}
+      billing={billing && canvasBilling(billing)}
       workspaces={workspaces}
       conversations={recent}
       logout={logout}

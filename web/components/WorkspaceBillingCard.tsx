@@ -24,7 +24,6 @@ function savePct(usd: string): number {
 export function WorkspaceBillingCard({
   workspace,
   company,
-  billing,
   me,
   people,
   agents,
@@ -32,7 +31,6 @@ export function WorkspaceBillingCard({
 }: {
   workspace: Workspace;
   company?: WorkspaceBillingView;
-  billing?: BillingView;
   me: { id: string; email?: string };
   people: number;
   agents: number;
@@ -40,8 +38,8 @@ export function WorkspaceBillingCard({
   cancelAt?: string;
 }) {
   const id = workspace.id;
-  const { paddle, buy } = useTeamCheckout(billing ?? ({} as BillingView), me);
-  const packs = Object.entries(billing?.paddle?.prices.topups ?? {}).sort(([a], [b]) => Number(a) - Number(b));
+  const { paddle, buy } = useTeamCheckout({ paddle: company?.paddle } as BillingView, me);
+  const packs = Object.entries(company?.paddle?.prices.topups ?? {}).sort(([a], [b]) => Number(a) - Number(b));
   const [pack, setPack] = useState(packs[0]?.[0]);
   const paid = company?.plan === 'paid';
   const endsAt = company?.cancelAt ?? cancelAt;

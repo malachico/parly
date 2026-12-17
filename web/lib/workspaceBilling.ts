@@ -12,6 +12,23 @@ export function creditsLeftUsd(view: Pick<WorkspaceBillingView, 'capMicros' | 'u
   return Math.max(0, view.capMicros - view.usedMicros) / 1e6 + view.topupMicros / 1e6;
 }
 
+/** The hub refuses every charge of a paid workspace out of good standing (store.ts wsBlocked), whatever its credits. */
+function paymentFailed(view: Pick<WorkspaceBillingView, 'plan' | 'goodStanding'>): boolean {
+  return view.plan === 'paid' && !view.goodStanding;
+}
+
+/** The canvas banner's view of a workspace: `used` 0..1 of this period's credits; 1 once nothing can run. */
+export function canvasBilling(view: WorkspaceBillingView): { leftUsd: number; used: number; blockedBy?: 'budget' } {
+  const leftUsd = creditsLeftUsd(view);
+  if (paymentFailed(view)) return { leftUsd, used: 1 };
+  if (leftUsd <= 0) {
+    if (view.paygCapMicros > view.paygMicros) return { leftUsd, used: 0 };
+    return { leftUsd, used: 1, ...(view.paygCapMicros > 0 ? { blockedBy: 'budget' as const } : {}) };
+  }
+  const total = view.capMicros + view.topupMicros;
+  return { leftUsd, used: total ? 1 - (leftUsd * 1e6) / total : 0 };
+}
+
 export type BillingLine = { text: string; tone: 'ok' | 'warn' | 'bad' };
 
 /**
@@ -24,7 +41,7 @@ export function billingLine(
 ): BillingLine {
   const members = ws.participants?.count;
   if (ws.readOnly) return { tone: 'bad', text: `Read-only: more than ${SEAT_PLAN.freeMembers} members on the free plan` };
-  if (view?.status === 'past_due') return { tone: 'bad', text: 'Payment failed: update your card to keep the plan' };
+  if (view && (view.status === 'past_due' || paymentFailed(view))) return { tone: 'bad', text: 'Payment failed: update your card to keep the plan' };
   const left = view ? creditsLeftUsd(view) : undefined;
   const paygRoom = view ? view.paygCapMicros > view.paygMicros : false;
   if (left !== undefined && left <= 0 && !paygRoom) return { tone: 'bad', text: 'Credits ran out: cloud agents are paused' };

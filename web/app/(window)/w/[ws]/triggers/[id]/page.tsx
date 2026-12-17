@@ -68,7 +68,7 @@ export default async function TriggerPage({ params, searchParams }: Props) {
         </form>
       </PageHeader>
       <ErrorNote error={error} />
-          <CreditsPaused what="This trigger is" />
+          <CreditsPaused ws={ws} what="This trigger is" />
 
       <section className="card space-y-3">
         <h2 className="font-medium">Listening</h2>
