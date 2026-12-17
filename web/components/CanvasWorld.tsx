@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { memo, type ReactNode, useEffect, useState } from 'react';
 import { AccountMenu, CanvasMenu, WorkspaceMenu, type MenuWorkspace } from '@/components/AccountMenu';
 import { Avatar } from '@/components/Avatar';
-import { NewTeamDialog } from '@/components/CanvasModals';
+import { NewTeamDialog } from '@/components/NewTeamDialog';
 import { PendingButton } from '@/components/PendingButton';
 import { joinChannel } from '@/lib/actions';
 import { Tip } from '@/components/Tip';
