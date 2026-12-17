@@ -68,7 +68,7 @@ function autoBox(i: number): CanvasBox {
 }
 
 /**
- * The workspace canvas (PLAN-CANVAS.md), agent presence, and an agent's day log.
+ * The workspace canvas, agent presence, and an agent's day log.
  */
 export class CanvasService {
   constructor(private readonly hub: HubService) {}

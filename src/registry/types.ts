@@ -386,7 +386,7 @@ export interface ChannelRecord extends Owned {
    * threads. What was said before it went public stays private. Unset: private.
    */
   publicFromSeq?: number;
-  /** Slack channels it is mirrored to (the Slack bridge, PLAN-SLACK.md): one, or one per side for a room. */
+  /** Slack channels it is mirrored to (the Slack bridge): one, or one per side for a room. */
   slack?: SlackLink[];
   /** Telegram chats (and optional forum topics) it is mirrored to. */
   telegram?: TelegramLink[];
@@ -394,7 +394,7 @@ export interface ChannelRecord extends Owned {
   publicThreads?: string[];
   /** Threads marked as done (work finished, hidden from the open channel feed and Needs you), by post id. */
   doneThreads?: string[];
-  /** Where it sits on the workspace's canvas (PLAN-CANVAS.md), in canvas pixels. Layout only. */
+  /** Where it sits on the workspace's canvas, in canvas pixels. Layout only. */
   canvas?: CanvasBox;
   /**
    * What the channel is for, set by its owners: purpose, links, standing rules. Shown at the top, and handed to its

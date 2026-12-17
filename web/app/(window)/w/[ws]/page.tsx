@@ -8,7 +8,7 @@ import { roomHomeHref, wsHref } from '@/lib/routes';
 type Props = { params: Promise<{ ws: string }>; searchParams: Promise<Record<string, string | undefined>> };
 
 /**
- * Workspace home (`PLAN-CANVAS.md`): the canvas is rendered by the workspace layout, so the home route renders nothing
+ * Workspace home: the canvas is rendered by the workspace layout, so the home route renders nothing
  * unless `?panel=workspace` opens the workspace details panel over the canvas. A Shared Room has no canvas: it opens on
  * its shared chat, with any dialog params carried along.
  */

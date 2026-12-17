@@ -6,7 +6,7 @@ import { crew, testConfig, testDb, testPerson } from './helpers.js';
 let n = 0;
 const uid = () => `${Date.now().toString(36)}${(n++).toString(36)}`;
 
-describe('The canvas (PLAN-CANVAS.md)', () => {
+describe('The canvas', () => {
   it("writes an agent's messages into its day by itself, shown only to those who can read them", async () => {
     const hub = createHub({ db: testDb(), config: testConfig() });
     const { owner, channel, members } = await crew(hub.registry, `log-${uid()}`, ['Scribe']);

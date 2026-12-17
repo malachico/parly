@@ -299,7 +299,7 @@ export function agentsRoutes(router: Router, hub: HubService): void {
     json(async (req) => hub.chat.waitingFor(agentOf(req)!)),
   );
 
-  /** The workspace's canvas (PLAN-CANVAS.md): its teams, everyone in them with presence and status, what waits on you. */
+  /** The workspace's canvas: its teams, everyone in them with presence and status, what waits on you. */
   router.get(
     '/workspaces/:id/canvas',
     requireAgent,

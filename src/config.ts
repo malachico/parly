@@ -122,7 +122,7 @@ export interface HubConfig {
    */
   gke?: { endpoint: string; namespace: string; image: string; homesBucket: string; identityPool: string };
   /**
-   * The Slack bridge (PLAN-SLACK.md): the Parly Slack app's SLACK_SIGNING_SECRET (it signs every event), and
+   * The Slack bridge: the Parly Slack app's SLACK_SIGNING_SECRET (it signs every event), and
    * SLACK_CLIENT_ID / SLACK_CLIENT_SECRET for installing it. Unset: no Slack bridge.
    */
   slack?: { signingSecret: string; clientId?: string; clientSecret?: string };

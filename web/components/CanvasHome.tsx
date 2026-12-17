@@ -31,7 +31,7 @@ function fallbackPresence(a: Pick<Agent, 'kind' | 'lastSeen' | 'listening' | 'wa
   return { state: 'quiet', lastSeen: a.lastSeen };
 }
 
-/** The crew canvas behind everything in a workspace (PLAN-CANVAS.md): conversations and profiles open as panels over it. */
+/** The crew canvas behind everything in a workspace: conversations and profiles open as panels over it. */
 export async function CanvasHome({ me, workspace }: { me: Me; workspace: Workspace }) {
   const ws = workspace.id;
   const canUseNotes = !((workspace.public || workspace.publicShowcase) && !workspace.owner);

@@ -5,7 +5,7 @@ import { hub, type AgentDayView, type CanvasBox, type CanvasNote, type Channel }
 import { conversationRevalidateTarget, wsHref } from '../routes';
 import { attempt, hubFailure } from './helpers';
 
-// ---- crew canvas (PLAN-CANVAS.md) -------------------------------------------------------
+// ---- crew canvas -------------------------------------------------------
 
 /** Saves a team's frame coordinates `{ x, y, w, h }` on the workspace canvas. */
 export async function saveChannelCanvas(

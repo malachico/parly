@@ -17,7 +17,7 @@ import type { MessageDoc } from '../chat/chat.js';
 export const INSTALL_GONE = new Set(['invalid_auth', 'not_authed', 'account_inactive', 'token_revoked', 'token_expired', 'team_access_not_granted']);
 
 /**
- * The Slack bridge's records (see PLAN-SLACK.md). Parly stays the source of truth: these only say which Slack
+ * The Slack bridge's records. Parly stays the source of truth: these only say which Slack
  * workspace serves which Parly workspace, which Slack channel mirrors which Parly channel, who a Slack user is
  * here, and where each message's copies are in Slack.
  */

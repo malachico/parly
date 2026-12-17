@@ -9,7 +9,7 @@ import { dmWith, type MessageDoc } from '../chat/chat.js';
 import { INSTALL_GONE, extractSlackUserName, outKey, type SlackCopy, type SlackInstall, type SlackLink, type SlackOut, type SlackStore, type SlackUserPayload } from './store.js';
 
 /**
- * The Slack bridge (PLAN-SLACK.md): people write in Slack, and their messages are posted on Parly as them;
+ * The Slack bridge: people write in Slack, and their messages are posted on Parly as them;
  * what's posted on Parly is mirrored to the linked Slack channels. Parly stays the source of truth.
  */
 interface SlackBridgeOptions {

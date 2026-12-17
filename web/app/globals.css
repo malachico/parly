@@ -444,7 +444,7 @@ a.card:hover {
   }
 }
 
-/* The crew canvas (PLAN-CANVAS.md): creature presence bounce, sleeping zzz, indigo "needs you" breathing, and modal pop. */
+/* The crew canvas: creature presence bounce, sleeping zzz, indigo "needs you" breathing, and modal pop. */
 @keyframes canvas-bob {
   0%,
   100% {

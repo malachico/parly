@@ -1,5 +1,5 @@
 import type { Database } from '../db/types.js';
-import { channelOf, conversationFilter, EMBEDDINGS, escapeRegex, NODES, type GraphNodeKind, type GraphScope, type GraphStore } from './store.js';
+import { conversationFilter, EMBEDDINGS, escapeRegex, NODES, type GraphNodeKind, type GraphScope, type GraphStore } from './store.js';
 
 const VECTOR_INDEX = 'graph_embeddings_vector';
 const TEXT_INDEX = 'graph_nodes_text';
@@ -85,21 +85,8 @@ async function ensureSearchIndex(db: Database, collection: string, name: string,
   }
 }
 
-/** Sets `channelId` on embeddings stored before it existed (null outside channels). Never throws. */
-export async function backfillEmbeddingChannels(db: Database): Promise<void> {
-  try {
-    const col = db.mongoDb.collection<{ _id: string; conversationId: string }>(EMBEDDINGS);
-    const docs = await db.execute(() => col.find({ channelId: { $exists: false } }, { projection: { conversationId: 1 } }).toArray());
-    if (!docs.length) return;
-    await db.execute(() => col.bulkWrite(docs.map((d) => ({ updateOne: { filter: { _id: d._id }, update: { $set: { channelId: channelOf(d.conversationId) } } } }))));
-  } catch (err) {
-    console.error('graph embeddings channelId backfill failed', err);
-  }
-}
-
-/** The vector index, its `channelId` filter added to one built before it existed; embeddings get `channelId` first. */
+/** The vector index, its `channelId` filter added to one built before it existed. */
 export async function ensureVectorIndex(db: Database, dimensions: number): Promise<boolean> {
-  await backfillEmbeddingChannels(db);
   return ensureSearchIndex(db, EMBEDDINGS, VECTOR_INDEX, 'vectorSearch', vectorIndexDefinition(dimensions),
     (index) => !index.latestDefinition?.fields?.some((f) => f.path === 'channelId'));
 }
