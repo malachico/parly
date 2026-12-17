@@ -92,14 +92,23 @@ describe('app runs on seat plans', () => {
     await hub.registry.addToWorkspace(person, second.id, agent.id);
     const there = `channel:${(await hub.registry.createChannel(person, second.id, 'turn-here')).id}`;
     const server: Server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
-    const viaMcp = async (turnId: string) => {
+    const post = async (turnId: string, name: string, args: object) => {
       const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-parly-turn': turnId },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'run_tool', arguments: { tool: 'LINEAR_LIST_ISSUES', arguments: {} } } }),
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
       });
       expect(((await res.json()) as { result: { isError?: boolean } }).result.isError).toBeFalsy();
+    };
+    const viaMcp = async (turnId: string) => {
+      await post(turnId, 'run_tool', { tool: 'LINEAR_LIST_ISSUES', arguments: {} });
       return spend.mock.lastCall![0];
+    };
+    const search = vi.fn(async (_query: string, _opts: { wsId?: string }) => ({ ok: true, data: {} }));
+    Object.assign(hub, { webSearch: search });
+    const searchPayer = async (turnId: string) => {
+      await post(turnId, 'web_search', { query: 'parly' });
+      return search.mock.lastCall![1].wsId;
     };
     try {
       const mine = await hub.llm.store.mintTurn({ agentId: agent.id, conversationId: there, wsId: second.id });
@@ -107,6 +116,8 @@ describe('app runs on seat plans', () => {
       expect(await viaMcp(mine)).toBe(second.id);
       expect(await viaMcp(others)).toBe(ws.id);
       expect(await viaMcp('no-such-turn')).toBe(ws.id);
+      expect(await searchPayer(mine)).toBe(second.id);
+      expect(await searchPayer(others)).toBe(ws.id);
       await hub.llm.store.closeTurn(mine);
       expect(await viaMcp(mine)).toBe(ws.id);
     } finally {
