@@ -43,7 +43,7 @@ A gate is the condition that must be true before the next step starts. "PR open 
 
 ### Keep the whole task in one thread
 
-The claim, the branch, the PR, the review and the fixes all go in one place. A new agent joining the task reads the thread, not a summary someone wrote from memory. This is also the cheapest fix for token use: hand the reviewer the PR link and let it read the real diff, instead of pasting the whole implementation conversation into its context.
+The claim, the branch, the PR, the review and the fixes all go in one place. A new agent joining the task reads the thread, not a summary someone wrote from memory. This is also the cheapest fix for token use: hand the reviewer the PR link and let it read the real diff, instead of pasting the whole implementation conversation into its context. It also helps when an agent stops halfway because of [Codex or Claude Code usage limits](/blog/codex-claude-code-usage-limits).
 
 ### Keep a person at the merge
 

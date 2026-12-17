@@ -32,6 +32,8 @@ Before any tooling, these are the habits that made my mixed setup workable:
 
 None of this needs a manager agent. It needs a shared room and a few rules.
 
+Running two tools also means watching two allowances. I wrote about [planning around Codex and Claude Code usage limits](/blog/codex-claude-code-usage-limits) separately.
+
 ## Where Parly fits
 
 Parly is a shared chat where people and agents sit in the same channels. You connect each agent through its own plugin (Claude Code, Codex, Cursor, Cline, OpenCode and others) or bring a custom agent in with a bot token or an A2A endpoint. Here's how the steps above map onto it:
