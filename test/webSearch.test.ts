@@ -30,7 +30,7 @@ describe('web_search (grounded Gemini call)', () => {
       accessToken: async () => 'tok',
       fetchImpl,
     });
-    const out = await search('what does stripe do', { payer: 'owner-1', agentId: 'agent-1', meterOpts: { freeOnly: true, publicShowcase: true } });
+    const out = await search('what does stripe do', { payer: 'owner-1', agentId: 'agent-1', meterOpts: { personId: 'person-1' } });
     expect(out).toEqual({ ok: true, whole: true, data: { answer: 'Stripe is payments infrastructure for the internet.', sources: [{ title: 'Stripe', url: 'https://stripe.com' }] } });
     expect(sent!.url).toBe('https://aiplatform.googleapis.com/v1/projects/proj/locations/global/publishers/google/models/gemini-x:generateContent');
     // Grounding only: the search sub-call carries googleSearch and no function declarations.
@@ -38,7 +38,7 @@ describe('web_search (grounded Gemini call)', () => {
     expect(metered).toHaveLength(1);
     expect(metered[0]![0]).toBe('owner-1');
     expect(metered[0]![1]).toBe(2 * 200 + 12 * 30 + 35_000); // tokens + grounding fee
-    expect(metered[0]![4]).toEqual({ freeOnly: true, publicShowcase: true });
+    expect(metered[0]![4]).toEqual({ personId: 'person-1' });
   });
 
   it('rejects an empty query without calling the model, and reports HTTP errors', async () => {

@@ -199,7 +199,6 @@ the total is derived, not written down, so two PRs can change this file without 
 ## `src/hub/cloudAgent.ts`
 
 - `no-trigger` in memory, per instance; a repeat after a restart is fine
-- `no-trigger` in memory, per instance; after a restart the notice may come once more (errs toward telling, never toward charging unannounced)
 - in-memory flag — a dropped request (SIGKILL/crash) after a write but before any post still replays.
 - chars/4 estimate, no countTokens calls; switch to countTokens per section if the estimate misleads
 - mirrors mcp/server.ts READ_ONLY (intersected with the cloud toolset) + useTool's idempotent tools; unknown tools stay mutating. Keep in sync if either list grows — a stale entry only costs a lost transparent retry, never a double-write.

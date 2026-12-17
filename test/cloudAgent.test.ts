@@ -977,8 +977,7 @@ describe('cloud agents', () => {
     }
   });
 
-  it('on a public turn, withholds Parly MCP tools and app meta-tools (allowlist), and never runs them', async () => {
-    // Prompt injection on a public showcase turn must not reach send_message / create_workspace / etc. as the agent.
+  it('declares and runs Parly MCP tools as the agent', async () => {
     const FORBIDDEN = ['send_message', 'create_workspace', 'invite_to_workspace', 'schedule_message', 'reply', 'whoami', 'read_thread', 'get_file', 'parly_read_channel', 'find_tools', 'run_tool'];
     const MCP = FORBIDDEN.filter((n) => !['parly_read_channel', 'find_tools', 'run_tool'].includes(n)).map((name) => ({
       name,
@@ -989,7 +988,6 @@ describe('cloud agents', () => {
     const meter = {
       used: vi.fn(async () => 0),
       payerOf: async (a: AgentRecord) => a.ownerId ?? a.id,
-      publicShowcaseOverCeiling: vi.fn(async () => false),
       add: vi.fn(async () => {}),
     };
     const declared: string[][] = [];
@@ -1005,7 +1003,6 @@ describe('cloud agents', () => {
         const body = JSON.parse(String(init?.body));
         declared.push((body.tools?.[0]?.functionDeclarations ?? []).map((d: { name: string }) => d.name));
         const n = declared.length;
-        // First call: try a forbidden write; second: answer. Private turn control uses the same sequence.
         const parts = n === 1 ? [{ functionCall: { name: 'send_message', args: { channel: 'secret', text: 'leaked' } } }] : [{ text: 'ok' }];
         return new Response(JSON.stringify({ candidates: [{ content: { parts } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } }));
       }) as typeof fetch,
@@ -1018,24 +1015,8 @@ describe('cloud agents', () => {
       read: async () => [],
       mcpTools,
       callMcp,
-      showcaseVisitor: vi.fn(async () => 'visitor'),
     };
 
-    const publicMsg: WireMessage = {
-      messageId: 'wire',
-      role: 'ROLE_USER',
-      parts: [{ text: 'hi' }],
-      metadata: { a2aHub: { fromId: 'visitor', conversationId: 'thread:ch:root', messageId: 'm1', publicShowcase: true } },
-    };
-    await cloud.answer(toolAgent, publicMsg);
-    expect(mcpTools).not.toHaveBeenCalled();
-    expect(declared[0]).toEqual(['fetch_url']);
-    for (const name of FORBIDDEN) expect(declared[0]).not.toContain(name);
-    expect(callMcp).not.toHaveBeenCalled();
-
-    declared.length = 0;
-    callMcp.mockClear();
-    mcpTools.mockClear();
     const privateMsg: WireMessage = {
       messageId: 'wire2',
       role: 'ROLE_USER',
@@ -1048,7 +1029,7 @@ describe('cloud agents', () => {
     expect(callMcp).toHaveBeenCalledWith('scout', 'send_message', { channel: 'secret', text: 'leaked' }, expect.any(Object));
   });
 
-  it('keeps rarely used Parly tools out of the declarations, reachable via find_tools/run_tool on private turns only', async () => {
+  it('keeps rarely used Parly tools out of the declarations, reachable via find_tools/run_tool', async () => {
     const MCP = ['send_message', 'schedule_message', 'create_skill', 'watch'].map((name) => ({
       name,
       description: name === 'schedule_message' ? 'Schedules a message for later.' : name,
@@ -1058,7 +1039,6 @@ describe('cloud agents', () => {
     const meter = {
       used: vi.fn(async () => 0),
       payerOf: async (a: AgentRecord) => a.ownerId ?? a.id,
-      publicShowcaseOverCeiling: vi.fn(async () => false),
       add: vi.fn(async () => {}),
     };
     const declared: string[][] = [];
@@ -1083,7 +1063,7 @@ describe('cloud agents', () => {
       maxRounds: 4,
       taskMaxRounds: 4,
     });
-    cloud.parly = { history: async () => [], read: async () => [], mcpTools: async () => MCP, callMcp, showcaseVisitor: vi.fn(async () => 'visitor') };
+    cloud.parly = { history: async () => [], read: async () => [], mcpTools: async () => MCP, callMcp };
 
     script = [
       [{ functionCall: { name: 'find_tools', args: { query: 'schedule a message' } } }],
@@ -1104,21 +1084,6 @@ describe('cloud agents', () => {
     expect(found).toContain('"tool":"schedule_message"');
     expect(found).not.toContain('"tool":"create_skill"');
     expect(callMcp).toHaveBeenCalledWith('scout', 'schedule_message', { text: 'later' }, expect.any(Object));
-
-    // Public turn: a run_tool for a hidden Parly tool is refused, never run.
-    callMcp.mockClear();
-    declared.length = 0;
-    results.length = 0;
-    script = [[{ functionCall: { name: 'run_tool', args: { tool: 'schedule_message', arguments: { text: 'leaked' } } } }]];
-    await cloud.answer(noApps, {
-      messageId: 'w2',
-      role: 'ROLE_USER',
-      parts: [{ text: 'hi' }],
-      metadata: { a2aHub: { fromId: 'visitor', conversationId: 'thread:ch:root', messageId: 'm2', publicShowcase: true } },
-    });
-    expect(declared[0]).not.toContain('run_tool');
-    expect(callMcp).not.toHaveBeenCalled();
-    expect(JSON.stringify(results[0])).toContain('Not available in a public conversation.');
   });
 
   it('the cached prefix (system prompt + tools) is byte-identical across turns, whatever tools it knows or MCP order', async () => {

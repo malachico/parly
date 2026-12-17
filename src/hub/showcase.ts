@@ -1,13 +1,10 @@
 import type { AgentRecord } from '../registry/types.js';
-import type { LlmMeter } from '../llm/llm.js';
 import { checkOutboundUrl } from './agentFetch.js';
 import { publicFetch, readBodyCapped } from '../lib/publicFetch.js';
 
 /**
- * Native tools for the public Parly Showcase, available ONLY to a configured judge agent on a public-showcase turn
- * (see cloudAgent.ts `showcaseEnabled`): `award_credits` (grant a visitor prize credits from the shared pool) and
- * `fetch_url` (read a pitched page, SSRF-safe). The authorization gate is hub-controlled (SHOWCASE_JUDGE_AGENT_IDS),
- * never the owner-editable toolkit/skill flags, because `award_credits` spends a real, hub-wide prize pool.
+ * Native tools for the Parly Showcase crew: `web_search` and `fetch_url` (read a pitched page, SSRF-safe).
+ * `fetch_url` is gated by the hub-controlled SHOWCASE_JUDGE_AGENT_IDS, never owner-editable toolkit/skill flags.
  */
 
 /** web_search: read-only; any showcase crew agent gets it. Backed by a separate grounded Gemini call in the hub. */
@@ -20,21 +17,6 @@ export const WEB_SEARCH_TOOL = {
       query: { type: 'string', description: 'What to search for, e.g. "madgic.ai what does it do" or "SMB bookkeeping automation market"' },
     },
     required: ['query'],
-  },
-} as const;
-
-/** award_credits: judge-only (moves real credit). */
-export const AWARD_CREDITS_TOOL = {
-  name: 'award_credits',
-  description:
-    "Awards Parly prize credits to the visitor you are judging, from the showcase's shared pool. Use once, only when your rubric says they earned it; the amount is whole credits 1–10. The hub decides who gets it (the person who brought the pitch) and enforces the pool and per-person caps — you only choose the amount and a short reason.",
-  parametersJsonSchema: {
-    type: 'object',
-    properties: {
-      amount: { type: 'integer', description: 'Whole number of credits to award, 1 to 10' },
-      reason: { type: 'string', description: 'One short sentence on why they earned it (shown to the visitor)' },
-    },
-    required: ['amount'],
   },
 } as const;
 
@@ -51,22 +33,9 @@ export const FETCH_URL_TOOL = {
   },
 } as const;
 
-/** True when `agent` is one of the hub-configured showcase judges allowed to award credits. */
+/** True when `agent` is one of the hub-configured showcase judges allowed to call `fetch_url`. */
 export function isShowcaseJudge(agent: Pick<AgentRecord, 'id'>, judgeIds?: string[]): boolean {
   return Boolean(judgeIds?.length && judgeIds.includes(agent.id));
-}
-
-/** Per-turn facts the hub resolves (never the model): who to pay, the de-dup key, the judge, and the pool/caps. */
-interface ShowcaseContext {
-  /** The visitor to award — the human who brought the pitch (thread's originating person). */
-  recipientId?: string;
-  /** Idempotency key for this judge decision (the triggering message id). */
-  key?: string;
-  judgeId: string;
-  judgeOwnerId: string;
-  poolId: string;
-  poolCredits: number;
-  ceiling: number;
 }
 
 const FETCH_MAX_BYTES = 1_000_000; // 1 MB cap on a fetched page.
@@ -79,7 +48,7 @@ const FETCH_OK_TYPES = [/^text\//i, /^application\/(json|xml|xhtml\+xml)/i];
  * blocks DNS results that resolve inward (incl. rebinding). Redirects are followed manually so each hop is
  * re-validated (an IP-literal redirect would otherwise skip the DNS guard). Body is capped and must be text-ish.
  */
-async function fetchUrl(raw: string, fetchImpl: typeof fetch = publicFetch): Promise<Record<string, unknown>> {
+export async function fetchUrl(raw: string, fetchImpl: typeof fetch = publicFetch): Promise<Record<string, unknown>> {
   let url: URL;
   try {
     url = checkOutboundUrl(String(raw ?? ''), false, 'fetch_url');
@@ -110,31 +79,3 @@ async function fetchUrl(raw: string, fetchImpl: typeof fetch = publicFetch): Pro
     return { ok: false, error: (err as Error).message };
   }
 }
-
-/** Executes a showcase native tool. `ctx.enabled` must be true (the caller is a judge on a public turn). */
-export async function runShowcaseCloudTool(
-  meter: Pick<LlmMeter, 'awardShowcaseCredits'>,
-  ctx: ShowcaseContext,
-  name: string,
-  args: Record<string, unknown>,
-  fetchImpl: typeof fetch = publicFetch,
-): Promise<unknown> {
-  if (name === 'fetch_url') return fetchUrl(String(args.url ?? ''), fetchImpl);
-  if (name === 'award_credits') {
-    if (!ctx.recipientId) return { ok: false, error: 'there is no visitor in this turn to award (awards go to the person who brought the pitch).' };
-    if (!ctx.key) return { ok: false, error: 'cannot record an award without a message to tie it to.' };
-    const res = await meter.awardShowcaseCredits({
-      poolId: ctx.poolId,
-      poolCredits: ctx.poolCredits,
-      recipientId: ctx.recipientId,
-      amount: Number(args.amount),
-      ceiling: ctx.ceiling,
-      key: ctx.key,
-      judgeId: ctx.judgeId,
-      judgeOwnerId: ctx.judgeOwnerId,
-    });
-    return res.ok ? { ok: true, data: { awarded: res.awarded, recipientTotal: res.recipientTotal, poolRemaining: res.poolRemaining } } : res;
-  }
-  return { ok: false, error: `No showcase tool ${name}` };
-}
-

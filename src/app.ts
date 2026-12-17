@@ -97,11 +97,6 @@ interface AppDeps {
   mcpEventsFetch?: typeof fetch;
 }
 
-/** A person's id, if they're still active; undefined for bots and archived accounts. */
-function activeHumanId(person: AgentRecord | undefined): string | undefined {
-  return person?.kind === 'human' && !person.archived ? person.id : undefined;
-}
-
 function oauthStoreFor(db: Database, config: HubConfig): OAuthStore {
   return new OAuthStore(db, { accessTtlMs: config.oauthAccessTtlMs, refreshTtlMs: config.oauthRefreshTtlMs });
 }
@@ -162,12 +157,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         githubInstalls: { forOwner: async (ownerId) => hub.githubInstalls?.forOwner(ownerId) },
         flags: (key) => hub.flags.on(key),
         appAccounts: { label: (ownerId, list) => hub.appAccounts.label(ownerId, list) },
-        publicTurnLimiter: new RateLimiter(config.publicTurnLimitPerHour, 60 * 60 * 1000, 'public showcase turns'),
-        publicDailyCeilingMicros: Math.round(config.publicDailySpendCeilingUsd * 1_000_000),
         showcaseJudgeAgentIds: config.showcaseJudgeAgentIds,
-        showcasePoolId: config.showcasePoolId,
-        showcasePoolCredits: config.showcasePoolCredits,
-        showcaseUserCeiling: config.showcaseUserCeiling,
         onActivity: (agentId, text, conversationId) =>
           void registry.logActivity(agentId, { text, at: new Date().toISOString(), conversationId }).catch((err) => console.error('tool log', err)),
         onStep: async (agentId, conversationId, text, runId) => (hub.chat.activity ? hub.chat.activity.step(agentId, conversationId, text, runId) : 'dropped'),
@@ -356,8 +346,6 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         const shown = file && file.size <= FILE_BYTES_MAX ? asAttachment(await hub.files.bytes(file).catch(() => new Uint8Array())) : undefined;
         return shown ? { ...out, files: [shown] } : out;
       },
-      // The person who brought the pitch: the human author of the thread's root post (or the channel post itself on a root turn; never a relaying crew bot).
-      humanId: async (id) => activeHumanId(await registry.get(id)),
       // A DM bills its billingWsId (pricing §9); a room or untagged DM has none — undefined, so a gated turn stays silent.
       workspaceOf: async (conversationId) => {
         const key = parseKey(conversationId);
@@ -365,15 +353,6 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         return wsId && !(await registry.workspaceDoc(wsId))?.room ? wsId : undefined;
       },
       name: (id) => payerName(id, { agent: (a) => registry.get(a), workspace: (w) => registry.workspaceDoc(w) }),
-      showcaseVisitor: async (conversationId, messageId) => {
-        const key = parseKey(conversationId);
-        if (key.kind === 'dm') return undefined;
-        const rootId = key.kind === 'thread' ? key.post : messageId;
-        if (!rootId) return undefined;
-        const root = await hub.chat.store.message(rootId);
-        if (!root?.fromId || root.conversationId !== `channel:${key.channelId}`) return undefined;
-        return activeHumanId(await registry.get(root.fromId));
-      },
     };
   }
   return hub;

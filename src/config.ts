@@ -73,18 +73,8 @@ export interface HubConfig {
    * credits, so a loop or a bug stops there (AGENT_TURN_CREDIT_CAP, default 500 = $5; 0 = no per-turn cap).
    */
   agentTurnCreditCap?: number;
-  /** Max cloud-agent turns per visitor per hour in public showcase channels (PUBLIC_TURN_LIMIT_PER_HOUR, default 20). */
-  publicTurnLimitPerHour: number;
-  /** Global daily spend ceiling (USD) across all public showcase cloud-agent turns (PUBLIC_DAILY_SPEND_CEILING_USD, default 25). */
-  publicDailySpendCeilingUsd: number;
-  /** Agent ids allowed to award showcase prize credits (SHOWCASE_JUDGE_AGENT_IDS, comma-separated). Empty = feature off. */
+  /** Agent ids allowed to use fetch_url as showcase judges (SHOWCASE_JUDGE_AGENT_IDS, comma-separated). Empty = feature off. */
   showcaseJudgeAgentIds: string[];
-  /** The shared showcase prize pool's id (SHOWCASE_POOL_ID, default "default"). */
-  showcasePoolId: string;
-  /** Total credits in the shared showcase pool, self-seeded on first award (SHOWCASE_POOL_CREDITS, default 0 = awards off). */
-  showcasePoolCredits: number;
-  /** Per-person lifetime showcase credit ceiling (SHOWCASE_USER_CEILING, default 0 = awards off). */
-  showcaseUserCeiling: number;
   /**
    * Paddle (billing/billing.ts): PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET, PADDLE_CLIENT_TOKEN (public, for checkout),
    * PADDLE_ENV (sandbox or production), PADDLE_PRICES (JSON: {wsYearly?: {person, agent}, topups: {"10": priceId, ...}}; retired pro/proYearly/team keys are ignored).
@@ -254,12 +244,7 @@ export function loadConfig(): HubConfig {
     graphThreadQuietMinutes: num('GRAPH_THREAD_QUIET_MINUTES', 30),
     llmMonthlyAllowanceUsd: num('LLM_MONTHLY_ALLOWANCE_USD', 3),
     agentTurnCreditCap: num('AGENT_TURN_CREDIT_CAP', 500, true),
-    publicTurnLimitPerHour: num('PUBLIC_TURN_LIMIT_PER_HOUR', 20),
-    publicDailySpendCeilingUsd: num('PUBLIC_DAILY_SPEND_CEILING_USD', 25),
     showcaseJudgeAgentIds: (process.env.SHOWCASE_JUDGE_AGENT_IDS || '').split(',').map((s) => s.trim()).filter(Boolean),
-    showcasePoolId: process.env.SHOWCASE_POOL_ID?.trim() || 'default',
-    showcasePoolCredits: num('SHOWCASE_POOL_CREDITS', 0, true),
-    showcaseUserCeiling: num('SHOWCASE_USER_CEILING', 0, true),
     composioApiKey: process.env.COMPOSIO_API_KEY || undefined,
     composioWebhookSecret: process.env.COMPOSIO_WEBHOOK_SECRET || undefined,
     githubWebhookSecret: process.env.GITHUB_WEBHOOK_SECRET || undefined,

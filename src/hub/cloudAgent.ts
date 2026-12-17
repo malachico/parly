@@ -2,8 +2,6 @@ import { costMicros, periodOf, type CreditsOutCard, type LlmMeter, type LlmPrice
 import { HEAVY_MODEL, LIGHT_MODEL, pricesFor, type ModelTier } from '../lib/llmCost.js';
 import { CREDIT_MICROS } from '../billing/billing.js';
 import type { ActionInput } from './agentActions.js';
-import { HubError } from '../lib/errors.js';
-import { RateLimiter } from '../lib/rateLimit.js';
 import { DECISIONS_NOTE } from '../lib/present.js';
 import { vertexAccessToken, vertexGenerateUrl, vertexProject } from '../lib/vertex.js';
 import { newId, textOf, textWithFiles, type WireMessage } from '../lib/wire.js';
@@ -12,7 +10,7 @@ import { toolkitOf, type Composio } from './composio.js';
 import type { GitHubInstall } from './githubInstalls.js';
 import { GITHUB_CLOUD_TOOLS, GITHUB_READ_TOOL_NAMES, GITHUB_WRITE_TOOL_NAMES, runGitHubCloudTool, type GitHubApp } from './github.js';
 import { GITHUB_OFF, GITHUB_READ_ONLY } from './githubTools.js';
-import { AWARD_CREDITS_TOOL, FETCH_URL_TOOL, WEB_SEARCH_TOOL, isShowcaseJudge, runShowcaseCloudTool } from './showcase.js';
+import { FETCH_URL_TOOL, WEB_SEARCH_TOOL, fetchUrl, isShowcaseJudge } from './showcase.js';
 import type { WebSearch } from './webSearch.js';
 import type { ForwardResult, Forwarder } from './forward.js';
 import { compactArgs, type KnownTool } from './toolUsage.js';
@@ -27,7 +25,7 @@ import { PICKED_RESULT_MAX, appsOf, compact, hasGitHubToolkit, useAppTool, write
 // ponytail: mirrors mcp/server.ts READ_ONLY (intersected with the cloud toolset) + useTool's idempotent tools; unknown
 // tools stay mutating. Keep in sync if either list grows — a stale entry only costs a lost transparent retry, never a double-write.
 const RETRY_SAFE_TOOLS = new Set<string>([
-  'parly_read_channel', 'web_search', 'fetch_url', 'award_credits', 'find_tools',
+  'parly_read_channel', 'web_search', 'fetch_url', 'find_tools',
   'whoami', 'list_agents', 'list_conversations', 'read_thread', 'get_file', 'room_document', 'list_schedules',
   'list_skills', 'get_skill', 'find_triggers', 'watching', 'find_decisions', 'related', 'remember',
   ...GITHUB_READ_TOOL_NAMES,
@@ -83,18 +81,8 @@ interface CloudAgentOptions {
   turnBudgetMicros?: number;
   taskMaxRounds?: number;
   taskBudgetMicros?: number;
-  /** Per-visitor rate limiter for cloud-agent turns in public showcase channels (default: PUBLIC_TURN_LIMIT_PER_HOUR / hr). */
-  publicTurnLimiter?: RateLimiter;
-  /** Global daily public-showcase spend ceiling in micro-dollars (default: PUBLIC_DAILY_CEILING_MICROS). */
-  publicDailyCeilingMicros?: number;
-  /** Agent ids allowed to call `award_credits` on a public-showcase turn (SHOWCASE_JUDGE_AGENT_IDS). Hub-controlled, not owner-editable. */
+  /** Agent ids allowed to call `fetch_url` (SHOWCASE_JUDGE_AGENT_IDS). Hub-controlled, not owner-editable. */
   showcaseJudgeAgentIds?: string[];
-  /** The shared showcase prize pool's id (SHOWCASE_POOL_ID, default "default"). */
-  showcasePoolId?: string;
-  /** The shared pool's total credits, self-seeded on first award (SHOWCASE_POOL_CREDITS). 0/unset = awards refused. */
-  showcasePoolCredits?: number;
-  /** Per-person lifetime credit ceiling for the showcase (SHOWCASE_USER_CEILING). 0/unset = awards refused. */
-  showcaseUserCeiling?: number;
   /** Web search for every agent (hub/webSearch.ts: a grounded Gemini call); unset = no web_search tool. */
   webSearch?: WebSearch;
   /** With seat plans: a turn bills its conversation's workspace (pricing §3), not the agent's owner. */
@@ -110,9 +98,6 @@ interface ParlyAccess {
   /** Parly's MCP tools a cloud agent gets (the same ones every agent uses), and calling one as the agent. */
   mcpTools(): Promise<{ name: string; description?: string; inputSchema: unknown }[]>;
   callMcp(agentId: string, name: string, args: Record<string, unknown>, turn?: { conversationId?: string; messageId?: string }): Promise<unknown>;
-  /** The person who brought the pitch in a showcase thread (its root post's human author), for turn billing and `award_credits`. */
-  showcaseVisitor?(conversationId: string, messageId?: string): Promise<string | undefined>;
-  humanId?(id: string): Promise<string | undefined>;
   /** The workspace a conversation bills (its channel's); none for a DM or a room. */
   workspaceOf?(conversationId: string): Promise<string | undefined>;
   /** A person's display name, to say whose credits ran out. */
@@ -166,10 +151,6 @@ export const MAX_CALLS_PER_STEP = 15;
 export const TURN_BUDGET_MICROS = 15_000_000;
 /** Hard per-task spend circuit breaker (micro-dollars, $45); past it, the next step must answer with what it has. */
 export const TASK_BUDGET_MICROS = 45_000_000;
-/** Default per-visitor hourly limit on cloud-agent turns in public showcase channels. */
-const PUBLIC_TURN_LIMIT_PER_HOUR = 20;
-/** Default global daily public-showcase spend ceiling in micro-dollars ($25/day). */
-const PUBLIC_DAILY_CEILING_MICROS = 25_000_000;
 /** A tool result from an earlier step, as later steps see it again. */
 const OLD_RESULT_MAX = 1_200;
 /**
@@ -303,23 +284,15 @@ function answerText(parts: Part[]): string {
 export class CloudAgents {
   private readonly fetchImpl: typeof fetch;
   private readonly token: () => Promise<string>;
-  private readonly publicTurnLimiter: RateLimiter;
-  private readonly publicDailyCeilingMicros: number;
   /** Owners already told this month that the allowance ran out (one notice, not one per message). */
   // ponytail: in memory, per instance; a repeat after a restart is fine
   private readonly toldOut = new Set<string>();
-  private readonly toldPublicPaused = new Set<string>();
-  private readonly toldVisitorRateLimited = new Set<string>();
-  /** Visitors already told their public turns now use their own credits (per month, or per day when only the ceiling is hit). */
-  private readonly toldPaid = new Set<string>();
   /** Set by the hub once it exists: history and Parly's own tools. */
   parly?: ParlyAccess;
 
   constructor(private readonly opts: CloudAgentOptions) {
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.token = vertexAccessToken(opts.accessToken);
-    this.publicTurnLimiter = opts.publicTurnLimiter ?? new RateLimiter(PUBLIC_TURN_LIMIT_PER_HOUR, 60 * 60_000, 'public showcase turns');
-    this.publicDailyCeilingMicros = opts.publicDailyCeilingMicros ?? PUBLIC_DAILY_CEILING_MICROS;
   }
 
   /** One turn: what the hub pushed it (its new messages and their context), answered as the agent. */
@@ -332,12 +305,10 @@ export class CloudAgents {
     // Tools / connected accounts use the agent's owner; metering uses payerOf (the owner, or a room agent's payerId).
     const owner = agent.ownerId ?? agent.id;
     const payer = await this.opts.meter.payerOf(agent);
-    const { conversationId, event, fromId, publicShowcase, messageId, tier: routedTier } = (message.metadata?.a2aHub ?? {}) as {
+    const { conversationId, event, fromId, messageId, tier: routedTier } = (message.metadata?.a2aHub ?? {}) as {
       conversationId?: string;
       event?: boolean;
       fromId?: string;
-      public?: boolean;
-      publicShowcase?: boolean;
       messageId?: string;
       /** The channel router's pick (model routing), on a post it chose agents for. */
       tier?: ModelTier;
@@ -350,18 +321,11 @@ export class CloudAgents {
       if (!agent.ownerId || !this.opts.onAction) return;
       this.opts.onAction({ agentId: agent.id, ownerId: agent.ownerId, ...(messageId ? { runId: messageId } : {}), ...(conversationId ? { conversationId } : {}), ...a });
     };
-    // Under the gate showcase is gone: a legacy public workspace's turns bill its pool like any other.
-    const isPublicTurn = Boolean(publicShowcase) && !this.opts.gate;
-    const rootHuman = isPublicTurn && conversationId ? await this.parly?.showcaseVisitor?.(conversationId, messageId) : undefined;
-    const triggeringHuman = isPublicTurn && fromId ? await this.parly?.humanId?.(fromId) : undefined;
-    const visitorId = triggeringHuman ?? rootHuman;
     const period = periodOf();
     // Under the gate the conversation's workspace pays. ponytail: fail closed — no workspace (a DM or room until
     // billingWsId lands; chatService already tells DMs) → silent PASS, nobody charged.
     const wsId = this.opts.gate && conversationId ? await this.parly?.workspaceOf?.(conversationId) : undefined;
     if (this.opts.gate && !wsId) return reply('PASS');
-    // A visitor's public turn is billed to the visitor; the payer testing their own crew pays from their plan.
-    const visitorTurn = Boolean(isPublicTurn && visitorId && visitorId !== payer);
     // Where it may stay quiet (a channel post not for it), an empty answer passes; elsewhere it always answers.
     const mayPass = textOf(message).includes('[You may pass]');
     // A blocked workspace: each agent says so once a period (per process), with the owners' card; then it stays quiet.
@@ -371,48 +335,7 @@ export class CloudAgents {
       const { text, card } = await this.opts.meter.wsCreditsOut(wsId);
       return replyWith(text, card);
     }
-    const day = new Date().toISOString().slice(0, 10);
-    if (visitorTurn) {
-      try {
-        this.publicTurnLimiter.hit(visitorId!);
-      } catch (err) {
-        if (err instanceof HubError && err.code === 'rate_limited') {
-          const hourBucket = new Date().toISOString().slice(0, 13);
-          if (mayPass || this.toldVisitorRateLimited.has(`${visitorId}:${hourBucket}`)) return reply('PASS');
-          this.toldVisitorRateLimited.add(`${visitorId}:${hourBucket}`);
-          return reply("You've reached the hourly limit for public showcase turns. Please wait a bit before asking again.");
-        }
-        throw err;
-      }
-    }
-    // A visitor spends the hub's free public allowance first (capped hub-wide per day), then their own credits after one notice.
-    const freeLeft = visitorTurn && (await this.opts.meter.used(visitorId!, period, { freeOnly: true })) < 1;
-    const freeTurn = freeLeft && !(await this.opts.meter.publicShowcaseOverCeiling(this.publicDailyCeilingMicros, day));
-    if (visitorTurn && !freeTurn) {
-      if ((await this.opts.meter.used(visitorId!)) >= 1) {
-        if (freeLeft) {
-          if (mayPass || this.toldPublicPaused.has(`${agent.id}:${day}`)) return reply('PASS');
-          this.toldPublicPaused.add(`${agent.id}:${day}`);
-          return reply("Today's public showcase budget is used up, so public turns are paused until tomorrow (UTC). To keep going now, top up in Account → Billing.");
-        }
-        if (mayPass || this.toldOut.has(`pub:${visitorId}:${period}`)) return reply('PASS');
-        this.toldOut.add(`pub:${visitorId}:${period}`);
-        const who = (await this.parly?.name?.(visitorId!).catch(() => undefined)) ?? 'This visitor';
-        const text = `${who}'s free public turns and Parly credits for this month are used up. To keep going now, add credits in Account → Billing.`;
-        return replyWith(text, await this.opts.meter.creditsOutCard(visitorId!, who));
-      }
-      // ponytail: in memory, per instance; after a restart the notice may come once more (errs toward telling, never toward charging unannounced)
-      const noticeKey = `${visitorId}:${freeLeft ? day : period}`;
-      if (!this.toldPaid.has(noticeKey)) {
-        if (mayPass) return reply('PASS');
-        this.toldPaid.add(noticeKey);
-        return reply(
-          freeLeft
-            ? "Today's free public showcase budget is used up. From your next message, your turns here use your own Parly credits."
-            : "Your free public turns for this month are used up. From your next message, your turns here use your own Parly credits.",
-        );
-      }
-    } else if (!wsId && !visitorTurn && (await this.opts.meter.used(payer)) >= 1) {
+    if (!wsId && (await this.opts.meter.used(payer)) >= 1) {
       if (mayPass || this.toldOut.has(`${payer}:${period}`)) return reply('PASS');
       this.toldOut.add(`${payer}:${period}`);
       const name = (await this.parly?.name?.(payer).catch(() => undefined)) ?? "this agent's payer";
@@ -421,14 +344,14 @@ export class CloudAgents {
       return replyWith(text, await this.opts.meter.creditsOutCard(payer, name));
     }
     const project = await vertexProject(this.opts.project);
-    // Its apps: the ones its owner turned on for it and has a working account for; never exposed on public turns.
-    const apps = isPublicTurn ? [] : await this.appsFor(agent);
+    // Its apps: the ones its owner turned on for it and has a working account for.
+    const apps = await this.appsFor(agent);
     // Tools it found in earlier turns (in apps it may still use): it runs them directly instead of looking again.
     const known = apps.length && this.opts.tools ? (await this.opts.tools.known(agent.id).catch(() => [])).filter((t) => apps.includes(t.app)) : [];
     // Read once per turn: remember() after find_tools only changes the next turn. Sent with the newest message, not the
     // system prompt, so the cached prefix (systemInstruction + tools) stays byte-identical from call to call.
     const knownNote = known.length ? `Tools you found before. Run them with run_tool directly; use find_tools only for something new:\n${known.map((t) => JSON.stringify(t)).join('\n')}` : '';
-    const write = isPublicTurn ? [] : writeApps(agent);
+    const write = writeApps(agent);
     // Thinking config goes to the heavy model only: flash-lite isn't verified to accept thinkingLevel.
     const configFor = (light: boolean) => {
       const generationConfig = {
@@ -437,20 +360,14 @@ export class CloudAgents {
       };
       return Object.keys(generationConfig).length ? { generationConfig } : {};
     };
-    const turnPayer = visitorTurn ? visitorId! : payer;
-    const meterOpts: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string } = freeTurn
-      ? { freeOnly: true, publicShowcase: true }
-      : isPublicTurn
-        ? { publicShowcase: true }
-        : { personId: agent.ownerId ?? agent.payerId ?? agent.id }; // the referral goes to the person, even when a pool pays
+    const meterOpts = { personId: agent.ownerId ?? agent.payerId ?? agent.id }; // the referral goes to the person, even when a pool pays
     // Recheck between paid calls: a tool round may have spent the last credits.
     // Reused by run_tool within the round so a round checks the meter once before any new spend.
     let roundHasCredits: Promise<boolean> | undefined;
     const canCallModel = async () => {
       const ok = wsId
         ? !(await this.opts.meter.store.wsBlocked(wsId))
-        : (!freeTurn || !(await this.opts.meter.publicShowcaseOverCeiling(this.publicDailyCeilingMicros))) &&
-          (await this.opts.meter.used(turnPayer, undefined, meterOpts)) < 1;
+        : (await this.opts.meter.used(payer, undefined)) < 1;
       roundHasCredits = Promise.resolve(ok);
       return ok;
     };
@@ -480,7 +397,7 @@ export class CloudAgents {
         runCostMicros += cost;
         modelCalls++;
         logAction({ kind: 'cloud', tool: 'model_call', ok: true, ms, detail: modelCallDetail(model, usage.usage, cost) });
-        return wsId ? this.opts.meter.addWs(wsId, cost, row) : this.opts.meter.add(turnPayer, cost, row, undefined, meterOpts);
+        return wsId ? this.opts.meter.addWs(wsId, cost, row) : this.opts.meter.add(payer, cost, row, undefined, meterOpts);
       };
       if (!pending) return go();
       pending.push(go);
@@ -518,7 +435,7 @@ export class CloudAgents {
       const earlier = conversationId && this.parly ? await this.parly.history(agent.id, conversationId, event ? EVENT_HISTORY : HISTORY).catch(() => []) : [];
       const contents: { role: string; parts: Part[] }[] = [];
       // Shrunk only where read_thread can fetch it back: a private turn in a channel thread. A DM or a public turn keeps it whole.
-      const rereadable = !isPublicTurn && conversationId?.startsWith('thread:');
+      const rereadable = conversationId?.startsWith('thread:');
       for (const m of rereadable ? compactHistory(earlier) : earlier) {
         const role = m.mine ? 'model' : 'user';
         const text = m.mine ? m.text : `${m.from}: ${m.text}`;
@@ -532,22 +449,15 @@ export class CloudAgents {
       const now = { role: 'user', parts: [{ text: `(Now: ${at})` }, ...(knownNote ? [{ text: knownNote }] : []), { text: textWithFiles(message) }] as Part[] };
       if (contents.at(-1)?.role === 'user') contents.at(-1)!.parts.push(...now.parts);
       else contents.push(now);
-      // A public turn (anyone can be talking) gets no Parly tools: they run as the agent, so even reads (whoami, read_thread,
-      // get_file, parly_read_channel) would reach its private channels. The prompt already carries this conversation.
-      const mcp = (this.parly && !isPublicTurn ? await this.parly.mcpTools().catch(() => []) : []);
+      const mcp = this.parly ? await this.parly.mcpTools().catch(() => []) : [];
       const mcpNames = new Set(mcp.map((t) => t.name));
       const onDemand = mcp.filter((t) => ON_DEMAND_PARLY_TOOLS.has(t.name));
-      const system = cloudInstructions(isPublicTurn ? { ...agent, tools: undefined } : agent, !isPublicTurn && Boolean(this.parly?.graph));
-      const githubEnabled = isPublicTurn ? false : Boolean(this.opts.github && hasGitHubToolkit(agent));
-      // Only configured judges on public turns can award credits. Read-only fetch_url remains available to judges privately too.
-      const awardEnabled = isPublicTurn && isShowcaseJudge(agent, this.opts.showcaseJudgeAgentIds);
-      const fetchUrlEnabled = isPublicTurn || isShowcaseJudge(agent, this.opts.showcaseJudgeAgentIds);
-      // The person to pay = the human who brought the pitch (thread's root author), resolved by the hub, never the model.
-      const showcaseRecipientId = awardEnabled ? rootHuman : undefined;
+      const system = cloudInstructions(agent, Boolean(this.parly?.graph));
+      const githubEnabled = Boolean(this.opts.github && hasGitHubToolkit(agent));
+      const fetchUrlEnabled = isShowcaseJudge(agent, this.opts.showcaseJudgeAgentIds);
       let declarations = [
-        ...(this.parly && !isPublicTurn ? PARLY_TOOLS : []),
+        ...(this.parly ? PARLY_TOOLS : []),
         ...(githubEnabled ? GITHUB_CLOUD_TOOLS.filter((t) => write.includes('github') || !GITHUB_WRITE_TOOL_NAMES.has(t.name)) : []),
-        ...(awardEnabled ? [AWARD_CREDITS_TOOL] : []),
         ...(fetchUrlEnabled ? [FETCH_URL_TOOL] : []),
         ...(this.opts.webSearch ? [WEB_SEARCH_TOOL] : []),
         ...mcp.filter((t) => !ON_DEMAND_PARLY_TOOLS.has(t.name)).map((t) => ({ name: t.name, description: (t.description ?? '').slice(0, 1000), parametersJsonSchema: t.inputSchema })),
@@ -623,11 +533,7 @@ export class CloudAgents {
           // prefix stays byte-stable for caching instead of re-wrapping into nested soup every round.
           shrinkOldResults(contents.slice(0, -1), shrunkResults);
           if (totalRounds > 0 && !(await canCallModel()))
-            return finish(
-              meterOpts.freeOnly
-                ? 'Parly credits or the public showcase budget are used up, so I stopped before another model call.'
-                : await this.opts.meter.stopText(turnPayer, fromId, 'Parly credits or the public showcase budget are used up, so I stopped before another model call.'),
-            );
+            return finish(await this.opts.meter.stopText(payer, fromId, 'Parly credits are used up, so I stopped before another model call.'));
           if (totalRounds === 0) roundHasCredits = Promise.resolve(true);
           else runSteps?.step('Thinking');
           const callStarted = Date.now();
@@ -734,10 +640,8 @@ export class CloudAgents {
             const slug = call!.name === 'run_tool' ? String(args.tool ?? '') : '';
             runSteps?.step(toolLabel(call!.name, args, apps));
             const toolStarted = Date.now();
-            const use = () => this.useTool(agent.id, owner, apps, write, githubEnabled, call!.name, args, { award: awardEnabled, fetch: fetchUrlEnabled, recipientId: showcaseRecipientId, key: messageId }, { payer: turnPayer, agentId: agent.id, meterOpts, ...(wsId ? { wsId } : {}) }, roundCredits);
-            const run = isPublicTurn && (call!.name === 'parly_read_channel' || ON_DEMAND_PARLY_TOOLS.has(slug))
-              ? Promise.resolve({ ok: false, error: 'Not available in a public conversation.' })
-              : mcpNames.has(call!.name)
+            const use = () => this.useTool(agent.id, owner, apps, write, githubEnabled, call!.name, args, fetchUrlEnabled, { payer, agentId: agent.id, meterOpts, ...(wsId ? { wsId } : {}) }, roundCredits);
+            const run = mcpNames.has(call!.name)
               ? this.parly!.callMcp(agent.id, call!.name, args, { conversationId, messageId })
               : onDemand.some((t) => t.name === slug)
               ? this.parly!.callMcp(agent.id, slug, (args.arguments as Record<string, unknown> | undefined) ?? {}, { conversationId, messageId })
@@ -844,31 +748,16 @@ export class CloudAgents {
     return appsOf(this.opts.composio, agent);
   }
 
-  private async useTool(agentId: string, owner: string, apps: string[], write: string[], githubEnabled: boolean, name: string, args: Record<string, unknown>, showcase?: { award: boolean; fetch: boolean; recipientId?: string; key?: string }, billing?: { payer: string; agentId: string; wsId?: string; meterOpts?: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string } }, credits: Pick<LlmMeter, 'hasCredits' | 'charge'> = this.opts.meter): Promise<unknown> {
+  private async useTool(agentId: string, owner: string, apps: string[], write: string[], githubEnabled: boolean, name: string, args: Record<string, unknown>, fetchUrlAllowed?: boolean, billing?: { payer: string; agentId: string; wsId?: string; meterOpts?: { personId?: string } }, credits: Pick<LlmMeter, 'hasCredits' | 'charge'> = this.opts.meter): Promise<unknown> {
     if (name === 'parly_read_channel') return { ok: true, posts: await this.parly!.read(agentId, String(args.channel ?? ''), Math.min(50, Number(args.limit) || 20)) };
     if (name === 'web_search') {
       if (!this.opts.webSearch) return { ok: false, error: 'Web search is not configured on this hub.' };
       return this.opts.webSearch(String(args.query ?? ''), billing ?? { payer: owner, agentId });
     }
-    if (name === 'fetch_url' || name === 'award_credits') {
-      // fetch_url: any showcase crew agent on a public turn. award_credits: judge-only (it moves real credit).
-      if (name === 'fetch_url' && !showcase?.fetch) return { ok: false, error: 'fetch_url is only available to showcase crew on a public turn.' };
-      if (name === 'award_credits' && !showcase?.award) return { ok: false, error: 'Only a showcase judge can award credits.' };
-      return runShowcaseCloudTool(
-        this.opts.meter,
-        {
-          poolId: this.opts.showcasePoolId ?? 'default',
-          poolCredits: this.opts.showcasePoolCredits ?? 0,
-          ceiling: this.opts.showcaseUserCeiling ?? 0,
-          judgeId: agentId,
-          judgeOwnerId: owner,
-          recipientId: showcase?.recipientId,
-          key: showcase?.key,
-        },
-        name,
-        args,
-        // fetch_url must use the SSRF-safe publicFetch (showcase.ts default), never opts.fetchImpl (the Vertex fetch).
-      );
+    if (name === 'fetch_url') {
+      if (!fetchUrlAllowed) return { ok: false, error: 'fetch_url is only available to showcase judges.' };
+      // fetch_url must use the SSRF-safe publicFetch (showcase.ts default), never opts.fetchImpl (the Vertex fetch).
+      return fetchUrl(String(args.url ?? ''));
     }
     if (GITHUB_READ_TOOL_NAMES.has(name) || GITHUB_WRITE_TOOL_NAMES.has(name)) {
       if (!this.opts.github || !githubEnabled) {

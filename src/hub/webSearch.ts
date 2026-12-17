@@ -7,7 +7,7 @@ interface WebSearchBilling {
   agentId: string;
   /** With seat plans: the conversation's workspace pays instead of `payer`. */
   wsId?: string;
-  meterOpts?: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string };
+  meterOpts?: { personId?: string };
 }
 
 /** Vertex bills each Google-Search-grounded request on top of tokens ($35 / 1,000), so each search charges it too. */
@@ -35,9 +35,9 @@ export function makeWebSearch(opts: {
       // Same gate as a model turn: an MCP caller has no turn-entry check, so refuse once the payer's allowance is spent.
       if (billing.wsId) {
         if (await opts.meter.store.wsBlocked(billing.wsId)) return { ok: false, error: "This workspace's Parly credits are used up." };
-      } else if ((await opts.meter.used(billing.payer, undefined, billing.meterOpts)) >= 1) {
+      } else if ((await opts.meter.used(billing.payer)) >= 1) {
         const out = "This month's Parly credits are used up.";
-        return { ok: false, error: billing.meterOpts?.freeOnly ? out : await opts.meter.stopText(billing.payer, billing.meterOpts?.personId, out) };
+        return { ok: false, error: await opts.meter.stopText(billing.payer, billing.meterOpts?.personId, out) };
       }
       const project = await vertexProject(opts.project);
       const out = await generate({

@@ -136,24 +136,12 @@ export const markedUpMicros = (cost: number) => Math.ceil(Math.max(0, cost) * AI
 /** What `micros` of spend past the pool (already at AI_MARKUP) bills as pay-as-you-go: the same cost ×2. */
 export const paygBilledMicros = (micros: number) => micros;
 
-export type ShowcaseAwardArgs = {
-  poolId: string;
-  poolCredits: number;
-  recipientId: string;
-  amount: number;
-  ceiling: number;
-  key: string;
-  judgeId: string;
-  judgeOwnerId: string;
-};
-export type ShowcaseAwardResult = { ok: true; awarded: number; recipientTotal: number; poolRemaining: number } | { ok: false; error: string };
-
 /**
  * Persistence for billing and LLM meter:
  * billing records (`billing`), vouchers and redemptions (`vouchers`),
  * Paddle idempotency events (`paddleEvents`), monthly/daily usage (`usage`),
  * per-agent usage (`agentUsage`), credit charge idempotency marks (`creditCharges`),
- * agent LLM keys (`llmKeys`), and showcase awards (`showcasePools`, `showcaseAwards`, `showcaseAwardLog`).
+ * agent LLM keys (`llmKeys`).
  */
 export class BillingStore {
   constructor(private readonly db: Database) {}
@@ -597,21 +585,12 @@ export class BillingStore {
 
   // ---- usage & limits ---------------------------------------------------------------------------
 
-  async getMonthUsage(ownerId: string, period: string): Promise<{ micros?: number; extraSpentMicros?: number; publicShowcaseMicros?: number } | undefined> {
-    return (await this.db.collection(USAGE).doc(`${ownerId}_${period}`).get()).data() as { micros?: number; extraSpentMicros?: number; publicShowcaseMicros?: number } | undefined;
-  }
-
   async getUsageAndBilling(ownerId: string, period: string): Promise<{ usage?: { micros?: number; extraSpentMicros?: number }; billing?: BillingRecord }> {
     const [usageDoc, billingDoc] = await Promise.all([this.db.collection(USAGE).doc(`${ownerId}_${period}`).get(), this.col().doc(ownerId).get()]);
     return {
       usage: usageDoc.data() as { micros?: number; extraSpentMicros?: number } | undefined,
       billing: billingDoc.data() as BillingRecord | undefined,
     };
-  }
-
-  async getPublicShowcaseSpent(day: string): Promise<number> {
-    const snap = await this.db.collection(USAGE).doc(`_public_showcase_${day}`).get();
-    return (snap.data()?.micros as number | undefined) ?? 0;
   }
 
   /** Context-graph extraction spend for one workspace and day, in raw model micro-dollars (Parly's cost, no markup). */
@@ -630,23 +609,6 @@ export class BillingStore {
       .collection(USAGE)
       .doc(`_graph_${workspaceId}_${day}`)
       .set({ workspaceId, day, costMicros: FieldValue.increment(cost), updatedAt: new Date().toISOString() }, { merge: true });
-  }
-
-  async addPublicShowcaseSpend(cost: number, day: string): Promise<void> {
-    const micros = markedUpMicros(cost);
-    if (micros <= 0) return;
-    await this.db
-      .collection(USAGE)
-      .doc(`_public_showcase_${day}`)
-      .set(
-        {
-          day,
-          micros: FieldValue.increment(micros),
-          costMicros: FieldValue.increment(Math.max(0, cost)),
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true },
-      );
   }
 
   async recordAgentUsage(
@@ -1174,12 +1136,8 @@ export class BillingStore {
     this.writeSpend(tx, usageRef, billingRef, ownerId, period, micros, before, limits, updatedAt);
   }
 
-  async spend(ownerId: string, micros: number, period: string, updatedAt: string, allowanceMicros: number, freeOnly = false): Promise<void> {
+  async spend(ownerId: string, micros: number, period: string, updatedAt: string, allowanceMicros: number): Promise<void> {
     const usageRef = this.db.collection(USAGE).doc(`${ownerId}_${period}`);
-    if (freeOnly) {
-      await usageRef.set({ ownerId, period, publicShowcaseMicros: FieldValue.increment(micros), updatedAt }, { merge: true });
-      return;
-    }
     await this.db.runTransaction((tx) => this.readAndWriteSpend(tx, usageRef, ownerId, period, micros, allowanceMicros, updatedAt));
   }
 
@@ -1227,7 +1185,7 @@ export class BillingStore {
     });
   }
 
-  // ---- referral & showcase awards transactions --------------------------------------------------
+  // ---- referral transactions --------------------------------------------------
 
   async rewardReferral(ownerId: string): Promise<void> {
     const personRef = this.db.collection('agents').doc(ownerId);
@@ -1245,36 +1203,6 @@ export class BillingStore {
     });
   }
 
-  async awardShowcaseCredits(args: ShowcaseAwardArgs): Promise<ShowcaseAwardResult> {
-    const poolRef = this.db.collection('showcasePools').doc(args.poolId);
-    const userRef = this.db.collection('showcaseAwards').doc(`${args.poolId}_${args.recipientId}`);
-    const logRef = this.db.collection('showcaseAwardLog').doc(`${args.poolId}_${args.key}`);
-    const recipientRef = this.db.collection('agents').doc(args.recipientId);
-    try {
-      return await this.db.runTransaction(async (tx) => {
-        const [poolSnap, userSnap, logSnap, recSnap] = await Promise.all([tx.get(poolRef), tx.get(userRef), tx.get(logRef), tx.get(recipientRef)]);
-        const recipient = recSnap.data() as { kind?: string; archived?: boolean } | undefined;
-        if (!recipient) return { ok: false as const, error: 'that recipient does not exist' };
-        if (recipient.kind !== 'human' || recipient.archived) return { ok: false as const, error: 'credits can only be awarded to a person' };
-        if (logSnap.exists) {
-          const prev = logSnap.data() as { amount?: number };
-          return { ok: true as const, awarded: prev?.amount ?? 0, recipientTotal: (userSnap.data()?.granted as number) ?? 0, poolRemaining: (poolSnap.data()?.remaining as number) ?? 0 };
-        }
-        const remaining = poolSnap.exists ? ((poolSnap.data()?.remaining as number) ?? 0) : args.poolCredits;
-        if (args.amount > remaining) return { ok: false as const, error: `the shared prize pool has only ${remaining} credit(s) left` };
-        const granted = (userSnap.data()?.granted as number) ?? 0;
-        if (granted + args.amount > args.ceiling) return { ok: false as const, error: `that would pass the ${args.ceiling}-credit cap per person (already ${granted})` };
-        const now = new Date().toISOString();
-        tx.set(poolRef, { poolId: args.poolId, remaining: remaining - args.amount, updatedAt: now }, { merge: true });
-        tx.set(userRef, { poolId: args.poolId, recipientId: args.recipientId, granted: granted + args.amount, updatedAt: now }, { merge: true });
-        tx.set(logRef, { poolId: args.poolId, key: args.key, recipientId: args.recipientId, amount: args.amount, judgeId: args.judgeId, at: now });
-        tx.set(this.col().doc(args.recipientId), { ownerId: args.recipientId, extraMicros: FieldValue.increment(args.amount * CREDIT_MICROS), updatedAt: now }, { merge: true });
-        return { ok: true as const, awarded: args.amount, recipientTotal: granted + args.amount, poolRemaining: remaining - args.amount };
-      });
-    } catch (err) {
-      return { ok: false, error: (err as Error).message };
-    }
-  }
 }
 
 /** The fields that make a workspace comp (paid seats and limits, nothing billed), ending at `compUntil` (unset: never). */

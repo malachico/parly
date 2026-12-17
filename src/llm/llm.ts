@@ -5,7 +5,7 @@ export type MeterAgent = { id: string; usage: LlmUsage; model?: string; tier?: '
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '../db/types.js';
 import { CREDIT_MICROS, limitsOf, type Limits } from '../billing/billing.js';
-import { BillingStore, type ShowcaseAwardArgs, type ShowcaseAwardResult } from '../billing/store.js';
+import { BillingStore } from '../billing/store.js';
 import { payerOf } from '../billing/payer.js';
 import type { AgentRecord } from '../registry/types.js';
 
@@ -105,14 +105,8 @@ export class LlmMeter {
    * How much of what a person can spend this month they have used: 0 to 1 (and past 1 by the calls already under
    * way). What they can spend is the plan's monthly allowance plus their top-ups: those spent this month and those left.
    * A legacy `budgetMicros` on the record caps that too: the larger ratio counts.
-   * When `opts.freeOnly` is true (public showcase turns), only the hub's free allowance is counted and paid plans/top-ups are ignored.
    */
-  async used(ownerId: string, period = periodOf(), opts?: { freeOnly?: boolean }): Promise<number> {
-    if (opts?.freeOnly) {
-      const usage = await this.store.getMonthUsage(ownerId, period);
-      const spentMicros = usage?.publicShowcaseMicros ?? 0;
-      return this.allowanceMicros > 0 ? spentMicros / this.allowanceMicros : 1;
-    }
+  async used(ownerId: string, period = periodOf()): Promise<number> {
     const { spentMicros, capMicros, budgetMicros } = await this.balance(ownerId, period);
     return Math.max(ratio(spentMicros, capMicros), budgetMicros === undefined ? 0 : ratio(spentMicros, budgetMicros));
   }
@@ -168,22 +162,6 @@ export class LlmMeter {
     };
   }
 
-  /** Global daily public-showcase spend (micro-dollars, AI_MARKUP included) for `day` (`YYYY-MM-DD`). */
-  async publicShowcaseSpent(day = dayOf()): Promise<number> {
-    return this.store.getPublicShowcaseSpent(day);
-  }
-
-  /** Whether global daily public-showcase spend has reached or crossed `ceilingMicros`. */
-  async publicShowcaseOverCeiling(ceilingMicros: number, day = dayOf()): Promise<boolean> {
-    if (ceilingMicros <= 0) return true;
-    return (await this.publicShowcaseSpent(day)) >= ceilingMicros;
-  }
-
-  /** Records `cost` (raw model micro-dollars) against the global daily public-showcase spend counter. */
-  async addPublicShowcaseSpend(cost: number, day = dayOf()): Promise<void> {
-    await this.store.addPublicShowcaseSpend(cost, day);
-  }
-
   /** Today's context-graph extraction spend for `workspaceId` (raw model micro-dollars). */
   async graphSpent(workspaceId: string, day = dayOf()): Promise<number> {
     return this.store.getGraphSpent(workspaceId, day);
@@ -232,54 +210,23 @@ export class LlmMeter {
     this.referralChecked.add(ownerId);
   }
 
-  /**
-   * Grants public-showcase prize credits to a visitor's balance, atomically and within hard caps. One shared pool
-   * (`showcasePools/{poolId}`, self-seeded to `poolCredits` on first award), a per-recipient lifetime ceiling
-   * (`showcaseAwards/{poolId}_{recipientId}.granted`), and at most once per idempotency `key`
-   * (`showcaseAwardLog/{poolId}_{key}` — so a retried judge turn never double-pays). The recipient must be a person
-   * (not a bot) and not the judge or its owner. 1 credit = CREDIT_MICROS of `extraMicros` (the same bucket as referral/top-up).
-   */
-  async awardShowcaseCredits(args: ShowcaseAwardArgs): Promise<ShowcaseAwardResult> {
-    const amount = Number(args.amount);
-    if (!Number.isInteger(amount) || amount < 1 || amount > 10) return { ok: false, error: 'amount must be a whole number of credits from 1 to 10' };
-    const rid = String(args.recipientId ?? '').trim();
-    if (!rid) return { ok: false, error: 'no visitor to award in this turn' };
-    if (rid === args.judgeId || rid === args.judgeOwnerId) return { ok: false, error: 'a judge cannot award credits to itself or its owner' };
-    const key = String(args.key ?? '').trim();
-    if (!key) return { ok: false, error: 'cannot record an award without an idempotency key' };
-    if (!Number.isFinite(args.ceiling) || args.ceiling <= 0 || !Number.isFinite(args.poolCredits) || args.poolCredits <= 0)
-      return { ok: false, error: 'the showcase prize pool is not configured' };
-    return this.store.awardShowcaseCredits({
-      poolId: args.poolId,
-      poolCredits: args.poolCredits,
-      recipientId: rid,
-      amount,
-      ceiling: args.ceiling,
-      key,
-      judgeId: args.judgeId,
-      judgeOwnerId: args.judgeOwnerId,
-    });
-  }
-
   async add(
     ownerId: string,
     cost: number,
     agent?: MeterAgent,
     period = periodOf(),
     /** personId: the human behind the call, when the payer is someone else (a workspace) — referrals reward them. */
-    opts?: { freeOnly?: boolean; publicShowcase?: boolean; personId?: string },
+    opts?: { personId?: string },
   ): Promise<void> {
     const micros = markedUpMicros(cost);
     const updatedAt = new Date().toISOString();
     const writes: Promise<unknown>[] = [];
     // An agent answering its owner is when a referral counts (a real person, using Parly).
-    if (agent && !opts?.publicShowcase) {
+    if (agent) {
       const person = opts?.personId ?? ownerId;
       writes.push(this.rewardReferral(person).catch((err) => console.error(`referral of ${person}`, err)));
     }
-    if (micros > 0) writes.push(this.spend(ownerId, micros, period, updatedAt, opts?.freeOnly));
-    // Only free turns count toward the hub-wide daily ceiling; a visitor on their own credits doesn't.
-    if (opts?.publicShowcase && opts.freeOnly && cost > 0) writes.push(this.addPublicShowcaseSpend(cost));
+    if (micros > 0) writes.push(this.spend(ownerId, micros, period, updatedAt));
     if (agent) {
       writes.push(this.store.recordAgentUsage(agent.id, ownerId, period, micros, cost, agent.usage, updatedAt, agent));
     }
@@ -310,9 +257,9 @@ export class LlmMeter {
     await this.store.refund(key);
   }
 
-  /** Adds a call's cost to the month; whatever goes past the monthly allowance comes out of the top-up balance (unless `freeOnly` is set, which never deducts paid top-ups). */
-  private async spend(ownerId: string, micros: number, period: string, updatedAt: string, freeOnly = false): Promise<void> {
-    await this.store.spend(ownerId, micros, period, updatedAt, this.allowanceMicros, freeOnly);
+  /** Adds a call's cost to the month; whatever goes past the monthly allowance comes out of the top-up balance. */
+  private async spend(ownerId: string, micros: number, period: string, updatedAt: string): Promise<void> {
+    await this.store.spend(ownerId, micros, period, updatedAt, this.allowanceMicros);
   }
 
   /** An agent's model use this month (or `period`). */
