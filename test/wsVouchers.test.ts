@@ -1,5 +1,5 @@
 import type { Server } from 'node:http';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { Admin } from '../src/admin/admin.js';
 import { freePort, httpCaller, testConfig, testDb, testPerson } from './helpers.js';
@@ -99,6 +99,35 @@ describe('workspace vouchers', () => {
     const undated = await redeem(code);
     expect(undated.status).toBe(409);
     expect(JSON.stringify(undated.json)).toContain('no end date');
+  });
+
+  it('an owner can redeem while the workspace is read-only, and neither voucher nor cancel takes a seat', async () => {
+    const { db, hub, call, ownerToken, ws, make, redeem } = await setup();
+    const owner = (await hub.registry.personFor({ sub: 'x', email: 'owner@ws.test', name: 'Owner' })).agent;
+    const billing = db.collection('billing').doc(ws.id);
+    await billing.set({ kind: 'workspace', plan: 'paid', status: 'active', goodStanding: true, anchorAt: '2026-12-01' });
+    let botToken = '';
+    for (let i = 0; i < 9; i++) {
+      const bot = await hub.registry.createBot(owner, { name: `b${i}` });
+      await hub.registry.addToWorkspace(owner, ws.id, bot.agent.id);
+      botToken = bot.token;
+    }
+    const code = await make({ kind: 'comp', months: 1 });
+    const activeIn = vi.spyOn(hub, 'activeIn');
+    const addChannel = (name: string) => call(ownerToken, 'POST', `/workspaces/${ws.id}/channels`, { name });
+    const cancel = () => call(ownerToken, 'POST', `/workspaces/${ws.id}/cancel`);
+
+    expect((await cancel()).status).toBe(200); // while paid
+    await billing.set({ kind: 'workspace', plan: 'free', lapsedAt: new Date().toISOString() });
+    expect(JSON.stringify((await addChannel('x')).json)).toContain('is read-only'); // control
+    expect((await redeem(code, ws.id, botToken)).status).toBe(403); // still owner only
+    const nothing = await cancel();
+    expect(nothing.status).toBe(409); // a lapsed workspace is on Free: the real reason, not "read-only"
+    expect(JSON.stringify(nothing.json)).toContain('no paid plan');
+    expect((await redeem(code)).status).toBe(200);
+    expect(activeIn).not.toHaveBeenCalled();
+    expect((await addChannel('y')).status).toBe(201); // the voucher made it writable, and the spy does see a seat taken
+    await vi.waitFor(() => expect(activeIn).toHaveBeenCalled());
   });
 
   it('maxUses, expiry, unknown codes and non-owners are refused', async () => {
