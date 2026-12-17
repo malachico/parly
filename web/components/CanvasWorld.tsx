@@ -562,7 +562,7 @@ export const CanvasWorld = memo(function CanvasWorld({
 /** The signed-in viewer, as the canvas pages pass it down. */
 export type CanvasMe = { id: string; name: string; avatar?: string; kind?: string; admin?: boolean; hire?: boolean; graph?: boolean; seats?: boolean; clients?: boolean };
 /** The viewer's credits left. */
-export type CanvasBilling = { leftUsd?: number; used: number; blockedBy?: 'budget' | 'credits' };
+export type CanvasBilling = { leftUsd?: number; used: number; blockedBy?: 'budget' | 'credits' | 'payment' | 'cancelled' };
 
 /** Top floating bar (where you are, search, actions) and bottom view controls (fit, tidy, zoom). */
 export function CanvasChrome({
@@ -658,7 +658,7 @@ export function CanvasChrome({
       </header>
       {focusedTeamName && <button type="button" onClick={onFitAll} className="absolute top-17 left-4 z-10 max-w-[calc(100%-32px)] truncate rounded-lg bg-[var(--surface)] px-2 py-1 text-xs text-[var(--muted)]">All teams / {focusedTeamName}{selAgentName ? ` / ${selAgentName}` : ''}</button>}
       {showNewTeam && <div role="status" className="absolute top-17 right-4 z-10 hidden rounded-xl bg-[var(--fg)] px-3 py-2 text-sm text-[var(--bg)] md:block">Drawing a team · drag to size it · Esc to cancel</div>}
-      {billing?.blockedBy === 'budget' && !showNewTeam ? <Link href="/billing" role="status" className="absolute top-17 right-4 z-10 max-w-[calc(100%-32px)] rounded-xl bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent-ink)] sm:text-sm">Your workspace reached its monthly budget: cloud agents are paused · Billing</Link> : billing && billing.used >= 0.8 && !showNewTeam && <Link href="/billing" role="status" className="absolute top-17 right-4 z-10 max-w-[calc(100%-32px)] rounded-xl bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent-ink)] sm:text-sm">{billing.used >= 1 ? 'Out of credits: cloud agents, apps and triggers are paused' : `${credits(billing.leftUsd ?? 0)} credits left this month`} · Add credits</Link>}
+      {billing?.blockedBy === 'budget' && !showNewTeam ? <Link href="/billing" role="status" className="absolute top-17 right-4 z-10 max-w-[calc(100%-32px)] rounded-xl bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent-ink)] sm:text-sm">Your workspace reached its monthly budget: cloud agents are paused · Billing</Link> : billing && billing.used >= 0.8 && !showNewTeam && <Link href="/billing" role="status" className="absolute top-17 right-4 z-10 max-w-[calc(100%-32px)] rounded-xl bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent-ink)] sm:text-sm">{billing.blockedBy === 'payment' ? 'Payment failed: cloud agents, apps and triggers are paused · Update card' : billing.blockedBy === 'cancelled' ? 'Plan cancelled: cloud agents, apps and triggers are paused · See billing' : billing.used >= 1 ? 'Out of credits: cloud agents, apps and triggers are paused · Add credits' : `${credits(billing.leftUsd ?? 0)} credits left this month · Add credits`}</Link>}
       <div className="pointer-events-none absolute bottom-4 left-4 z-20 hidden rounded-[10px] bg-[var(--surface)]/85 px-3 py-2 text-xs text-[var(--muted)] sm:block">
         {overview
           ? 'Scroll or pinch to zoom · drag to pan · click a team to fly in, double-click to open its chat'

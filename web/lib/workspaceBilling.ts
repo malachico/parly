@@ -12,17 +12,25 @@ export function creditsLeftUsd(view: Pick<WorkspaceBillingView, 'capMicros' | 'u
   return Math.max(0, view.capMicros - view.usedMicros) / 1e6 + view.topupMicros / 1e6;
 }
 
-/** The hub refuses every charge of a paid workspace out of good standing (store.ts wsBlocked), whatever its credits. */
-function paymentFailed(view: Pick<WorkspaceBillingView, 'plan' | 'goodStanding'>): boolean {
-  return view.plan === 'paid' && !view.goodStanding;
+/**
+ * Why a paid workspace is out of good standing, if it is: the hub then refuses every charge (store.ts wsBlocked), whatever its credits.
+ * A subscription cancelled in Paddle always has `cancelAt`; its card is gone, so it must not ask for a new one.
+ */
+function standingProblem(view: WorkspaceBillingView): 'payment' | 'cancelled' | undefined {
+  if (view.plan !== 'paid' || (view.goodStanding && view.status !== 'past_due')) return undefined;
+  return view.cancelAt ? 'cancelled' : 'payment';
 }
 
-/** The canvas banner's view of a workspace: `used` 0..1 of this period's credits; 1 once nothing can run. */
-export function canvasBilling(view: WorkspaceBillingView): { leftUsd: number; used: number; blockedBy?: 'budget' } {
+/**
+ * The canvas banner's view of a workspace: `used` 0..1 of this period's credits; 1 once nothing can run.
+ * `payg`: the credits are used up and pay-as-you-go is paying, so nothing is paused and `used` stays 0.
+ */
+export function canvasBilling(view: WorkspaceBillingView): { leftUsd: number; used: number; blockedBy?: 'budget' | 'payment' | 'cancelled'; payg?: true } {
   const leftUsd = creditsLeftUsd(view);
-  if (paymentFailed(view)) return { leftUsd, used: 1 };
+  const problem = standingProblem(view);
+  if (problem) return { leftUsd, used: 1, blockedBy: problem };
   if (leftUsd <= 0) {
-    if (view.paygCapMicros > view.paygMicros) return { leftUsd, used: 0 };
+    if (view.paygCapMicros > view.paygMicros) return { leftUsd, used: 0, payg: true };
     return { leftUsd, used: 1, ...(view.paygCapMicros > 0 ? { blockedBy: 'budget' as const } : {}) };
   }
   const total = view.capMicros + view.topupMicros;
@@ -33,7 +41,7 @@ export type BillingLine = { text: string; tone: 'ok' | 'warn' | 'bad' };
 
 /**
  * The single billing line shown in workspace settings: the first problem, or else a short summary.
- * Problems in the order an owner must act on them: read-only, payment failed, credits gone, read-only soon, cancelling.
+ * Problems in the order an owner must act on them: read-only, payment failed or plan cancelled, credits gone, read-only soon, cancelling.
  */
 export function billingLine(
   view: WorkspaceBillingView | undefined,
@@ -41,7 +49,9 @@ export function billingLine(
 ): BillingLine {
   const members = ws.participants?.count;
   if (ws.readOnly) return { tone: 'bad', text: `Read-only: more than ${SEAT_PLAN.freeMembers} members on the free plan` };
-  if (view && (view.status === 'past_due' || paymentFailed(view))) return { tone: 'bad', text: 'Payment failed: update your card to keep the plan' };
+  const problem = view && standingProblem(view);
+  if (problem === 'payment') return { tone: 'bad', text: 'Payment failed: update your card to keep the plan' };
+  if (problem === 'cancelled') return { tone: 'bad', text: 'Plan cancelled: cloud agents are paused' };
   const left = view ? creditsLeftUsd(view) : undefined;
   const paygRoom = view ? view.paygCapMicros > view.paygMicros : false;
   if (left !== undefined && left <= 0 && !paygRoom) return { tone: 'bad', text: 'Credits ran out: cloud agents are paused' };

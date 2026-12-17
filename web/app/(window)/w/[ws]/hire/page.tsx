@@ -19,6 +19,7 @@ export default async function HireAgentPage({ params, searchParams }: Props) {
   const workspace = user.workspaces.find((w) => w.id === ws);
   if (!workspace || !user.hire) notFound();
   const billing = workspace.owner ? await workspaceBilling(ws) : undefined;
+  const state = billing && canvasBilling(billing);
 
   return (
     <main className="flex h-full min-w-0 flex-1 flex-col bg-[var(--bg)]">
@@ -33,7 +34,7 @@ export default async function HireAgentPage({ params, searchParams }: Props) {
           <div className="card">
             <HireAgentForm workspaceId={workspace.id} workspaceName={workspace.name} back={hireHref(workspace.id)} />
           </div>
-          {billing && <UsageCard usage={{ used: canvasBilling(billing).used, period: billing.period, resetsAt: '' }} />}
+          {state && <UsageCard usage={{ used: state.used, period: billing.period, resetsAt: '' }} blocked={state.blockedBy === 'budget' ? undefined : state.blockedBy} payg={state.payg} />}
         </div>
       </div>
     </main>

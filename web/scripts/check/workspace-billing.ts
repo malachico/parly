@@ -46,11 +46,16 @@ assert.deepEqual(
 // Canvas banner (shows at used >= 0.8): the open workspace's credits, not the person's.
 assert.ok(canvasBilling(view()).used < 0.8, 'funded workspace: no banner, whatever the personal balance');
 assert.equal(canvasBilling(view({ usedMicros: 20e6 })).used, 1);
-assert.deepEqual(canvasBilling(view({ usedMicros: 20e6, paygCapMicros: 10e6, paygMicros: 2e6 })), { leftUsd: 0, used: 0 });
+assert.deepEqual(canvasBilling(view({ usedMicros: 20e6, paygCapMicros: 10e6, paygMicros: 2e6 })), { leftUsd: 0, used: 0, payg: true });
 assert.equal(canvasBilling(view({ usedMicros: 20e6, paygCapMicros: 10e6, paygMicros: 10e6 })).blockedBy, 'budget');
 assert.equal(canvasBilling(view({ capMicros: 0, usedMicros: 0 })).used, 1);
 assert.ok(canvasBilling(view({ capMicros: 0, usedMicros: 0, topupMicros: 1e6 })).used < 0.8, 'top-up only');
 
 // Out of good standing: the hub refuses every charge, so it reads as paused whatever the credits.
-assert.equal(canvasBilling(view({ goodStanding: false })).used, 1, 'payment failed pauses a funded workspace');
+assert.deepEqual(canvasBilling(view({ goodStanding: false })), { leftUsd: 15, used: 1, blockedBy: 'payment' }, 'payment failed pauses a funded workspace');
 assert.equal(billingLine(view({ goodStanding: false }), ws).text, 'Payment failed: update your card to keep the plan');
+// Cancelled in Paddle (cancelAt set, card gone, status unchanged): not a failed payment. A hub-side cancel still in good standing runs on.
+const gone = view({ goodStanding: false, cancelAt: '2027-01-01T00:00:00Z' });
+assert.equal(canvasBilling(gone).blockedBy, 'cancelled');
+assert.deepEqual(billingLine(gone, ws), { tone: 'bad', text: 'Plan cancelled: cloud agents are paused' });
+assert.equal(canvasBilling(view({ status: 'cancelling', cancelAt: '2027-01-01T00:00:00Z' })).blockedBy, undefined);
