@@ -85,6 +85,7 @@ function adminRow(a: AgentRecord) {
     createdAt: a.createdAt,
     lastSeen: a.lastSeen,
     ...(a.kind === 'mailbox' ? { listening: isListening(a) } : {}),
+    ...(a.wake && !a.wake.problem ? { wakes: true } : {}),
     ...(a.url ? { url: a.url } : {}),
     ...(a.credential ? { credential: a.credential.type } : {}),
     ...(a.authProblem ? { authProblem: a.authProblem } : {}),

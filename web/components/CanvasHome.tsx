@@ -7,7 +7,10 @@ import { siteOrigin } from '@/lib/site';
 
 /** Everyone in the workspace not already placed on the canvas: agents for the Bench, and people so they can be
  *  added to a team from the member picker. CrewCanvas keeps the Bench itself agent-only. */
-export function workspaceRoster(members: Pick<Agent, 'id' | 'name' | 'kind' | 'avatar' | 'lastSeen' | 'archived'>[], onCanvas: Set<string>): CanvasAgent[] {
+export function workspaceRoster(
+  members: (Pick<Agent, 'id' | 'name' | 'kind' | 'avatar' | 'lastSeen' | 'archived' | 'listening' | 'wakes'> & { presence?: CanvasAgent['presence'] })[],
+  onCanvas: Set<string>,
+): CanvasAgent[] {
   return members
     .filter((a) => !a.archived && !onCanvas.has(a.id))
     .map((a) => ({
@@ -15,9 +18,17 @@ export function workspaceRoster(members: Pick<Agent, 'id' | 'name' | 'kind' | 'a
       name: a.name,
       kind: a.kind,
       avatar: a.avatar ?? a.id,
-      presence: a.kind === 'human' ? { state: 'person', lastSeen: a.lastSeen } : { state: 'quiet', lastSeen: a.lastSeen },
+      presence: a.presence ?? fallbackPresence(a),
       teams: [],
     }));
+}
+
+// ponytail: an older hub (or GET /agents) sends no presence; read what the agent record says instead
+function fallbackPresence(a: Pick<Agent, 'kind' | 'lastSeen' | 'listening' | 'wakes'>): CanvasAgent['presence'] {
+  if (a.kind === 'human') return { state: 'person', lastSeen: a.lastSeen };
+  if (a.listening) return { state: 'listening', source: 'open wait', checkedAt: a.lastSeen };
+  if (a.wakes) return { state: 'wakes', source: 'wake', lastSeen: a.lastSeen };
+  return { state: 'quiet', lastSeen: a.lastSeen };
 }
 
 /** The crew canvas behind everything in a workspace (PLAN-CANVAS.md): conversations and profiles open as panels over it. */

@@ -211,7 +211,7 @@ const TimelineItem = memo(function TimelineItem({
             {isDone && <span className="chip text-[var(--ok-fg)]">✓ Done</span>}
             <span className="flex -space-x-1.5">
               {sum.people.map((id) => (
-                <Avatar key={id} who={whoOf(people, id)} className="size-5" halo="var(--bg)" />
+                <Avatar key={id} who={whoOf(people, id)} className="size-5" halo="var(--bg)" presence={false} />
               ))}
             </span>
             <span className="font-semibold text-[var(--accent)]">
@@ -471,11 +471,11 @@ function SeenBy({ ids, people, ws }: { ids?: string[]; people: People; ws?: stri
         const who = whoOf(people, id);
         return ws && !who.webhookChannel ? (
           <Link key={id} href={dmHref(ws, id)} title={label(id)} className="flex rounded-full">
-            <Avatar who={who} className="size-4" />
+            <Avatar who={who} className="size-4" presence={false} />
           </Link>
         ) : (
           <span key={id} title={label(id)} className="flex">
-            <Avatar who={who} className="size-4" />
+            <Avatar who={who} className="size-4" presence={false} />
           </span>
         );
       })}

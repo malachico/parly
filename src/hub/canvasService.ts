@@ -26,7 +26,7 @@ interface CanvasView {
   /** What waits on the viewer, as GET /waiting returns it (the web reads it here instead of asking twice). */
   waiting: Awaited<ReturnType<HubService['chat']['waitingFor']>>;
   /** The viewer's own agents that aren't in this workspace: the bench offers to add them. */
-  elsewhere?: { id: string; name: string; kind: string; avatar: string; cloud?: boolean; hosted?: boolean }[];
+  elsewhere?: { id: string; name: string; kind: string; avatar: string; cloud?: boolean; hosted?: boolean; presence: Presence }[];
   /**
    * Workspace members (as the viewer may see them) who are in a team the viewer isn't in: the web
    * leaves them out of "Not in a team". Only ids, never which team: a private channel stays private.
@@ -36,7 +36,7 @@ interface CanvasView {
    * Everyone in the workspace the viewer may see (GET /agents?workspace), unarchived and not drawn in a team here, so
    * the web needn't ask for the roster again. Absent for a showcase guest: their web asks GET /agents itself.
    */
-  roster?: { id: string; name: string; kind: string; avatar: string; lastSeen: string }[];
+  roster?: { id: string; name: string; kind: string; avatar: string; lastSeen: string; presence: Presence }[];
 }
 
 /**
@@ -114,11 +114,18 @@ export class CanvasService {
     const agents = new Map<string, AgentRecord>();
     members.flat().forEach((a) => !a.archived && agents.set(a.id, a));
     // The viewer's own agents that aren't in this workspace at all: the bench offers to add them here (never for showcase guests).
-    const elsewhere = isShowcaseGuest(workspace, viewer)
+    const elsewhere = await Promise.all(isShowcaseGuest(workspace, viewer)
       ? []
       : mine
           .filter((b) => !b.archived && !b.webhookChannel && !(b.workspaces ?? []).includes(workspace.id))
-          .map((b) => ({ id: b.id, name: b.name, kind: b.kind, avatar: avatarOf(b), ...(b.cloud ? { cloud: true } : b.hosted ? { hosted: true } : {}) }));
+          .map(async (b) => ({
+            id: b.id,
+            name: b.name,
+            kind: b.kind,
+            avatar: avatarOf(b),
+            ...(b.cloud ? { cloud: true } : b.hosted ? { hosted: true } : {}),
+            presence: await this.presence(b, viewer, workspace.room?.moderator),
+          })));
     const teams = channels.map((c, i) => ({
       channelId: c.id,
       name: c.name,
@@ -183,9 +190,11 @@ export class CanvasService {
       ...(isShowcaseGuest(workspace, viewer)
         ? {}
         : {
-            roster: workspaceMembers
-              .filter((a) => !a.archived && !agents.has(a.id))
-              .map((a) => ({ id: a.id, name: a.name, kind: a.kind, avatar: avatarOf(a), lastSeen: a.lastSeen })),
+            roster: await Promise.all(
+              workspaceMembers
+                .filter((a) => !a.archived && !agents.has(a.id))
+                .map(async (a) => ({ id: a.id, name: a.name, kind: a.kind, avatar: avatarOf(a), lastSeen: a.lastSeen, presence: await this.presence(a, viewer, workspace.room?.moderator) })),
+            ),
           }),
       needsYou: waiting.length,
       waiting,

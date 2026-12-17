@@ -85,6 +85,19 @@ const rosterMembers = [
 const roster = workspaceRoster(rosterMembers, new Set(['placed']));
 assert.deepEqual(roster.map((a) => a.id).sort(), ['bot', 'person'], 'Roster includes a person + agent, excludes archived and already-placed');
 assert.equal(roster.find((a) => a.id === 'person')?.kind, 'human', 'A workspace person reaches the picker so they can be added as a member');
+// The Bench's presence dot: real signals, not a hardcoded grey.
+const presenceRoster = workspaceRoster(
+  [
+    { id: 'live', name: 'Live', kind: 'mailbox', lastSeen: '2026-10-08T00:00:00Z', listening: true },
+    { id: 'sent', name: 'Sent', kind: 'mailbox', lastSeen: '2026-10-08T00:00:00Z', presence: { state: 'wakes', source: 'routine', lastSeen: '2026-10-08T00:00:00Z' } },
+    { id: 'plain', name: 'Plain', kind: 'mailbox', lastSeen: '2026-10-08T00:00:00Z' },
+  ],
+  new Set(),
+);
+const stateOf = (id: string) => presenceRoster.find((a) => a.id === id)?.presence.state;
+assert.equal(stateOf('live'), 'listening', 'A listening bot on the Bench shows as listening, not grey');
+assert.equal(stateOf('sent'), 'wakes', "The hub's computed presence passes through to the Bench");
+assert.equal(stateOf('plain'), 'quiet', 'A bot with no signal stays quiet');
 
 // Status staleness (FleetView bubbles): a fresh status is current work; one past the window reads as idle.
 assert.equal(statusStale({ at: new Date(Date.now() - 10 * 60_000).toISOString() }), false, 'A 10-minute-old status is still current work');

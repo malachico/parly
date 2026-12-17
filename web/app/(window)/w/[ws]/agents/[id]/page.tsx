@@ -501,7 +501,7 @@ async function GoneProfile({ ws, id }: { ws: string; id: string }) {
           <PageHeader
             title={
               <span className="flex items-center gap-3">
-                <Avatar who={gone} className="size-12 opacity-50 grayscale" />
+                <Avatar who={gone} className="size-12 opacity-50 grayscale" presence={false} />
                 <span className="min-w-0 break-words">{gone.name}</span>
               </span>
             }

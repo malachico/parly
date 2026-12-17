@@ -119,7 +119,7 @@ function ActivityLines({ items, people = {}, hrefBase, ws }: Props) {
         const href = hrefOf(a, who, hrefBase, ws);
         const { lead, body, trail, started } = line.parts;
         const at = lead.indexOf(name);
-        const avatar = <Avatar who={who} className="size-4" />;
+        const avatar = <Avatar who={who} className="size-4" presence={false} />;
         return (
           <div key={`${a.agentId}:${a.thread ?? ''}`} data-activity-line data-tone={line.tone} suppressHydrationWarning className="flex min-w-0 items-center gap-1.5" title={title}>
             <ActivityDots tone={stale && line.tone === 'live' ? 'quiet' : line.tone} />

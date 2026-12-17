@@ -43,7 +43,7 @@ export function DmConversation({ ws, conversationKey: key, bundle, postCount, pa
           : `You can no longer message ${gone.name}. Your messages are kept here.`;
     header = (
       <Link href={agentHref(ws, gone.id)} className="flex min-w-0 flex-1 items-center gap-3" title="Profile">
-        <Avatar who={other} className="size-9 shrink-0 opacity-50 grayscale sm:size-10" />
+        <Avatar who={other} className="size-9 shrink-0 opacity-50 grayscale sm:size-10" presence={false} />
         <div className="flex min-w-0 flex-col">
           <h1 className="truncate text-base font-semibold sm:text-lg">{gone.name}</h1>
           <span className="truncate text-[13px] text-[var(--muted)]">

@@ -16,6 +16,7 @@ export interface AdminRow {
   createdAt: string;
   lastSeen: string;
   listening?: boolean;
+  wakes?: boolean;
   url?: string;
   credential?: string;
   authProblem?: string;

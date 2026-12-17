@@ -440,6 +440,10 @@ the total is derived, not written down, so two PRs can change this file without 
 ## `web/app/(window)/w/[ws]/apps/page.tsx`
 
 
+## `web/components/CanvasHome.tsx`
+
+- an older hub (or GET /agents) sends no presence; read what the agent record says instead
+
 ## `web/components/ChannelPanel.tsx`
 
 - PanelTabs mounts every tab, so this fetches when the panel opens even if hidden; fetch on tab show if it costs.

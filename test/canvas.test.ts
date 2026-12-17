@@ -123,7 +123,7 @@ describe('The canvas (PLAN-CANVAS.md)', () => {
     expect(view.roster?.map((a) => a.id).sort()).toEqual(expected.sort());
     expect(view.roster?.map((a) => a.id)).toContain(benched.id);
     expect(view.roster?.map((a) => a.id)).not.toContain(members[0]!.id);
-    expect(view.roster?.find((a) => a.id === benched.id)).toMatchObject({ name: 'Benched', kind: benched.kind, avatar: expect.any(String), lastSeen: expect.any(String) });
+    expect(view.roster?.find((a) => a.id === benched.id)).toMatchObject({ name: 'Benched', kind: benched.kind, avatar: expect.any(String), lastSeen: expect.any(String), presence: { state: expect.any(String) } });
   });
 
   it('never shows a private channel, or what an agent said about it, to someone outside it', async () => {

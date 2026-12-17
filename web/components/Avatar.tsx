@@ -34,6 +34,9 @@ export const toPerson = (a: AvatarOf & { name: string }, hint?: string) => ({
   kind: a.kind,
   cloud: a.cloud,
   hosted: a.hosted,
+  listening: a.listening,
+  wakes: a.wakes,
+  online: a.online,
   hint,
 });
 
@@ -45,8 +48,8 @@ export type People = Record<string, AvatarOf>;
  * creature like the login crew for bots. Size it with a class (`size-9`). `halo` paints a ring of
  * that color round the outline, for avatars that overlap in a stack. Every mark is part of the avatar
  * and drawn wherever it is: what it is (cloud, computer, webhook, schedule) top right, and on bots its
- * presence bottom right (green when online/listening, a "z" when it sleeps until a message wakes it, gray
- * when offline). `presence={false}` only for decorative avatars that aren't a real agent.
+ * presence bottom right (green when online/listening, a "z" when it sleeps until a message wakes it, a hollow
+ * gray ring when offline). `presence={false}` only for decorative avatars that aren't a real agent.
  */
 export function Avatar({
   who,
@@ -142,7 +145,15 @@ export function Avatar({
           ) : (
             <>
               <title>{isOnline ? (who.listening ? 'Listening now' : 'Online') : 'Offline'}</title>
-              <circle cx={33.5} cy={33.5} r={5.2} fill={isOnline ? 'var(--presence)' : 'var(--border-strong)'} stroke="var(--surface)" strokeWidth={2.2} />
+              {isOnline ? (
+                <circle cx={33.5} cy={33.5} r={5.2} fill="var(--presence)" stroke="var(--surface)" strokeWidth={2.2} />
+              ) : (
+                // A hollow ring, Slack-style: a filled light grey vanished on the surface; filled muted is the wake dot.
+                <>
+                  <circle cx={33.5} cy={33.5} r={6.3} fill="var(--surface)" />
+                  <circle cx={33.5} cy={33.5} r={4.6} fill="var(--surface)" stroke="var(--muted)" strokeWidth={2.2} />
+                </>
+              )}
             </>
           )}
         </g>

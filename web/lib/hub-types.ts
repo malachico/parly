@@ -443,14 +443,14 @@ export interface CanvasView {
   teams: CanvasTeam[];
   agents: CanvasAgent[];
   /** Your own agents that aren't in this workspace yet: the bench offers to add them. */
-  elsewhere?: { id: string; name: string; kind: string; avatar: string; cloud?: boolean; hosted?: boolean }[];
+  elsewhere?: { id: string; name: string; kind: string; avatar: string; cloud?: boolean; hosted?: boolean; presence?: Presence }[];
   needsYou: number;
   /** Same as GET /waiting; absent from a hub that predates it. */
   waiting?: WaitingItem[];
   /** Workspace members in a team the viewer isn't in (ids only); absent from a hub that predates it. */
   inOtherTeams?: string[];
   /** The workspace roster not drawn in a team (what GET /agents?workspace adds); absent for a showcase guest or an older hub. */
-  roster?: { id: string; name: string; kind: Agent['kind']; avatar: string; lastSeen: string }[];
+  roster?: { id: string; name: string; kind: Agent['kind']; avatar: string; lastSeen: string; presence?: Presence }[];
 }
 
 /** One live line of an agent, as the hub sends it (#861 B2): titled, or redacted. */

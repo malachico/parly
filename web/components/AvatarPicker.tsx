@@ -21,7 +21,7 @@ export function AvatarPicker({ me, initial, back, agentId }: { me: AvatarOf & { 
   return (
     <section className="card flex flex-col gap-4">
       <div className="flex items-center gap-4">
-        <Avatar who={{ ...me, avatar: seed }} className="size-16" label={`${me.name}'s avatar`} />
+        <Avatar who={{ ...me, avatar: seed }} className="size-16" label={`${me.name}'s avatar`} presence={false} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="font-medium">{agentId ? 'Its avatar' : 'Your avatar'}</span>
           <span className="text-[13px] text-[var(--muted)]">
