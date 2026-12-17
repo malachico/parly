@@ -361,7 +361,7 @@ export class BillingStore {
         const left = Math.max(0, ((grantsSnap.data()?.provisionalMicros as number | undefined) ?? 0) - provisional);
         tx.set(grantsRef, { seatMicros: FieldValue.increment(credit), provisionalMicros: left }, { merge: true });
         if (standingFollows(billing))
-          tx.set(billingRef, { goodStanding: true, ...(billing.status === 'past_due' ? { status: 'active' } : {}), failedAt: FieldValue.delete() }, { merge: true });
+          tx.set(billingRef, { goodStanding: true, ...(billing.status === 'past_due' ? { status: billing.cancelAt ? 'cancelling' : 'active' } : {}), failedAt: FieldValue.delete() }, { merge: true });
         const paygMicros = batchSnap.data()?.paygMicros as number | undefined;
         // The Usage line in refund units (cents × CREDIT_MICROS), as billed: refunds of it don't touch seat credit.
         const paygRefundable = paygMicros ? Math.ceil(paygBilledMicros(paygMicros) / 10_000) * CREDIT_MICROS : 0;
@@ -426,8 +426,9 @@ export class BillingStore {
         // pending decision (b): at cancelAt, chargeSeats tries the final period's seats once on this subscription, then lapses the workspace either way.
         const end = data.current_billing_period?.ends_at ?? periodEnd(b, now);
         tx.set(ref, { cancelAt: b.cancelAt ?? end, canceledBy: 'paddle', goodStanding: false }, { merge: true });
-      } else if (data.status === 'active' && !seatFailed && !b.cancelAt)
-        tx.set(ref, { status: data.scheduled_change?.action === 'cancel' ? 'cancelling' : 'active', goodStanding: true, failedAt: FieldValue.delete() }, { merge: true });
+      } else if (data.status === 'active' && !seatFailed && !paddleCancelled(b))
+        // Cancelled in Parly (cancelAt): the card works again, so it runs on and still ends at cancelAt.
+        tx.set(ref, { status: b.cancelAt || data.scheduled_change?.action === 'cancel' ? 'cancelling' : 'active', goodStanding: true, failedAt: FieldValue.delete() }, { merge: true });
       else return done(changed ? 'done' : 'ignored');
       return done('done');
     });

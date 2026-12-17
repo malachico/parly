@@ -115,6 +115,34 @@ describe('cancel and lapse', () => {
     expect((await ws()).cancelSubId).toBeUndefined();
   });
 
+  it('hub-side cancel, then a failed payment that goes through: unblocked, still ending at cancelAt', async () => {
+    const { db, billing, net, ws, urls } = await setup();
+    await billing.store.cancelWorkspace('ws', IN_P2);
+    fakeClock(IN_P2);
+    const sub = (id: string, status: string) => billing.handle({ event_id: id, event_type: 'subscription.updated', data: { id: 'sub_1', status, current_billing_period: null } });
+    const recovered = { plan: 'paid', status: 'cancelling', goodStanding: true, cancelAt: END.toISOString() };
+    await sub('evt_pd', 'past_due');
+    expect(await ws()).toMatchObject({ status: 'past_due', goodStanding: false });
+    await sub('evt_ok', 'active');
+    expect(await ws()).toMatchObject(recovered);
+    expect((await ws()).failedAt).toBeUndefined();
+    // The same through a seat charge's outcome.
+    await db.collection('seatBatches').doc(`ws|${P2}`).set({ batchId: 'b1' });
+    const seatOutcome = (o: 'failed' | 'completed') => billing.store.handleSeatEvent(`evt_${o}`, o, 'ws', P2, 'b1', o, 'txn_1', IN_P2.toISOString());
+    await seatOutcome('failed');
+    expect((await ws()).status).toBe('past_due');
+    await seatOutcome('completed');
+    expect(await ws()).toMatchObject(recovered);
+    await db.collection('seatBatches').doc(`ws|${P2}`).delete();
+    // So it isn't lapsed early, and its final period is charged.
+    net.charge = 201;
+    await billing.chargeSeats(new Date(IN_P2.getTime() + 8 * DAY));
+    expect((await ws()).plan).toBe('paid');
+    await billing.chargeSeats(END);
+    expect(urls()).toEqual(['/subscriptions/sub_1/charge', '/subscriptions/sub_1/cancel']);
+    expect((await ws()).plan).toBe('free');
+  });
+
   it.each([
     [404, 'is final'],
     [500, 'is retried next sweep'],

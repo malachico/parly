@@ -60,4 +60,6 @@ assert.equal(canvasBilling(gone).blockedBy, 'cancelled');
 assert.deepEqual(billingLine(gone, ws), { tone: 'bad', text: 'Plan cancelled: cloud agents are paused' });
 assert.equal(canvasBilling(view({ status: 'cancelling', cancelAt: '2027-01-01T00:00:00Z' })).blockedBy, undefined);
 // Cancelled in Parly, then a seat charge failed: the card is still there to fix.
-assert.equal(canvasBilling(view({ status: 'past_due', goodStanding: false, cancelAt: '2027-01-01T00:00:00Z' })).blockedBy, 'payment');
+const cancelledUnpaid = view({ status: 'past_due', goodStanding: false, cancelAt: '2027-01-01T00:00:00Z' });
+assert.equal(canvasBilling(cancelledUnpaid).blockedBy, 'payment');
+assert.equal(billingLine(cancelledUnpaid, ws).text, 'Payment failed: update your card to resume cloud agents until the plan ends', 'a new card does not keep a cancelled plan');

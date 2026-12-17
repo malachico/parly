@@ -50,7 +50,7 @@ export function billingLine(
   const members = ws.participants?.count;
   if (ws.readOnly) return { tone: 'bad', text: `Read-only: more than ${SEAT_PLAN.freeMembers} members on the free plan` };
   const problem = view && standingProblem(view);
-  if (problem === 'payment') return { tone: 'bad', text: 'Payment failed: update your card to keep the plan' };
+  if (problem === 'payment') return { tone: 'bad', text: `Payment failed: update your card to ${view?.cancelAt ? 'resume cloud agents until the plan ends' : 'keep the plan'}` };
   if (problem === 'cancelled') return { tone: 'bad', text: 'Plan cancelled: cloud agents are paused' };
   const left = view ? creditsLeftUsd(view) : undefined;
   const paygRoom = view ? view.paygCapMicros > view.paygMicros : false;
