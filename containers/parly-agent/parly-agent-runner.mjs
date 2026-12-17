@@ -107,7 +107,7 @@ native_tools = true
 name = "a2a-hub"
 transport = "http"
 url = ${tomlStr(cfg.hubUrl + "/mcp")}
-headers = { Authorization = ${tomlStr("Bearer " + cfg.agentToken)} }
+headers = { Authorization = ${tomlStr("Bearer " + cfg.agentToken)}${cfg.turnId ? `, "X-Parly-Turn" = ${tomlStr(cfg.turnId)}` : ""} }
 
 [mcp_bundles.parly]
 servers = ["a2a-hub"]

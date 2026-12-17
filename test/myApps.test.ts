@@ -1,4 +1,6 @@
 import { CREDIT_MICROS } from '../src/lib/plans.js';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import { dmKey } from '../src/chat/chat.js';
 import { createApp } from '../src/app.js';
@@ -61,10 +63,10 @@ describe('app runs on seat plans', () => {
       return Response.json({ items: [] });
     }) as typeof fetch;
     const db = testDb();
-    const { hub } = createApp({ db, config: testConfig({ composioApiKey: 'ak_test', cloudAgents: { model: 'm', project: 'p', location: 'global', prices: { input: 2, output: 12 } } }), composioFetch, cloudToken: async () => 't' });
+    const { app, hub } = createApp({ db, config: testConfig({ composioApiKey: 'ak_test', cloudAgents: { model: 'm', project: 'p', location: 'global', prices: { input: 2, output: 12 } } }), composioFetch, cloudToken: async () => 't' });
     const person = await testPerson(hub.registry, 'Yael');
     const ws = await hub.registry.createWorkspace(person, 'team');
-    const { agent } = await hub.registry.createBot(person, { name: 'MyCodex' });
+    const { agent, token } = await hub.registry.createBot(person, { name: 'MyCodex' });
     await hub.setAgentTools(person, agent.id, { toolkits: ['linear'], write: [] });
     const run = async () => hub.appTool((await hub.registry.get(agent.id))!, 'run_tool', { tool: 'LINEAR_LIST_ISSUES', arguments: {} });
     const spend = vi.spyOn(hub.llm.store, 'spendWs');
@@ -84,10 +86,37 @@ describe('app runs on seat plans', () => {
     const ofAgent = vi.spyOn(hub.chat.activity!, 'ofAgent').mockResolvedValue([{ conversationId: `channel:${channel.id}` } as never]);
     expect(await run()).toMatchObject({ ok: true });
     expect(spend).toHaveBeenLastCalledWith(ws.id, CREDIT_MICROS / 10, undefined, undefined, agent.id);
+
+    // A hosted agent names its turn: that turn's conversation pays, though it is live in the first workspace too.
+    const second = await hub.registry.createWorkspace(person, 'second');
+    await hub.registry.addToWorkspace(person, second.id, agent.id);
+    const there = `channel:${(await hub.registry.createChannel(person, second.id, 'turn-here')).id}`;
+    const server: Server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+    const viaMcp = async (turnId: string) => {
+      const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-parly-turn': turnId },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'run_tool', arguments: { tool: 'LINEAR_LIST_ISSUES', arguments: {} } } }),
+      });
+      expect(((await res.json()) as { result: { isError?: boolean } }).result.isError).toBeFalsy();
+      return spend.mock.lastCall![0];
+    };
+    try {
+      const mine = await hub.llm.store.mintTurn({ agentId: agent.id, conversationId: there, wsId: second.id });
+      const others = await hub.llm.store.mintTurn({ agentId: 'someone-else', conversationId: there, wsId: second.id });
+      expect(await viaMcp(mine)).toBe(second.id);
+      expect(await viaMcp(others)).toBe(ws.id);
+      expect(await viaMcp('no-such-turn')).toBe(ws.id);
+      await hub.llm.store.closeTurn(mine);
+      expect(await viaMcp(mine)).toBe(ws.id);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
     ofAgent.mockRestore();
 
     vi.spyOn(hub.llm.store, 'wsBlocked').mockResolvedValue(true);
     expect(await run()).toMatchObject({ ok: false, error: expect.stringMatching(/workspace's Parly credits/) });
-    expect(spend).toHaveBeenCalledTimes(2);
+    expect(spend).toHaveBeenCalledTimes(6);
   });
 });

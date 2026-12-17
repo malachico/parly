@@ -33,7 +33,7 @@ import type { FileRecord, Files } from '../files/files.js';
 import { HubError, PlanLimitError } from '../lib/errors.js';
 import type { Composio } from './composio.js';
 import type { GitHubApp } from './github.js';
-import { appTool as runHubAppTool, myApps as listMyApps, renameAppAccount } from './hubApps.js';
+import { billingWorkspace, appTool as runHubAppTool, myApps as listMyApps, renameAppAccount } from './hubApps.js';
 import type { WebSearch } from './webSearch.js';
 import type { TeamTemplateEditor, TeamTemplateGenerator } from './teamTemplate.js';
 import type { Billing } from '../billing/billing.js';
@@ -375,10 +375,12 @@ export class HubService {
     const briefings = new Map<string, ReturnType<typeof briefing>>();
     const skillSets = new Map<string, ReturnType<typeof skillsOf>>();
     // Seat plans: a hosted agent's model calls need a turn, minted per conversation and billed to its workspace (pricing §3).
-    // A DM bills its billingWsId (pricing §9); an untagged DM gets no turn, so the router refuses its model calls (fail closed).
+    // A DM bills its billingWsId (pricing §9); an untagged DM, or one whose side has left that
+    // workspace, gets no turn, so the router refuses its model calls (fail closed).
     // ponytail: a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s.
     const gated = this.registry.plans && (!!agent.hosted || agent.wake?.type === 'computer');
-    const dmBilling = gated ? await this.chat.store.conversations(items.flatMap((i) => (i.message.channelId ? [] : [i.message.conversationId]))) : new Map();
+    const dms = gated ? [...new Set(items.flatMap((i) => (i.message.channelId ? [] : [i.message.conversationId])))] : [];
+    const dmPayers = new Map(await Promise.all(dms.map(async (id) => [id, await billingWorkspace(this, id, agent)] as const)));
     const tasks = await this.openTasks(items.map((i) => i.message));
     return Promise.all(
       items.map(async (item) => {
@@ -386,7 +388,7 @@ export class HubService {
         const key = channel?.id ?? '';
         if (channel && !briefings.has(key)) briefings.set(key, briefing(channel));
         const skip = shown?.(item.message.conversationId, channel?.context);
-        const wsId = channel?.workspaceId ?? dmBilling.get(item.message.conversationId)?.billingWsId;
+        const wsId = channel?.workspaceId ?? dmPayers.get(item.message.conversationId);
         if (!skip && !skillSets.has(key)) skillSets.set(key, skillsOf(channel));
         const [room, skills, turnId] = await Promise.all([
           briefings.get(key),
@@ -945,8 +947,8 @@ export class HubService {
    * find_tools / run_tool for a computer agent (Parly MCP): the same apps as a cloud agent's, used as its owner on the
    * hub, so no token ever reaches its computer. Nothing connected yet: the link to send its owner.
    */
-  async appTool(agent: AgentRecord, name: 'find_tools' | 'run_tool', args: Record<string, unknown>): Promise<unknown> {
-    return runHubAppTool(this, agent, name, args);
+  async appTool(agent: AgentRecord, name: 'find_tools' | 'run_tool', args: Record<string, unknown>, turnConversation?: string): Promise<unknown> {
+    return runHubAppTool(this, agent, name, args, turnConversation);
   }
 
   async publicFileForDownload(channelId: string, id: string): Promise<FileRecord> {

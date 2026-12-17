@@ -3,12 +3,12 @@ import { z } from 'zod';
 import { dmKey } from '../chat/chat.js';
 import { billingWorkspace } from '../hub/hubApps.js';
 import { HubError } from '../lib/errors.js';
-import type { ToolDeps, Turn } from './server.js';
+import type { ToolDeps } from './server.js';
 
-type FeedToolDeps = ToolDeps & { scope?: string; turn?: Turn };
+type FeedToolDeps = ToolDeps & { scope?: string; turnConversation?: string };
 
 /** Registers web_search (when configured) and wait_for_events (moved out of server.ts). */
-export function registerFeedTools(server: McpServer, { hub, me, tool, scope, turn }: FeedToolDeps): void {
+export function registerFeedTools(server: McpServer, { hub, me, tool, scope, turnConversation }: FeedToolDeps): void {
   // Web search for every agent on Parly (hosted, connected, cloud): a grounded Gemini call on the hub (hub/webSearch.ts).
   if (hub.webSearch) {
     const webSearch = hub.webSearch;
@@ -26,8 +26,8 @@ export function registerFeedTools(server: McpServer, { hub, me, tool, scope, tur
         tool(async () => {
           const caller = await me();
           // Bills the calling turn's conversation, else where the caller is working (its live activity), else its DM with its owner.
-          const live = turn?.conversationId ? [] : ((await hub.chat.activity?.ofAgent(caller.id, { freshOnly: true }).catch(() => [])) ?? []);
-          const conversationId = turn?.conversationId ?? live[0]?.conversationId ?? (caller.ownerId ? dmKey(caller.ownerId, caller.id) : undefined);
+          const live = turnConversation ? [] : ((await hub.chat.activity?.ofAgent(caller.id, { freshOnly: true }).catch(() => [])) ?? []);
+          const conversationId = turnConversation ?? live[0]?.conversationId ?? (caller.ownerId ? dmKey(caller.ownerId, caller.id) : undefined);
           const wsId = conversationId ? await billingWorkspace(hub, conversationId, caller) : undefined;
           if (!wsId) throw new HubError('unavailable', 'web_search is billed to a workspace; ask from a channel of a workspace, or a DM a workspace pays for');
           const out = await webSearch(args.query, { payer: await hub.llm.payerOf(caller), agentId: caller.id, wsId });

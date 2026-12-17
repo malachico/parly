@@ -5,10 +5,11 @@ import type { ToolDeps } from './server.js';
 
 type AppToolDeps = ToolDeps & {
   headerAgent: AgentRecord | undefined;
+  turnConversation?: string;
 };
 
 /** Registers find_tools…connect_app when the caller is an owned non-cloud agent (moved out of server.ts). */
-export function registerAppTools(server: McpServer, { hub, me, tool, headerAgent }: AppToolDeps): void {
+export function registerAppTools(server: McpServer, { hub, me, tool, headerAgent, turnConversation }: AppToolDeps): void {
   // Any agent with an owner (a coding tool they connected, a computer agent): the owner's connected apps, used on the hub
   // as the owner, so no app token reaches the agent. Not offered to cloud agents (they have these built in) nor to people.
   if (headerAgent && headerAgent.kind !== 'human' && headerAgent.ownerId && !headerAgent.cloud && !headerAgent.webhookChannel) {
@@ -40,7 +41,7 @@ export function registerAppTools(server: McpServer, { hub, me, tool, headerAgent
         },
         annotations: { openWorldHint: true },
       },
-      (args) => tool(async () => hub.appTool(await me(), 'run_tool', args)),
+      (args) => tool(async () => hub.appTool(await me(), 'run_tool', args, turnConversation)),
     );
     server.registerTool(
       'connect_app',

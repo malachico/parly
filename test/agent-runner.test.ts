@@ -26,7 +26,7 @@ describe('parly-agent-runner.mjs', () => {
     expect(toml).not.toContain('"PARLY_LLM_KEY"');
     expect(toml).toContain('uri = "https://parly.dev/llm/openai"');
     expect(toml).toContain('url = "https://parly.dev/mcp"');
-    expect(toml).toContain('Authorization = "Bearer tok_scout"');
+    expect(toml).toContain('headers = { Authorization = "Bearer tok_scout" }');
     expect(toml).toContain('"a2a-hub__reply"');
     expect(toml).toContain('"a2a-hub__run_tool"');
     expect(toml).toContain('"a2a-hub__watch"');
@@ -353,7 +353,10 @@ describe('parly-agent-runner.mjs', () => {
     const { runZeroClawTurn, buildZeroClawConfig } = await import('../containers/parly-agent/parly-agent-runner.mjs');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zc-budget-'));
     const cfg = { agentId: 'a', agentName: 'Scout', agentToken: 't', hubUrl: 'https://parly.dev', llmBaseUrl: 'https://parly.dev/llm/vertex', llmKey: 'k', model: 'm' };
-    expect(buildZeroClawConfig({ ...cfg, turnId: 'turn-abc123' }, { workDir: dir, stateDir: dir })).toContain('uri = "https://parly.dev/llm/openai/turn/turn-abc123"');
+    const toml = buildZeroClawConfig({ ...cfg, turnId: 'turn-abc123' }, { workDir: dir, stateDir: dir });
+    expect(toml).toContain('uri = "https://parly.dev/llm/openai/turn/turn-abc123"');
+    // The hub reads it to bill the turn's tool calls to the turn's workspace.
+    expect(toml).toContain('headers = { Authorization = "Bearer t", "X-Parly-Turn" = "turn-abc123" }');
     const calls: { name: string; arguments: Record<string, unknown> }[] = [];
     const fakeFetch = async (_url: string, init: { body: string }) => {
       const { params } = JSON.parse(init.body);

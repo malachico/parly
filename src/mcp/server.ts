@@ -17,6 +17,7 @@ import { toolLabel } from '../hub/runSteps.js';
 import { handleModern } from './modern.js';
 import { registerSkillTools } from './toolsSkills.js';
 import { registerTriggerTools } from './toolsTriggers.js';
+import { TURN_ID } from '../llm/router.js';
 import { registerAppTools } from './toolsApps.js';
 import { registerFileTools } from './toolsFiles.js';
 import { registerMessagingTools } from './toolsMessaging.js';
@@ -44,6 +45,16 @@ const transferOnly = (ctx: { name?: string; args?: unknown }) =>
   Object.entries((ctx.args ?? {}) as Record<string, unknown>).every(([k, v]) => k === 'workspace' || k === 'transferTo' || v === undefined) &&
   (ctx.args as Record<string, unknown>)?.transferTo !== undefined;
 
+/**
+ * Where a hosted agent's turn runs, from the turn id its runner sends: what it spends there bills that conversation's
+ * workspace. Only its own open turn counts; anything else falls back to its live activity.
+ */
+async function turnConversationOf(hub: HubService, caller: AgentRecord | undefined, id: string | undefined): Promise<string | undefined> {
+  if (!caller || !id || !TURN_ID.test(id)) return undefined;
+  const turn = await hub.llm.store.openTurn(id);
+  return turn?.agentId === caller.id ? turn.conversationId : undefined;
+}
+
 export function mcpHandler(hub: HubService) {
   return async (req: Request, res: Response) => {
     const caller = agentOf(req);
@@ -54,7 +65,8 @@ export function mcpHandler(hub: HubService) {
     // Protocol 2026-07-28 (stateless, server/discover, events) is answered here; tools go on to the SDK below.
     if (await handleModern(hub, req, res)) return;
     // A worker session pinned to one conversation says so (hub-mcp sends PARLY_WORKER): no note about the others.
-    const server = buildServer(hub, caller, ipOf(req), undefined, req.header('x-parly-conversation') || undefined, delegationOf(req), req.header('x-parly-plugin'));
+    const turnConversation = method === 'tools/call' ? await turnConversationOf(hub, caller, req.header('x-parly-turn')) : undefined;
+    const server = buildServer(hub, caller, ipOf(req), undefined, req.header('x-parly-conversation') || undefined, delegationOf(req), req.header('x-parly-plugin'), turnConversation);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();
@@ -120,7 +132,7 @@ export type ToolDeps = {
   tool: (fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined) => Promise<CallToolResult>;
 };
 
-export function buildServer(hub: HubService, headerAgent: AgentRecord | undefined, clientIp?: string, turn?: Turn, scope?: string, delegated?: Delegation, plugin?: string): McpServer {
+export function buildServer(hub: HubService, headerAgent: AgentRecord | undefined, clientIp?: string, turn?: Turn, scope?: string, delegated?: Delegation, plugin?: string, turnConversation = turn?.conversationId): McpServer {
   const server = new McpServer({ name: 'parly', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   // One context per tool call (not per server), so concurrent calls on a shared server never mix callers.
   const calls = new AsyncLocalStorage<CallContext>();
@@ -306,7 +318,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
 
   registerFileTools(server, { hub, me, tool });
 
-  registerFeedTools(server, { hub, me, tool, scope, turn });
+  registerFeedTools(server, { hub, me, tool, scope, turnConversation });
   registerGraphTools(server, { hub, me, tool });
 
   registerWorkspaceTools(server, { hub, me, manager, managed, tool });
@@ -322,7 +334,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
 
   registerTriggerTools(server, { hub, me, tool, headerAgent });
 
-  registerAppTools(server, { hub, me, tool, headerAgent });
+  registerAppTools(server, { hub, me, tool, headerAgent, turnConversation });
 
   return server;
 }

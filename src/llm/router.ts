@@ -101,7 +101,7 @@ interface VertexOptions {
 }
 
 /** A runner's id for one turn: what it puts in the path, so the hub can add up that turn's spend. */
-const TURN_ID = /^[A-Za-z0-9_-]{8,64}$/;
+export const TURN_ID = /^[A-Za-z0-9_-]{8,64}$/;
 /** The text a turn over its budget gets as its model's answer; the runner spots it and posts where the agent got to. */
 const TURN_BUDGET_STOP = 'Turn stopped: reached its spending limit';
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
+import { dmKey } from '../src/chat/chat.js';
 import { periodOfWs } from '../src/billing/store.js';
 import type { ComputerDriver } from '../src/computers/computers.js';
 import { BILLING } from '../src/lib/plans.js';
@@ -152,6 +153,28 @@ describe('computer uptime meter (§3)', () => {
     s.hub.chat.newFor = async (a) => (reruns++, newFor(a));
     await s.hub.wakeService.wake(s.agent.id);
     expect(reruns).toBe(1);
+  });
+
+  it('a DM whose agent left its billing workspace neither wakes the computer nor mints a turn', async () => {
+    const s = await setup();
+    const dm = dmKey(s.owner.id, s.agent.id);
+    const { waker } = s.hub.wakeService as unknown as { waker: { fire: (a: unknown, text: string) => Promise<unknown> } };
+    const agentNow = async () => (await s.hub.registry.get(s.agent.id))!;
+    const turnIds = async () => {
+      const agent = await agentNow();
+      return (await s.hub.inboxView(agent, await s.hub.chat.newFor(agent)) as { turnId?: string }[]).map((m) => m.turnId);
+    };
+    await s.hub.registry.addToWorkspace(s.owner, s.workspace.id, s.agent.id);
+    await s.hub.send(s.owner, { to: s.agent.id }, [{ text: 'hello' }]);
+    await s.hub.wakeService.idle();
+    expect(await waker.fire(await agentNow(), 'hi')).toEqual({});
+    expect(await turnIds()).toEqual([expect.any(String)]);
+
+    // The message is left unread, then one side is removed: the DM keeps its tag.
+    await s.hub.registry.removeFromWorkspace(s.owner, s.workspace.id, s.agent.id);
+    expect((await s.hub.chat.store.conversation(dm))?.billingWsId).toBe(s.workspace.id);
+    expect(await waker.fire(await agentNow(), 'hi')).toEqual({ skipped: true });
+    expect(await turnIds()).toEqual([undefined]);
   });
 
   it('a skipped wake does not hold back a second message in the same conversation', async () => {

@@ -206,7 +206,7 @@ export async function billingWorkspace(hub: HubService, conversationId: string, 
  * find_tools / run_tool for a computer agent (Parly MCP): the same apps as a cloud agent's, used as its owner on the
  * hub, so no token ever reaches its computer. Nothing connected yet: the link to send its owner.
  */
-export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_tools' | 'run_tool', args: Record<string, unknown>): Promise<unknown> {
+export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_tools' | 'run_tool', args: Record<string, unknown>, turnConversation?: string): Promise<unknown> {
   // Any agent of yours (a coding tool you connected, a computer agent): your apps, as you, on the hub.
   if (agent.kind === 'human' || !agent.ownerId || agent.webhookChannel) throw new HubError('forbidden', "Only someone's own agents use their apps");
   if (!hub.composio && !hub.github) throw new HubError('unavailable', "This hub doesn't connect apps");
@@ -239,9 +239,9 @@ export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_t
     };
   }
   const owner = agent.ownerId ?? agent.id;
-  // Where it is working (its live activity), else its DM with its owner.
-  const live = name === 'run_tool' ? ((await hub.chat.activity?.ofAgent(agent.id, { freshOnly: true }).catch(() => [])) ?? []) : [];
-  const conversationId = live[0]?.conversationId ?? dmKey(agent.ownerId!, agent.id);
+  // The calling turn's conversation, else where it is working (its live activity), else its DM with its owner.
+  const live = name === 'run_tool' && !turnConversation ? ((await hub.chat.activity?.ofAgent(agent.id, { freshOnly: true }).catch(() => [])) ?? []) : [];
+  const conversationId = turnConversation ?? live[0]?.conversationId ?? dmKey(agent.ownerId!, agent.id);
   // Seat plans: a run bills that conversation's workspace, never a person (pricing §3/§9); no billable workspace = refused (fail closed).
   let credits: Parameters<typeof useAppTool>[6] = hub.llm;
   if (name === 'run_tool' && hub.registry.plans) {
