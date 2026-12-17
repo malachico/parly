@@ -198,7 +198,7 @@ export async function adminAddWorkspaceCredits(agentId: string, wsId: string, fo
 /** Opens Paddle's customer portal for a company's Team subscription (its owner): seats, cards, cancelling. */
 export async function openPoolPortal(form: FormData) {
   const id = field(form, 'companyId');
-  const { url } = await attempt('/billing', () => hub<{ url: string }>(`/companies/${encodeURIComponent(id)}/billing/portal`, { method: 'POST' }));
+  const { url } = await attempt('/billing', () => hub<{ url: string }>(`/workspaces/${encodeURIComponent(id)}/billing/portal`, { method: 'POST' }));
   redirect(url);
 }
 

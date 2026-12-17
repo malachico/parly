@@ -480,7 +480,7 @@ export async function setWorkspacePaygCap(ws: string, form: FormData) {
   const back = workspaceBillingHref(ws);
   const dollars = Number(field(form, 'dollars'));
   if (!Number.isFinite(dollars) || dollars < 0) redirect(`/billing?error=${encodeURIComponent('Enter a dollar amount, 0 for no cap.')}#${encodeURIComponent(ws)}`);
-  await attempt(back, () => hub(`/companies/${encodeURIComponent(ws)}/payg-cap`, { method: 'PUT', body: { dollars } }));
+  await attempt(back, () => hub(`/workspaces/${encodeURIComponent(ws)}/billing/payg-cap`, { method: 'PUT', body: { dollars } }));
   revalidatePath('/billing');
   revalidatePath(wsHref(ws), 'layout');
 }
