@@ -429,8 +429,6 @@ describe('OAuth for agents', () => {
       const msg = await call(t.access_token, 'POST', `/conversations/channel:${ch.body.id}/messages`, { text: 'hello' });
       expect(msg.status).toBe(201);
       expect(msg.body.fromId).toBe(t.agentId);
-      // Billing never reads the delegation: it answers as the bot (no plans on this hub, no Paddle).
-      expect((await call(t.access_token, 'GET', '/me/billing')).status).toBe(501);
 
       // The same over MCP.
       const mcp = await connectHub(hubUrl, t.access_token);

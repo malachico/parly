@@ -66,7 +66,7 @@ export interface Agent {
   /** Owner only: whether this agent has its own Telegram bot token configured (never the token itself). */
   telegramBot?: { configured: boolean };
 }
-/** Monthly work allowance for hosted agents (GET /me/usage). `used` is 0..1. */
+/** Monthly work allowance for hosted agents (UsageCard). `used` is 0..1. */
 export type UsageAllowance = {
   used: number;
   period: string;
@@ -573,20 +573,8 @@ export type MyApp = {
 };
 export type MyTools = { available: boolean; searchable?: boolean; triggers?: boolean; connected: MyApp[]; popular: MyApp[]; results?: MyApp[] };
 
-/** GET /me/billing: your credits, what you get and what you've used; with `paddle`, the hub takes payments. */
-export type BillingView = {
-  plan: 'free' | 'pro' | 'team';
-  monthlyUsd?: number;
-  extraUsd?: number;
-  used: number;
-  /** Dollars of AI use left: this month's allowance plus top-ups, less what's been spent. */
-  leftUsd?: number;
-  /** Workspaces you own vs plan cap; max null on self-host / unlimited. */
-  workspaces?: { count: number; max: number | null };
-  /** Why work stops when `used` reaches 1: the pool's monthly budget, or credits ran out. */
-  blockedBy?: 'budget' | 'credits';
-  paddle?: { clientToken: string; environment: 'sandbox' | 'production'; prices: { topups?: Record<string, string> } };
-};
+/** What the browser needs to open a Paddle checkout; absent when the hub takes no payments. */
+export type PaddleConfig = { clientToken: string; environment: 'sandbox' | 'production'; prices: { topups?: Record<string, string> } };
 
 /** GET /me/apps: a connected app with each of your agents, whether it may use it, and how it has. */
 export interface MyAppView {
@@ -705,7 +693,7 @@ export type WorkspaceBillingView = {
   topupMicros: number;
   paygCapMicros: number;
   paygMicros: number;
-  paddle?: BillingView['paddle'];
+  paddle?: PaddleConfig;
 };
 
 export type { AgentAction, ActionKind } from './agentActions';

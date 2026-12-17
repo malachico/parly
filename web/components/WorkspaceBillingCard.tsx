@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { PADDLE_LOADING, useTeamCheckout } from '@/components/BillingCard';
 import { PendingButton } from '@/components/PendingButton';
 import { cancelWorkspacePlan, openPoolPortal, reviewPendingAgent, setWorkspacePaygCap } from '@/lib/actions';
-import type { BillingView, Workspace, WorkspaceBillingView } from '@/lib/hub';
+import type { Workspace, WorkspaceBillingView } from '@/lib/hub';
 import { credits, meterColor, packPrice } from '@/lib/labels';
 import { SEAT_PLAN } from '@/lib/plans';
 import { plural } from '@/lib/plural';
@@ -38,7 +38,7 @@ export function WorkspaceBillingCard({
   cancelAt?: string;
 }) {
   const id = workspace.id;
-  const { paddle, buy } = useTeamCheckout({ paddle: company?.paddle } as BillingView, me);
+  const { paddle, buy } = useTeamCheckout(company?.paddle, me);
   const packs = Object.entries(company?.paddle?.prices.topups ?? {}).sort(([a], [b]) => Number(a) - Number(b));
   const [pack, setPack] = useState(packs[0]?.[0]);
   const paid = company?.plan === 'paid';

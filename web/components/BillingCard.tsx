@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { BillingView } from '@/lib/hub';
+import type { PaddleConfig } from '@/lib/hub';
 
 type PaddleJs = {
   Environment: { set: (env: string) => void };
@@ -19,7 +19,7 @@ declare global {
 export const PADDLE_LOADING = 'Checkout is still loading';
 
 /** Paddle.js, once per page, set up for this hub's environment. */
-function usePaddle(paddle: BillingView['paddle']): PaddleJs | undefined {
+function usePaddle(paddle: PaddleConfig | undefined): PaddleJs | undefined {
   const [ready, setReady] = useState<PaddleJs>();
   useEffect(() => {
     if (!paddle) return;
@@ -39,8 +39,8 @@ function usePaddle(paddle: BillingView['paddle']): PaddleJs | undefined {
 }
 
 /** Team checkout for a company: Paddle bills the company (`billingAccountId`), not the buyer. */
-export function useTeamCheckout(billing: BillingView, me: { id: string; email?: string }) {
-  const paddle = usePaddle(billing.paddle);
+export function useTeamCheckout(config: PaddleConfig | undefined, me: { id: string; email?: string }) {
+  const paddle = usePaddle(config);
   const [seatsInput, setSeatsInput] = useState('3');
   const seats = Math.max(3, Math.floor(Number(seatsInput)) || 3);
   const buy = (companyId: string, priceId: string, quantity = 1, kind = 'pool', had = 0) =>

@@ -7,8 +7,8 @@ import { ANNUAL_SEAT_PRICE_CENTS, BillingStore, paygBilledMicros, SEAT_PRICE_CEN
 
 /**
  * Plans and payments. Paddle is the merchant of record: people pay it (checkout in the web app, Paddle.js), and its
- * webhook tells the hub who is on which plan and who bought a top-up. The hub keeps one billing record per person;
- * the LLM meter reads it for their monthly allowance and top-up balance, and the workspace and participant caps read it for their plan limits.
+ * webhook tells the hub which workspace is paid and which bought a top-up. Each workspace has its own billing record: the LLM
+ * meter reads its credits and top-ups, and its seat cap comes from its plan. People still have records too (plan and admin limits).
  */
 
 export interface CreditVoucher {

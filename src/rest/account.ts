@@ -7,30 +7,12 @@ import { GITHUB_CLOUD_TOOLS, GITHUB_NATIVE_LOGO, GITHUB_NATIVE_NAME } from '../h
 import { connectedAccounts } from '../hub/hubApps.js';
 import { isSuperAdmin } from '../lib/admin.js';
 import { agentView } from '../lib/present.js';
-import { CREDIT_MICROS } from '../lib/plans.js';
 import { pluginInfo } from '../lib/plugin.js';
 import { delegatedActions } from '../hub/managementActor.js';
 import type { AgentRecord } from '../registry/types.js';
 import { clientLabels, json, manager, myWorkspaces, str } from './helpers.js';
 
-
-/** Accounts and you: sign-in, /me, plan and billing, your apps and tools. */
-/** How much of the credit that pays for this person's work is used (0 to 1): their own. */
-export async function usedByPayer(llm: Pick<HubService['llm'], 'payerOf' | 'used'>, me: AgentRecord): Promise<number> {
-  return Math.min(1, await llm.used(await llm.payerOf(me)));
-}
-
-/** The caller's own agents' share of this month's model spend, most first. A workspace payer's rows hold every member's agents: keep only mine. */
-export function mySpend(meId: string, rows: { agentId: string; micros: number }[], agents: Pick<AgentRecord, 'id' | 'name' | 'ownerId'>[]): { agentId: string; name: string; credits: number }[] {
-  const mine = new Map(agents.filter((a) => a.id === meId || a.ownerId === meId).map((a) => [a.id, a.name]));
-  const sums = new Map<string, number>(); // the store can return several rows per agent; sum them
-  for (const r of rows) if (mine.has(r.agentId)) sums.set(r.agentId, (sums.get(r.agentId) ?? 0) + r.micros);
-  return [...sums]
-    .filter(([, micros]) => micros > 0)
-    .sort((a, b) => b[1] - a[1])
-    .map(([agentId, micros]) => ({ agentId, name: mine.get(agentId)!, credits: Math.round((micros / CREDIT_MICROS) * 10) / 10 }));
-}
-
+/** Accounts and you: sign-in, /me, your apps and tools. */
 export function accountRoutes(router: Router, hub: HubService): void {
 
   // Pings Mongo, so an instance whose client is stuck (2026-12-12) reports 503 instead of a healthy 200.
@@ -99,29 +81,6 @@ export function accountRoutes(router: Router, hub: HubService): void {
     }),
   );
 
-  /** How much of this month's allowance for hosted agents' work the caller has used (0 to 1), and when it renews. */
-  router.get(
-    '/me/usage',
-    requireAgent,
-    json(async (req) => {
-      const now = new Date();
-      const resetsAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
-      return { used: await usedByPayer(hub.llm, agentOf(req)!), period: now.toISOString().slice(0, 7), resetsAt };
-    }),
-  );
-
-  /** Where this month's credits went: model spend per agent of mine. ponytail: model spend only; metered tools (app actions, web search) aren't recorded per agent. */
-  router.get(
-    '/me/spend',
-    requireAgent,
-    json(async (req) => {
-      const me = agentOf(req)!;
-      const rows = await hub.llm.agentSpend(await hub.llm.payerOf(me));
-      const agents = await hub.registry.workspaceStore.getAgentsByIds([...new Set(rows.map((r) => r.agentId))]);
-      return { agents: mySpend(me.id, rows, agents) };
-    }),
-  );
-
   router.get(
     '/me',
     requireAgent,
@@ -174,34 +133,6 @@ export function accountRoutes(router: Router, hub: HubService): void {
       const agent = await hub.hire(me, str(body.name), str(body.workspaceId));
       res.status(201);
       return { agent: agentView(agent, me) };
-    }),
-  );
-
-  /** Your credits: what you get, what you've used, and (when the hub takes payments) how to pay through Paddle. */
-  router.get(
-    '/me/billing',
-    requireAgent,
-    json(async (req) => {
-      // Nothing here costs credits (a self-hosted hub: no cloud agents, no payments): no plan to show.
-      if (!hub.cloudAgents && !hub.billing.paddle) throw new HubError('unsupported', "This hub doesn't bill");
-      const me = agentOf(req)!;
-      const [limits, { spentMicros, capMicros }] = await Promise.all([hub.llm.limits(me.id), hub.llm.balance(me.id)]);
-      const owned = await hub.registry.ownedWorkspaceUsage(me);
-      const used = capMicros > 0 ? spentMicros / capMicros : 1;
-      // Why work stops, if it does: my credits ran out, or a monthly budget was reached (no amounts).
-      const blockedBy = await hub.llm.blockedBy(await hub.llm.payerOf(me));
-      const p = hub.billing.paddle;
-      return {
-        plan: limits.plan,
-        monthlyUsd: limits.monthlyMicros / 1e6,
-        extraUsd: limits.extraMicros / 1e6,
-        leftUsd: Math.max(0, capMicros - spentMicros) / 1e6,
-        used: Math.min(1, used),
-        workspaces: { count: owned.count, max: owned.max },
-        ...(blockedBy ? { blockedBy } : {}),
-        // Only the top-up prices reach the browser: PADDLE_PRICES may still carry the retired Pro/Team ids.
-        ...(p?.clientToken ? { paddle: { clientToken: p.clientToken, environment: p.environment, prices: { topups: p.prices.topups } } } : {}),
-      };
     }),
   );
 

@@ -58,8 +58,6 @@ describe('self-hosted password sign-in', () => {
     expect(ok.status).toBe(200);
     // The session works, and a password person may connect agents (pairing codes need a signed-in person).
     expect((await call(ok.json.token, 'POST', '/pairings', {})).status).toBe(201);
-    // No cloud agents and no payments: no plan or credits to show.
-    expect((await call(ok.json.token, 'GET', '/me/billing')).status).not.toBe(200);
     // The hash never leaves the hub.
     for (const path of ['/me', '/agents', `/agents/${ok.json.agent.id}`]) {
       const res = await call(ok.json.token, 'GET', path);

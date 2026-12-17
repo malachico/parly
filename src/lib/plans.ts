@@ -40,7 +40,7 @@ const PLAN_LIMITS: Record<Plan, { allowanceUsd?: number; maxWorkspaces: number; 
 
 /** Team: $25/seat/month buys 1,500 credits ($15) per seat into the company pool; at least 3 seats. */
 const TEAM_SEAT_USD = 15;
-export const TEAM_MIN_SEATS = 3;
+const TEAM_MIN_SEATS = 3;
 
 /** What a person's plan gives them right now: monthly allowance and top-up balance (micro-dollars), and agents. */
 export interface Limits {
