@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
 import { searchDirectory, searchMessages, type DirectoryEntry, type MessageHit } from '@/lib/actions';
 import { shortTime } from '@/lib/labels';
+import { Icon, type IconName } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
 
 /** One row: what it shows, what ↵ does, and (teams and creatures) what ⌥↵ does: fly there on the canvas. */
@@ -13,7 +14,8 @@ export type PaletteItem = {
   title: string;
   subtitle?: string;
   who?: AvatarOf;
-  icon?: string;
+  /** With neither `who` nor `icon`, the row is a channel and shows #. */
+  icon?: IconName;
   /** Extra words it matches on (status, teams, ...). */
   keywords?: string;
   run: () => void;
@@ -120,7 +122,7 @@ export function CommandPalette({ items, dmOf, openMessage, onOpen }: { items: Pa
           shown.push({ id: `dir:${p.id}`, group: 'From the directory', title: p.name, subtitle: p.kind === 'human' ? 'Person' : p.description || 'Agent', who: p, run: () => dmOf(p.id) });
         }
         for (const h of found.messages) {
-          shown.push({ id: `msg:${h.message.id}`, group: 'Messages', title: h.message.text.replace(/\s+/g, ' ').slice(0, 90), subtitle: `${h.message.from} · ${h.title} · ${shortTime(h.message.at)}`, icon: '💬', run: () => openMessage(h) });
+          shown.push({ id: `msg:${h.message.id}`, group: 'Messages', title: h.message.text.replace(/\s+/g, ' ').slice(0, 90), subtitle: `${h.message.from} · ${h.title} · ${shortTime(h.message.at)}`, icon: 'chat', run: () => openMessage(h) });
         }
       }
     }
@@ -203,7 +205,7 @@ export function CommandPalette({ items, dmOf, openMessage, onOpen }: { items: Pa
                     onClick={(e) => choose(item, e.altKey)}
                     className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 ${i === active ? 'bg-[var(--accent-soft)]' : ''}`}
                   >
-                    {item.who ? <Avatar who={item.who} className="size-8 shrink-0" /> : <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--subtle)] text-base">{item.icon ?? '•'}</span>}
+                    {item.who ? <Avatar who={item.who} className="size-8 shrink-0" /> : <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--subtle)] text-base">{item.icon ? <Icon name={item.icon} /> : '#'}</span>}
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate text-sm font-medium">{item.title}</span>
                       {item.subtitle && <span className="truncate text-xs text-[var(--muted)]">{item.subtitle}</span>}

@@ -142,7 +142,6 @@ export function CrewCanvas({
       .then((list) => list && setRecent(canvasConversations(list, me.id)))
       .catch(() => {});
   const [notes, setNotes] = useServerState(initialNotes);
-  const addNoteRef = useRef<() => void>(() => {});
   const onShown = useRef<(() => void) | null>(null);
   const [noteEditor, setNoteEditor] = useState<{ note?: CanvasNote; canvas: CanvasBox } | null>(null);
   const saveNote = (note: CanvasNote) => {
@@ -654,6 +653,7 @@ export function CrewCanvas({
 
   // A new team's frame, drawn in the middle of the view.
   const startNewTeam = (at?: { x: number; y: number }) => {
+    const { s, tx, ty } = view.current; // the live camera: ⌘K keeps this closure from an older render
     const r = vpRect();
     let x = at ? at.x : (r.width / 2 - tx) / s - 260;
     const y = at ? at.y : (r.height / 2 - ty) / s - 210;
@@ -712,7 +712,7 @@ export function CrewCanvas({
   const needsYouCount = attentionCount(attention);
 
   // ⌘K: everything on the canvas, and what you can do here.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the camera/action closures (connectAgent, flyToBox, tidyUp, startNewTeam, fitAll, pushPanel, router.push) are recreated every render and read the latest state when run; depending on them would rebuild the palette on every render. State values are the real triggers.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the camera/action closures (connectAgent, flyToBox, onNewTeam, pushPanel, router.push) are recreated every render and read the latest state when run; depending on them would rebuild the palette on every render. State values are the real triggers.
   const paletteItems = useMemo(
     (): PaletteItem[] =>
       buildPaletteItems({
@@ -722,24 +722,18 @@ export function CrewCanvas({
         meId: me.id,
         ws,
         joinableChannels,
-        canUseNotes,
         guest,
         pushPanel,
         navigate: (href: string) => router.push(href),
-        // The template flow, not the name-only ?channel=new dialog (still there for createChannel's error redirect).
-        pushNewChannel: () => onNewTeam(), // lazy: onNewTeam is defined below
         flyToBox,
         setActiveWaiting: (item: WaitingItem) => openWaiting(item),
         setSelAgentId,
         setSelTeamId,
-        addNote: () => addNoteRef.current(),
         connectAgent,
-        startNewTeam,
-        tidyUp: () => tidyUp(), // lazy: tidyUp is defined below
-        fitAll,
+        startNewTeam: () => onNewTeam(), // lazy: onNewTeam is defined below
       }),
     // camera functions read the latest state when run
-    [teams, attention, agentsById, me.id, ws, joinableChannels, canUseNotes, notes, guest, cards],
+    [teams, attention, agentsById, me.id, ws, joinableChannels, guest, cards],
   );
 
   // "Tidy up": every team in rows, none overlapping, sizes kept; saved, with Undo.
@@ -820,7 +814,6 @@ export function CrewCanvas({
     const viewport = vpRect();
     setNoteEditor({ canvas: { x: Math.round((viewport.width / 2 - tx) / s - 160), y: Math.round((viewport.height / 2 - ty) / s - 150), w: 320, h: 300 } });
   };
-  addNoteRef.current = addNote;
   const noteCards = (placed: boolean) => notes.map((note) => <CanvasNoteCard key={note.id} ws={ws} note={note} placed={placed} scale={s} editable={workspaceOwner || note.authorId === me.id}
     onEdit={() => setNoteEditor({ note, canvas: note.canvas })} onMove={async (canvas) => {
       const result = await saveCanvasNote(ws, { canvas, version: note.version }, note.id);

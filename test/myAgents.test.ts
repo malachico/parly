@@ -115,21 +115,16 @@ describe('⌘K entry', async () => {
       meId: 'me',
       ws: 'w',
       joinableChannels: [],
-      canUseNotes: false,
       guest: false,
       pushPanel: () => {},
-      pushNewChannel: () => {},
       flyToBox: () => {},
       setActiveWaiting: () => {},
       setSelAgentId: () => {},
       setSelTeamId: () => {},
-      addNote: () => {},
       connectAgent: () => {},
       startNewTeam: () => {},
-      tidyUp: () => {},
-      fitAll: () => {},
     });
-  it('is always offered', () => {
-    expect(build().some((i) => i.id === 'act:agents')).toBe(true);
+  it('lists the actions in order: agents and teams first, canvas housekeeping left to the canvas menu', () => {
+    expect(build().map((i) => i.id)).toEqual(['act:connect', 'act:agents', 'act:team', 'act:knowledge', 'act:skills', 'act:invite']);
   });
 });

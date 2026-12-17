@@ -15,9 +15,9 @@ describe('palette "Needs you" rows', () => {
         recent: [{ key: 'dm:pro', title: 'Pro Claude Code', preview: 'hi', unread: 0, who: { id: 'pro', name: 'Pro Claude Code', kind: 'mailbox', listening: false } }],
       },
       agentsById: new Map([['pro', pro]]),
-      meId: 'me', ws: 'w', joinableChannels: [], canUseNotes: false, guest: false,
-      pushPanel: noop, navigate: noop, pushNewChannel: noop, flyToBox: noop, setActiveWaiting: noop,
-      setSelAgentId: noop, setSelTeamId: noop, addNote: noop, connectAgent: noop, startNewTeam: noop, tidyUp: noop, fitAll: noop,
+      meId: 'me', ws: 'w', joinableChannels: [], guest: false,
+      pushPanel: noop, navigate: noop, flyToBox: noop, setActiveWaiting: noop,
+      setSelAgentId: noop, setSelTeamId: noop, connectAgent: noop, startNewTeam: noop,
     } as never);
     for (const group of ['Needs you', 'Recent']) {
       expect(items.find((i) => i.group === group)!.who).toMatchObject({ id: 'pro', listening: true });

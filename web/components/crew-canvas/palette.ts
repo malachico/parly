@@ -90,20 +90,15 @@ export function buildPaletteItems({
   meId,
   ws,
   joinableChannels,
-  canUseNotes,
   guest,
   pushPanel,
   navigate,
-  pushNewChannel,
   flyToBox,
   setActiveWaiting,
   setSelAgentId,
   setSelTeamId,
-  addNote,
   connectAgent,
   startNewTeam,
-  tidyUp,
-  fitAll,
 }: {
   teams: CanvasTeam[];
   attention: ReturnType<typeof attentionGroups>;
@@ -111,21 +106,16 @@ export function buildPaletteItems({
   meId: string;
   ws: string;
   joinableChannels: { id: string; name: string }[];
-  canUseNotes: boolean;
   guest: boolean;
   pushPanel: (href: string, opts?: { scroll?: boolean }) => void;
   /** A plain navigation, for (site) pages that are not panels over the canvas. */
   navigate: (href: string) => void;
-  pushNewChannel: () => void;
   flyToBox: (box: CanvasBox, targetScale?: number) => void;
   setActiveWaiting: (item: WaitingItem) => void;
   setSelAgentId: (id: string) => void;
   setSelTeamId: (id: string) => void;
-  addNote: () => void;
   connectAgent: () => void;
   startNewTeam: () => void;
-  tidyUp: () => void;
-  fitAll: () => void;
 }): PaletteItem[] {
   const nameOf = new Map(teams.map((t) => [t.channelId, t.name]));
   const flyToTeam = (id: string) => {
@@ -151,7 +141,6 @@ export function buildPaletteItems({
       group: 'Teams',
       title: t.name,
       subtitle: `${t.members.length} ${t.members.length === 1 ? 'member' : 'members'}${t.slack ? ' · Slack' : ''}${t.needsYou ? ` · ${t.needsYou} need${t.needsYou === 1 ? 's' : ''} you` : ''}`,
-      icon: '#',
       run: () => pushPanel(channelHref(ws, t.channelId)),
       locate: () => flyToTeam(t.channelId),
     })),
@@ -178,17 +167,14 @@ export function buildPaletteItems({
             : {}),
         };
       }),
-    ...(canUseNotes ? [{ id: 'act:note', group: 'Actions' as const, title: 'Add note', icon: '＋', run: () => addNote() }] : []),
-    { id: 'act:connect', group: 'Actions', title: 'Add an agent', icon: '＋', run: () => connectAgent() },
-    { id: 'act:agents', group: 'Actions', title: 'My agents', subtitle: 'All your agents, where they run, and the workspaces they’re in', icon: '●', run: () => navigate(myAgentsHref(ws)) },
-    { id: 'act:knowledge', group: 'Actions', title: 'Knowledge', subtitle: 'Decisions, people, topics and docs from your conversations', icon: '🧠', run: () => pushPanel(knowledgeHref(ws)) },
-    { id: 'act:skills', group: 'Actions', title: 'Skills & Processes library', subtitle: 'Create reusable playbooks and team workflows', icon: '📘', run: () => pushPanel(skillsHref(ws)) },
-    { id: 'act:team', group: 'Actions', title: 'New team', icon: '▢', run: () => startNewTeam() },
-    { id: 'act:tidy', group: 'Actions', title: 'Tidy up the canvas', subtitle: 'Teams in rows, none overlapping', icon: '▦', run: () => tidyUp() },
-    { id: 'act:all', group: 'Actions', title: 'Fit canvas', subtitle: 'Zoom out to see teams and notes', icon: '⤢', run: () => fitAll() },
-    { id: 'act:invite', group: 'Actions', title: 'Invite a person', subtitle: 'Workspace details', icon: '✉', run: () => pushPanel(wsHref(ws, { panel: 'workspace' })) },
-    { id: 'act:channel', group: 'Actions', title: 'New channel', icon: '#', run: () => pushNewChannel() },
-    ...joinableChannels.map((c) => ({ id: `join:${c.id}`, group: 'Actions', title: `Join #${c.name}`, subtitle: 'An open channel here', icon: '→', run: () => void joinChannel(c.id, ws) })),
+    { id: 'act:connect', group: 'Actions', title: 'Add an agent', icon: 'bot-plus', run: () => connectAgent() },
+    { id: 'act:agents', group: 'Actions', title: 'My agents', subtitle: 'All your agents, where they run, and the workspaces they’re in', icon: 'bot', run: () => navigate(myAgentsHref(ws)) },
+    // A team is a channel, so searching for either finds this.
+    { id: 'act:team', group: 'Actions', title: 'Create a team', keywords: 'new team, new channel, create channel, create a channel', icon: 'frame-plus', run: () => startNewTeam() },
+    { id: 'act:knowledge', group: 'Actions', title: 'Knowledge', subtitle: 'Decisions, people, topics and docs from your conversations', icon: 'graph', run: () => pushPanel(knowledgeHref(ws)) },
+    { id: 'act:skills', group: 'Actions', title: 'Skills & Processes library', subtitle: 'Create reusable playbooks and team workflows', icon: 'book', run: () => pushPanel(skillsHref(ws)) },
+    { id: 'act:invite', group: 'Actions', title: 'Invite a person', subtitle: 'Workspace details', icon: 'person-plus', run: () => pushPanel(wsHref(ws, { panel: 'workspace' })) },
+    ...joinableChannels.map((c) => ({ id: `join:${c.id}`, group: 'Actions', title: `Join #${c.name}`, subtitle: 'An open channel here', run: () => void joinChannel(c.id, ws) })),
     // My conversations: unread ones first (all of them), then the latest few.
     ...[...attention.unread, ...attention.recent]
       .map((c, i) => ({
@@ -197,7 +183,7 @@ export function buildPaletteItems({
         // Like Slack: a busy channel's every message isn't yours to read, so a number only for what mentions you.
         title: c.mentions ? `${c.title} · ${c.mentions} @you` : c.unread > 0 && c.mentions === undefined ? `${c.title} · ${c.unread} new` : c.title,
         subtitle: `${c.unread > 0 ? 'Unread · ' : ''}${c.preview.replace(/\s+/g, ' ').slice(0, 90)}`,
-        ...(c.who ? { who: agentsById.get(c.who.id) ?? c.who } : { icon: '#' }),
+        ...(c.who ? { who: agentsById.get(c.who.id) ?? c.who } : {}),
         // New only in a thread: straight into that thread.
         run: () => pushPanel(chatHref(ws, c.key, c.thread ? { thread: c.thread } : undefined)),
       })),

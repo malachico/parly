@@ -1,4 +1,4 @@
-// One runnable check for when ⌘K → New channel must close a panel first (PR #1075 review). Run: node --import tsx lib/panelClosing.check.ts
+// One runnable check for when ⌘K → Create a team must close a panel first (PR #1075 review). Run: node --import tsx lib/panelClosing.check.ts
 import assert from 'node:assert';
 import { openNewTeam, panelCoversCanvas } from './panelClosing';
 import { wsHref } from './routes';

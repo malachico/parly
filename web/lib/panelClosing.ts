@@ -18,7 +18,7 @@ export function publishPanelClosing(next: boolean) {
 export const panelCoversCanvas = (ws: string, path: string, panel: string | null, isClosing: boolean) =>
   !isClosing && (path !== wsHref(ws) || !!panel);
 
-/** ⌘K → New channel on the phone cards: a panel hides the cards there, so go back to the workspace and scroll once they show (defer). */
+/** ⌘K → Create a team on the phone cards: a panel hides the cards there, so go back to the workspace and scroll once they show (defer). */
 export function openNewTeam(o: { covered: boolean; scroll: () => void; goHome: () => void; defer: (run: () => void) => void }) {
   if (!o.covered) return o.scroll();
   o.defer(o.scroll);
