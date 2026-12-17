@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { creditsText, modelCallDetail, runDetail, toolStepDetail } from '../src/hub/cloudAgent.js';
+import { creditsText, modelCallDetail, runDetail, toolStepDetail } from '../src/hub/runSteps.js';
 
 describe("a cloud agent's Actions lines", () => {
   it('shows a model call as tokens and the credits its owner pays', () => {

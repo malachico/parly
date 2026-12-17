@@ -4,7 +4,7 @@ import { Activity, activityWritesTotal, type ActivityDoc } from '../src/chat/act
 import { threadKey } from '../src/chat/chat.js';
 import { ChatStore } from '../src/chat/store.js';
 import type { Database } from '../src/db/types.js';
-import { RunSteps, toolLabel } from '../src/hub/cloudAgent.js';
+import { RunSteps, toolLabel } from '../src/hub/runSteps.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { crew, testConfig, testDb } from './helpers.js';
 

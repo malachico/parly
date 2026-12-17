@@ -13,7 +13,7 @@ import { onChange } from '../chat/notifier.js';
 import { DECISIONS_NOTE, PUBLIC_NOTE } from '../lib/present.js';
 
 import { isPublicThread, type AgentRecord } from '../registry/types.js';
-import { toolLabel } from '../hub/cloudAgent.js';
+import { toolLabel } from '../hub/runSteps.js';
 import { handleModern } from './modern.js';
 import { registerSkillTools } from './toolsSkills.js';
 import { registerTriggerTools } from './toolsTriggers.js';
