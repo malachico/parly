@@ -1290,6 +1290,14 @@ export class Registry {
     return registryWorkspaces.ownedWorkspaceUsage(this, owner);
   }
 
+  /** The oldest active, non-room workspace `personId` owns (not just joined), or null: where their personal money lands. */
+  async homeWorkspace(personId: string): Promise<WorkspaceRecord | null> {
+    const person = await this.get(personId);
+    if (!person) return null;
+    const owned = (await this.workspaceStore.getWorkspaces(person.workspaces ?? [])).filter((w) => w.ownerId === person.id && !w.archived && !w.room);
+    return owned.sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0] ?? null;
+  }
+
   /** The workspaces `agent` belongs to. */
   async workspacesOf(agent: AgentRecord): Promise<WorkspaceRecord[]> {
     return registryWorkspaces.workspacesOf(this, agent);

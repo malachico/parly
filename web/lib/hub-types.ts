@@ -583,8 +583,6 @@ export type BillingView = {
   leftUsd?: number;
   /** Workspaces you own vs plan cap; max null on self-host / unlimited. */
   workspaces?: { count: number; max: number | null };
-  /** People you invited whose referral earned you credits (of at most 10). */
-  referrals?: number;
   /** Why work stops when `used` reaches 1: the pool's monthly budget, or credits ran out. */
   blockedBy?: 'budget' | 'credits';
   paddle?: { clientToken: string; environment: 'sandbox' | 'production'; prices: { topups?: Record<string, string> } };

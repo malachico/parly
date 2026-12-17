@@ -113,8 +113,8 @@ describe('LLM proxy', () => {
   it("stops a hosted agent's turn at its spending limit, answering as the model so the turn ends cleanly", async () => {
     const meter = new LlmMeter(testDb(), 1_000_000_000);
     const key = await meter.mint({ id: 'agent-turn', ownerId: 'owner-turn' });
-    // Each call costs 2 * 1000 + 12 * 100 = 3200 micro-dollars; the turn may spend 5000.
-    const p = await proxy(meter, () => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 1000, completion_tokens: 100 } }), { headers: { 'content-type': 'application/json' } }), { turnBudgetMicros: 5000 });
+    // Each call costs 2 * 1000 + 12 * 100 = 3200 micro-dollars, billed to the turn marked up to 6400; the turn may spend 10000.
+    const p = await proxy(meter, () => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 1000, completion_tokens: 100 } }), { headers: { 'content-type': 'application/json' } }), { turnBudgetMicros: 10_000 });
     const port = new URL(p.base).port;
     const ask = (path: string, stream = false) =>
       fetch(`http://127.0.0.1:${port}/llm/openai${path}/chat/completions`, {
@@ -125,7 +125,7 @@ describe('LLM proxy', () => {
     const json = async (r: Promise<Response>) => (await (await r).json()) as any;
     expect((await json(ask('/turn/turn-0001'))).choices[0].message.content).toBe('ok');
     expect((await json(ask('/turn/turn-0001'))).choices[0].message.content).toBe('ok');
-    await expect.poll(() => meter.store.getTurnSpend('agent-turn', 'turn-0001')).toBe(6400);
+    await expect.poll(() => meter.store.getTurnSpend('agent-turn', 'turn-0001')).toBe(12_800);
     // Past the limit: the model isn't called; the answer is a plain stop, streamed or not.
     const stopped = await json(ask('/turn/turn-0001'));
     expect(stopped.choices[0]).toMatchObject({ message: { role: 'assistant' }, finish_reason: 'stop' });
@@ -226,15 +226,11 @@ describe('LLM proxy', () => {
     p.close();
   });
 
-  it('refuses unknown and revoked keys, and an owner past the allowance, without calling Vertex', async () => {
+  it('refuses unknown and revoked keys without calling Vertex', async () => {
     const meter = new LlmMeter(testDb(), 1000);
     const key = await meter.mint({ id: 'agent-3', ownerId: 'owner-cap' });
     const p = await proxy(meter, () => new Response('{}'));
     expect((await p.call('plk_nope', '/v1/models/x:generateContent')).status).toBe(401);
-    await meter.add('owner-cap', 1000);
-    const over = await p.call(key, '/v1/models/x:generateContent');
-    expect(over.status).toBe(429);
-    expect(((await over.json()) as { error: { status: string } }).error.status).toBe('RESOURCE_EXHAUSTED');
     await meter.revoke('agent-3');
     expect((await p.call(key, '/v1/models/x:generateContent')).status).toBe(401);
     expect(p.seen).toEqual([]);

@@ -107,11 +107,8 @@ export class AuthStore {
     return snap.docs.map((d) => [d.id, d.data() as InviteRecord]);
   }
 
-  /**
-   * One batch: joins `workspaceIds` (lifting the agent's ban in each), sets `referredBy` when given, and deletes the
-   * invites `inviteIds`.
-   */
-  async acceptInvites(agentId: string, workspaceIds: string[], referredBy: string | undefined, inviteIds: string[]): Promise<void> {
+  /** One batch: joins `workspaceIds` (lifting the agent's ban in each) and deletes the invites `inviteIds`. */
+  async acceptInvites(agentId: string, workspaceIds: string[], inviteIds: string[]): Promise<void> {
     const batch = this.db.batch();
     if (workspaceIds.length) {
       batch.update(this.agents.doc(agentId), { workspaces: FieldValue.arrayUnion(...workspaceIds) });
@@ -119,7 +116,6 @@ export class AuthStore {
         batch.update(this.workspaces.doc(wid), { bannedAgents: FieldValue.arrayRemove(agentId) });
       }
     }
-    if (referredBy) batch.update(this.agents.doc(agentId), { referredBy });
     for (const id of inviteIds) batch.delete(this.invites.doc(id));
     await batch.commit();
   }

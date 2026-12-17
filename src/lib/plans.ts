@@ -19,8 +19,6 @@ export interface BillingRecord {
   budgetMicros?: number;
   /** Team: seats bought (Paddle quantity); each adds TEAM_SEAT_USD to the pool's monthly allowance. */
   seats?: number;
-  /** People this person brought in whose referral was rewarded (up to REFERRALS_MAX pay them). */
-  referrals?: number;
   /** `occurred_at` of the last subscription event applied: an older one arriving late is ignored. */
   subscriptionEventAt?: string;
   updatedAt?: string;

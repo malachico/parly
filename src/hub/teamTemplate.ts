@@ -132,7 +132,7 @@ async function askModel(opts: ModelOpts, prompt: string, billing: Billing, id: s
     fetchImpl: opts.fetchImpl,
   });
   if (out.usage)
-    await opts.meter.add(billing.payer, costMicros(opts.prices, out.usage), { id: billing.agentId, usage: out.usage }, undefined, { personId: billing.personId }).catch((err) => console.error('team template meter', err));
+    await opts.meter.add(billing.payer, costMicros(opts.prices, out.usage), { id: billing.agentId, usage: out.usage }).catch((err) => console.error('team template meter', err));
   if (!out.ok) throw new HubError('unavailable', `Couldn't ${fail} (HTTP ${out.status})`);
   let parsed: unknown;
   try {

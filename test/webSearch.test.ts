@@ -38,7 +38,6 @@ describe('web_search (grounded Gemini call)', () => {
     expect(metered).toHaveLength(1);
     expect(metered[0]![0]).toBe('owner-1');
     expect(metered[0]![1]).toBe(2 * 200 + 12 * 30 + 35_000); // tokens + grounding fee
-    expect(metered[0]![4]).toEqual({ personId: 'person-1' });
   });
 
   it('rejects an empty query without calling the model, and reports HTTP errors', async () => {

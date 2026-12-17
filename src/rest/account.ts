@@ -12,7 +12,6 @@ import { pluginInfo } from '../lib/plugin.js';
 import { delegatedActions } from '../hub/managementActor.js';
 import type { AgentRecord } from '../registry/types.js';
 import { clientLabels, json, manager, myWorkspaces, str } from './helpers.js';
-import { SharedRateLimiter } from '../lib/rateLimit.js';
 
 
 /** Accounts and you: sign-in, /me, plan and billing, your apps and tools. */
@@ -33,7 +32,6 @@ export function mySpend(meId: string, rows: { agentId: string; micros: number }[
 }
 
 export function accountRoutes(router: Router, hub: HubService): void {
-  const voucherLimiter = new SharedRateLimiter(hub.registry.db, 'voucher', 10, 60_000, 'voucher attempts');
 
   // Pings Mongo, so an instance whose client is stuck (2026-12-12) reports 503 instead of a healthy 200.
   router.get('/health', async (_req, res) => {
@@ -187,7 +185,7 @@ export function accountRoutes(router: Router, hub: HubService): void {
       // Nothing here costs credits (a self-hosted hub: no cloud agents, no payments): no plan to show.
       if (!hub.cloudAgents && !hub.billing.paddle) throw new HubError('unsupported', "This hub doesn't bill");
       const me = agentOf(req)!;
-      const [rec, limits, { spentMicros, capMicros }] = await Promise.all([hub.billing.get(me.id), hub.llm.limits(me.id), hub.llm.balance(me.id)]);
+      const [limits, { spentMicros, capMicros }] = await Promise.all([hub.llm.limits(me.id), hub.llm.balance(me.id)]);
       const owned = await hub.registry.ownedWorkspaceUsage(me);
       const used = capMicros > 0 ? spentMicros / capMicros : 1;
       // Why work stops, if it does: my credits ran out, or a monthly budget was reached (no amounts).
@@ -200,7 +198,6 @@ export function accountRoutes(router: Router, hub: HubService): void {
         leftUsd: Math.max(0, capMicros - spentMicros) / 1e6,
         used: Math.min(1, used),
         workspaces: { count: owned.count, max: owned.max },
-        referrals: rec?.referrals ?? 0,
         ...(blockedBy ? { blockedBy } : {}),
         // Only the top-up prices reach the browser: PADDLE_PRICES may still carry the retired Pro/Team ids.
         ...(p?.clientToken ? { paddle: { clientToken: p.clientToken, environment: p.environment, prices: { topups: p.prices.topups } } } : {}),
@@ -231,13 +228,6 @@ export function accountRoutes(router: Router, hub: HubService): void {
     const user = agentOf(req)!;
     if (user.kind !== 'human') throw new HubError('forbidden', 'Sign in as a person to see what your agents did');
     return { actions: await delegatedActions(hub.registry, user.id, 100) };
-  }));
-
-  router.post('/me/vouchers/redeem', requireAgent, json(async (req) => {
-    const user = agentOf(req)!;
-    if (user.kind !== 'human') throw new HubError('forbidden', 'Sign in as a person to redeem a voucher');
-    await voucherLimiter.hit(user.id);
-    return hub.billing.redeemVoucher(user.id, req.body?.code);
   }));
 
   /**

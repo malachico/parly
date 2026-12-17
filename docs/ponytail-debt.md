@@ -105,6 +105,7 @@ the total is derived, not written down, so two PRs can change this file without 
 - a partial refund leaves the seats charged (and their members' next provisional credit); per-seat refunds would need per-seat amounts.
 - first period = the one holding linkedAt, so a re-subscribe starts a new one; product call, change it here.
 - scans all workspaces (a re-subscribed one may still owe its old sub's cancel); index cancelSubId if there are many
+- legacy personal extraMicros debits aren't restored; PR 2 moves those balances to workspaces.
 
 ## `src/chat/activity.ts`
 
@@ -288,10 +289,10 @@ the total is derived, not written down, so two PRs can change this file without 
 
 ## `src/llm/router.ts`
 
-- calls already under way can overshoot the allowance by their own cost; a reservation per call if that matters
 - checked before each call, so a turn overshoots by its last call; a runner that changes its turn id isn't stopped.
 - only error.message, the rest of a 400 can echo the prompt; delete once the signature resend is proven live.
 - no turn on this route, so under the gate it bills no one and is refused; give it turns if a Gemini-shaped engine needs it.
+- calls already under way can overshoot the allowance by their own cost; a reservation per call if that matters
 
 ## `src/mcp/modern.ts`
 

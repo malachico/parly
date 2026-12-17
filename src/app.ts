@@ -193,7 +193,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
   const turnFor = async (agent: AgentRecord) => !registry.plans || (await hub.chat.newFor(agent)).some((i) => i.conversation.channelId || i.conversation.billingWsId);
   const wake: Waker = { fire: async (agent, text, conversation) => (agent.wake?.type === 'computer' ? ((await turnFor(agent)) ? (await computers.wake(agent), {}) : { skipped: true }) : routines.fire(agent, text, conversation)) };
   const pushes = queue ?? (config.cloudTasks ? new CloudTasksQueue({ ...config.cloudTasks, url: pushUrl(config) }) : new InlineQueue());
-  const billing = new Billing(db, config.paddle, registry.plans);
+  const billing = new Billing(db, config.paddle, (id) => registry.homeWorkspace(id).then((w) => w?.id));
   const githubInstalls = github ? new GitHubInstalls(db) : undefined;
   const githubInstallOAuth = githubInstalls
     ? new GitHubInstallOAuth(db, githubInstalls, {

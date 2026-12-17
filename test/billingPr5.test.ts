@@ -275,7 +275,7 @@ describe('workspace top-ups (§6)', () => {
     const db = testDb();
     const s = store(db);
     await paid(db, 'ws');
-    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws', 'txn_1', undefined, 10_000_000, ANCHOR);
+    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws', 'txn_1', 10_000_000, ANCHOR);
     expect(await doc(db, 'ws')).toMatchObject({ kind: 'workspace', plan: 'paid', topupMicros: 10_000_000 });
     expect((await doc(db, 'ws')).extraMicros).toBeUndefined();
     await s.spendWs('ws', 7_000_000, IN_P2); // no grants: all of it comes out of the top-up
@@ -291,7 +291,7 @@ describe('workspace top-ups (§6)', () => {
     const db = testDb();
     const s = store(db);
     await lapsed(db, 'ws');
-    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws', 'txn_1', undefined, 5_000_000, ANCHOR);
+    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws', 'txn_1', 5_000_000, ANCHOR);
     expect(await doc(db, 'ws')).toMatchObject({ plan: 'free', topupMicros: 5_000_000 });
     expect((await doc(db, 'ws')).frozenTopupMicros).toBeUndefined();
     expect(await s.wsBlocked('ws', IN_P2)).toBe(false);
@@ -303,33 +303,25 @@ describe('workspace top-ups (§6)', () => {
     const db = testDb();
     const s = store(db);
     await db.collection('billing').doc('ws').set({ kind: 'workspace', plan: 'paid', anchorAt: ANCHOR, status: 'active', goodStanding: true });
-    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws', 'txn_1', undefined, 10_000_000, '2027-01-20T00:00:00.000Z');
+    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws', 'txn_1', 10_000_000, '2027-01-20T00:00:00.000Z');
     // It lapses (as lapseWorkspaces does): the paid top-up freezes.
     await db.collection('billing').doc('ws').set({ plan: 'free', topupMicros: 0, frozenTopupMicros: 10_000_000, frozenAt: '2027-02-15T00:00:00.000Z', lapsedAt: '2027-02-15T00:00:00.000Z' }, { merge: true });
-    await s.handleTopupTransaction('e2', 'transaction.completed', 'ws', 'txn_2', undefined, 5_000_000, '2027-02-20T00:00:00.000Z');
+    await s.handleTopupTransaction('e2', 'transaction.completed', 'ws', 'txn_2', 5_000_000, '2027-02-20T00:00:00.000Z');
     await s.handleAdjustmentEvent('a1', 'adjustment.updated', 'ws', 'adj_1', 'txn_1', 'approved', 'refund', 10_000_000, '2027-02-21T00:00:00.000Z');
     expect(await doc(db, 'ws')).toMatchObject({ topupMicros: 5_000_000, frozenTopupMicros: 0 });
     await s.handleAdjustmentEvent('a2', 'adjustment.updated', 'ws', 'adj_2', 'txn_2', 'approved', 'refund', 5_000_000, '2027-02-21T00:00:00.000Z');
     expect(await doc(db, 'ws')).toMatchObject({ topupMicros: 0, frozenTopupMicros: 0 });
   });
 
-  it('a workspace with no billing record yet gets its top-up as its own', async () => {
+  it('a workspace with no billing record yet gets its top-up as its own, and a kindless record becomes a workspace', async () => {
     const db = testDb();
     const s = store(db);
-    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws-new', 'txn_1', undefined, 5_000_000, ANCHOR, 1, true);
+    await s.handleTopupTransaction('e1', 'transaction.completed', 'ws-new', 'txn_1', 5_000_000, ANCHOR);
     expect(await doc(db, 'ws-new')).toMatchObject({ kind: 'workspace', topupMicros: 5_000_000 });
     expect((await doc(db, 'ws-new')).extraMicros).toBeUndefined();
-    // A legacy pool record without `kind` stays a pool.
     await db.collection('billing').doc('ws-old').set({ plan: 'free', extraMicros: 1 });
-    await s.handleTopupTransaction('e2', 'transaction.completed', 'ws-old', 'txn_2', undefined, 5_000_000, ANCHOR, 1, true);
-    expect(await doc(db, 'ws-old')).toMatchObject({ extraMicros: 5_000_001 });
-  });
-
-  it('a person top-up still lands on extraMicros', async () => {
-    const db = testDb();
-    const s = store(db);
-    await s.handleTopupTransaction('e1', 'transaction.completed', 'u1', 'txn_1', 'ctm_1', 5_000_000, ANCHOR);
-    expect(await doc(db, 'u1')).toMatchObject({ plan: 'free', extraMicros: 5_000_000 });
+    await s.handleTopupTransaction('e2', 'transaction.completed', 'ws-old', 'txn_2', 5_000_000, ANCHOR);
+    expect(await doc(db, 'ws-old')).toMatchObject({ kind: 'workspace', topupMicros: 5_000_000, extraMicros: 1 });
   });
 });
 

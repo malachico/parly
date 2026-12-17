@@ -392,29 +392,14 @@ describe('HubService', () => {
       expect(await hub.registry.listWorkspaceInvites(host, workspace.id)).toEqual([]);
     });
 
-    it('a referral: whoever invited a new person, and both get 100 credits once that person has an agent answer (up to 10 for the inviter)', async () => {
+    it('an invited signup credits nobody', async () => {
       const host = await signIn('host@referral.test');
       const workspace = await hub.registry.createWorkspace(host, 'referral-co');
       await hub.registry.inviteToWorkspace(host, workspace.id, 'friend@referral.test');
       const friend = await signIn('friend@referral.test');
-      expect((await fresh(friend)).referredBy).toBe(host.id);
+      await hub.llm.add(friend.id, 1000, { id: 'agent-1', usage: {} });
       const extra = async (id: string) => (await hub.billing.get(id))?.extraMicros ?? 0;
-      expect(await extra(host.id)).toBe(0);
-      // Their agent answers them: both get 100 credits (1¢ each), once.
-      await hub.llm.add(friend.id, 1000, { id: 'agent-1', usage: {} });
-      await hub.llm.add(friend.id, 1000, { id: 'agent-1', usage: {} });
-      expect([await extra(host.id), await extra(friend.id)]).toEqual([1_000_000, 1_000_000]);
-      expect((await hub.billing.get(host.id))?.referrals).toBe(1);
-      // At 10 friends, the inviter gets no more; the friend still does.
-      await db.collection('billing').doc(host.id).set({ referrals: 10 }, { merge: true });
-      await hub.registry.inviteToWorkspace(host, workspace.id, 'eleventh@referral.test');
-      const eleventh = await signIn('eleventh@referral.test');
-      await hub.llm.add(eleventh.id, 1000, { id: 'agent-2', usage: {} });
-      expect([await extra(host.id), await extra(eleventh.id)]).toEqual([1_000_000, 1_000_000]);
-      // Someone already on Parly isn't anyone's referral.
-      await signIn('already@referral.test');
-      await hub.registry.inviteToWorkspace(host, workspace.id, 'already@referral.test');
-      expect((await fresh(await signIn('already@referral.test'))).referredBy).toBeUndefined();
+      expect([await extra(host.id), await extra(friend.id)]).toEqual([0, 0]);
     });
 
     it('joins people by their email domain, never by a public mail provider', async () => {

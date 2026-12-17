@@ -1,7 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { credits, meterColor, packPrice } from '@/lib/labels';
 import { useEffect, useState } from 'react';
 import type { BillingView } from '@/lib/hub';
 
@@ -40,89 +38,6 @@ function usePaddle(paddle: BillingView['paddle']): PaddleJs | undefined {
   return ready;
 }
 
-/**
- * Your credits: what you get, what's left, and top-ups. Top-ups open Paddle's checkout over the page
- * (Paddle is the merchant of record; no card reaches Parly); the hub hears of the payment from Paddle's webhook.
- */
-export function BillingCard({
-  billing: view,
-  me,
-  paid,
-  had,
-}: {
-  billing: BillingView;
-  me: { id: string; email?: string };
-  /** Back from Paddle's checkout: `topup` (with `had`, the top-ups before it). */
-  paid?: string;
-  had?: string;
-}) {
-  // Absent from a hub before leftUsd.
-  const billing = { ...view, monthlyUsd: view.monthlyUsd ?? 0, extraUsd: view.extraUsd ?? 0, leftUsd: view.leftUsd ?? 0 };
-  const paddle = usePaddle(billing.paddle);
-  // Paddle's webhook usually lands a moment after its checkout sends you back: until it does, the page refreshes.
-  const landed = paid === 'topup' ? billing.extraUsd > Number(had ?? 0) : true;
-  const slow = useRefreshUntil(landed);
-  const prices = billing.paddle?.prices ?? {};
-  const checkout = (priceId: string, kind: 'topup') =>
-    paddle?.Checkout.open({
-      items: [{ priceId, quantity: 1 }],
-      customData: { ownerId: me.id },
-      ...(me.email ? { customer: { email: me.email } } : {}),
-      settings: { successUrl: `${window.location.origin}/billing?paid=${kind}&had=${billing.extraUsd}` },
-    });
-  const pct = Math.min(100, Math.round(billing.used * 100));
-
-  return (
-    <section id="billing" className="card scroll-mt-6 space-y-4" aria-label="Your credits">
-      {paid && (
-        <p role="status" className={`rounded-lg px-3 py-2 text-sm font-medium ${landed ? 'bg-[var(--ok-bg)] text-[var(--ok-fg)]' : 'bg-[var(--subtle)]'}`}>
-          {!landed
-            ? slow
-              ? 'Payment received. Your credits are taking longer than usual to update: reload this page in a minute.'
-              : 'Payment received. Adding your credits…'
-            : `Top-up added. You have ${credits(billing.leftUsd)} credits left.`}
-        </p>
-      )}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 flex-1">
-          <p className="label">Your credits</p>
-          <p className="muted text-[13px]">
-            {`${credits(billing.monthlyUsd)} credits a month${billing.extraUsd > 0 ? ` + ${credits(billing.extraUsd)} from top-ups` : ''}`}
-            {billing.workspaces?.max != null
-              ? ` · ${billing.workspaces.count} of ${billing.workspaces.max} workspaces`
-              : ''}
-          </p>
-        </div>
-        <div className="shrink-0 sm:text-right">
-          <p className="label">Balance</p>
-          <p className="text-xl font-semibold">{credits(billing.leftUsd)}</p>
-          <p className="muted text-[13px]">credits left · {pct}% used</p>
-        </div>
-      </div>
-      <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Credits used this month" className="h-2 w-full overflow-hidden rounded-full bg-[var(--subtle)]">
-        <div className={`h-full rounded-full ${meterColor(pct)}`} style={{ width: `${pct}%` }} />
-      </div>
-
-      {prices.topups && Object.keys(prices.topups).length > 0 && (
-        <div className="space-y-2">
-          <p className="text-sm font-medium">Top up credits</p>
-          <p className="muted text-[13px]">Used after the month&apos;s credits; whatever&apos;s left carries over.</p>
-          <div className="flex flex-wrap gap-2">
-            {Object.entries(prices.topups)
-              .sort(([a], [b]) => Number(a) - Number(b))
-              .map(([usd, priceId]) => (
-                <button key={priceId} type="button" disabled={!paddle} title={paddle ? undefined : PADDLE_LOADING} onClick={() => checkout(priceId, 'topup')} className="btn">
-                  {credits(Number(usd))} credits · {packPrice(usd)}
-                </button>
-              ))}
-          </div>
-        </div>
-      )}
-
-    </section>
-  );
-}
-
 /** Team checkout for a company: Paddle bills the company (`billingAccountId`), not the buyer. */
 export function useTeamCheckout(billing: BillingView, me: { id: string; email?: string }) {
   const paddle = usePaddle(billing.paddle);
@@ -142,17 +57,4 @@ export function useTeamCheckout(billing: BillingView, me: { id: string; email?: 
     </label>
   );
   return { paddle, seats, buy, seatsField };
-}
-
-/** Paddle's webhook usually lands a moment after its checkout sends you back: refresh the page until `landed`; true once it gives up after a minute. */
-function useRefreshUntil(landed: boolean): boolean {
-  const router = useRouter();
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    if (landed) return;
-    const tick = setInterval(() => document.hidden || router.refresh(), 2000);
-    const giveUp = setTimeout(() => (clearInterval(tick), setSlow(true)), 60_000);
-    return () => (clearInterval(tick), clearTimeout(giveUp));
-  }, [landed, router]);
-  return slow;
 }

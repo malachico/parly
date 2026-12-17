@@ -373,8 +373,8 @@ export function llmRouter(
         return;
       }
       await Promise.all([
-        meter.add(who.payerId, cost, { id: who.agentId, usage }, undefined, { personId: who.personId }),
-        turn ? meter.store.addTurnSpend(who.agentId, turn, cost) : undefined,
+        meter.add(who.payerId, cost, { id: who.agentId, usage }),
+        turn ? meter.store.addTurnSpend(who.agentId, turn, markedUpMicros(cost)) : undefined,
       ]);
     };
     const started = Date.now();

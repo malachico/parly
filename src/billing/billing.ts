@@ -78,8 +78,8 @@ export class Billing {
   constructor(
     db: Database,
     readonly paddle?: PaddleOptions,
-    /** Seat plans on (registry.plans): a top-up for a workspace is that workspace's own (spent past its monthly credits), not a company pool's. */
-    private readonly plans = false,
+    /** A person's home workspace id (registry.homeWorkspace): where a top-up that names no workspace lands. */
+    private readonly homeOf?: (personId: string) => Promise<string | undefined>,
   ) {
     this.store = new BillingStore(db);
     this.fetchImpl = paddle?.fetchImpl ?? fetch;
@@ -138,28 +138,6 @@ export class Billing {
   async disableVoucher(codeInput: unknown, adminId: string): Promise<void> {
     const res = await this.store.disableVoucher(voucherCode(codeInput), adminId);
     if (res === 'not_found') throw new HubError('not_found', 'Invalid voucher code');
-  }
-
-  async redeemVoucher(ownerId: string, codeInput: unknown): Promise<{ creditsAdded: number; extraCredits: number }> {
-    const res = await this.store.redeemVoucher(ownerId, voucherCode(codeInput));
-    switch (res.outcome) {
-      case 'not_found':
-        throw new HubError('not_found', 'Invalid voucher code');
-      case 'already_used':
-        throw new HubError('conflict', 'You have already used this voucher');
-      case 'disabled':
-        throw new HubError('conflict', 'This voucher has been disabled');
-      case 'expired':
-        throw new HubError('invalid', 'This voucher has expired');
-      case 'usage_limit':
-        throw new HubError('conflict', 'This voucher has reached its usage limit');
-      case 'overflow':
-        throw new HubError('invalid', 'Credit balance would exceed its supported limit');
-      case 'workspace_only':
-        throw new HubError('invalid', "This voucher gives a workspace free months; it can't be added to a personal balance.");
-      case 'ok':
-        return { creditsAdded: res.creditsAdded, extraCredits: res.extraCredits };
-    }
   }
 
   /** A workspace owner redeems a voucher for the workspace (credits to its balance, or free months). */
@@ -375,8 +353,10 @@ export class Billing {
       // Bigger packs grant more credit than they charge, so a refund scales by granted/charged (refunds arrive as money).
       const charged = Number(d.details?.totals?.subtotal) * CREDIT_MICROS;
       const scale = charged > 0 ? micros / charged : 1;
-      const wsPayer = !!pool && this.plans;
-      return this.store.handleTopupTransaction(event.event_id, event.event_type, ownerId, d.id, pool ? undefined : d.customer_id, micros, now, scale, wsPayer);
+      // Money only lands on a workspace: a personal (or legacy) top-up goes to the payer's home workspace.
+      const target = pool ?? (ownerId && ((await this.store.isWorkspace(ownerId)) ? ownerId : await this.homeOf?.(ownerId)));
+      if (!target) console.error(`[billing] top-up ${d.id} ($${usd}) by ${ownerId ?? d.customer_id ?? 'unknown'} has no workspace to credit: refund it by hand in Paddle`);
+      return this.store.handleTopupTransaction(event.event_id, event.event_type, target || undefined, d.id, micros, now, scale);
     }
     if (event.event_type === 'adjustment.updated' || event.event_type === 'adjustment.created') {
       // ponytail: derive refund cents from Paddle's adjustment totals.subtotal or items[].amount (before tax)

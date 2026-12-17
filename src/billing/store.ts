@@ -128,8 +128,6 @@ export function periodOfWs(billing: Pick<WorkspaceBilling, 'plan' | 'anchorAt'> 
   if (start > at) start = startIn(at.getUTCFullYear(), at.getUTCMonth() - 1);
   return start.toISOString().slice(0, 10);
 }
-const REFERRAL_CREDITS = 100;
-const REFERRALS_MAX = 10;
 export const AI_MARKUP = 2;
 /** What a model call that cost us `cost` micro-dollars costs its payer, in micro-dollars. */
 export const markedUpMicros = (cost: number) => Math.ceil(Math.max(0, cost) * AI_MARKUP);
@@ -210,42 +208,6 @@ export class BillingStore {
     });
   }
 
-  async redeemVoucher(
-    ownerId: string,
-    code: string,
-  ): Promise<
-    | { outcome: 'ok'; creditsAdded: number; extraCredits: number }
-    | { outcome: 'not_found' }
-    | { outcome: 'already_used' }
-    | { outcome: 'disabled' }
-    | { outcome: 'expired' }
-    | { outcome: 'usage_limit' }
-    | { outcome: 'overflow' }
-    | { outcome: 'workspace_only' }
-  > {
-    const ref = this.db.collection(VOUCHERS).doc(code);
-    const redemption = ref.collection('redemptions').doc(ownerId);
-    const billingRef = this.col().doc(ownerId);
-    return this.db.runTransaction(async (tx) => {
-      const [voucherDoc, used, billingDoc] = await tx.getAll(ref, redemption, billingRef);
-      const voucher = voucherDoc!.data() as CreditVoucher | undefined;
-      if (!voucher) return { outcome: 'not_found' };
-      if (voucher.kind === 'comp') return { outcome: 'workspace_only' };
-      if (used!.exists) return { outcome: 'already_used' };
-      if (!voucher.active) return { outcome: 'disabled' };
-      const now = new Date().toISOString();
-      if (now >= voucher.redeemBefore) return { outcome: 'expired' };
-      if (voucher.usedCount >= voucher.maxUses) return { outcome: 'usage_limit' };
-      const billing = billingDoc!.data() as BillingRecord | undefined;
-      const extraMicros = (billing?.extraMicros ?? 0) + voucher.credits * CREDIT_MICROS;
-      if (!Number.isSafeInteger(extraMicros) || extraMicros < 0) return { outcome: 'overflow' };
-      tx.create(redemption, { credits: voucher.credits, micros: voucher.credits * CREDIT_MICROS, redeemedAt: now });
-      tx.update(ref, { usedCount: voucher.usedCount + 1 });
-      tx.set(billingRef, { ownerId, plan: billing?.plan ?? 'free', extraMicros, updatedAt: now }, { merge: true });
-      return { outcome: 'ok', creditsAdded: voucher.credits, extraCredits: extraMicros / CREDIT_MICROS };
-    });
-  }
-
   // ---- Paddle webhook transactions --------------------------------------------------------------
 
   /** One webhook event in a transaction, at most once: 'seen' if its id was already recorded, else `body`, whose `done` records it. */
@@ -265,38 +227,22 @@ export class BillingStore {
     });
   }
 
+  /** A top-up for workspace `ownerId` (the caller checked it is one): adds to its `topupMicros`, spent past its monthly credits. */
   async handleTopupTransaction(
     eventId: string,
     eventType: string,
     ownerId: string | undefined,
     transactionId: string | undefined,
-    customerId: string | undefined,
     micros: number,
     now: string,
     scale = 1,
-    /** Seat plans: `ownerId` is a workspace paying for itself; with no billing record yet, this top-up makes one (`kind: 'workspace'`). */
-    wsPayer = false,
   ): Promise<'done' | 'seen' | 'ignored'> {
     return this.onEvent(eventId, eventType, now, async (tx, done) => {
       if (!ownerId || !micros) return done('ignored');
       const ref = this.col().doc(ownerId);
-      const current = (await tx.get(ref)).data() as BillingRecord | undefined;
+      const current = (await tx.get(ref)).data() as WorkspaceBilling | undefined;
       if (transactionId) tx.set(this.db.collection(EVENTS).doc(`topup_${transactionId}`), { ownerId, micros, scale, at: now });
-      // Seat plans §6: a workspace's top-up spends past its monthly credits, Free or paid.
-      const ws = (current as unknown as WorkspaceBilling | undefined)?.kind === 'workspace' || (wsPayer && !current); // no record yet: a legacy pool without `kind` stays a pool
-      const field = ws ? 'topupMicros' : 'extraMicros';
-      tx.set(
-        ref,
-        {
-          ownerId,
-          ...(ws && !current ? { kind: 'workspace' } : {}),
-          [field]: FieldValue.increment(micros),
-          ...(current?.plan ? {} : { plan: 'free' }),
-          ...(customerId ? { paddleCustomerId: customerId } : {}),
-          updatedAt: now,
-        },
-        { merge: true },
-      );
+      tx.set(ref, { ownerId, kind: 'workspace', topupMicros: FieldValue.increment(micros), ...(current?.plan ? {} : { plan: 'free' }), updatedAt: now }, { merge: true });
       return done('done');
     });
   }
@@ -1180,29 +1126,10 @@ export class BillingStore {
       const mark = (await tx.get(markRef)).data() as { ownerId: string; micros: number; fromExtra: number; period: string; refunded?: boolean } | undefined;
       if (!mark || mark.refunded) return;
       tx.set(this.db.collection(USAGE).doc(`${mark.ownerId}_${mark.period}`), { micros: FieldValue.increment(-mark.micros), ...(mark.fromExtra ? { extraSpentMicros: FieldValue.increment(-mark.fromExtra) } : {}) }, { merge: true });
-      if (mark.fromExtra) tx.set(this.col().doc(mark.ownerId), { extraMicros: FieldValue.increment(mark.fromExtra) }, { merge: true });
+      // ponytail: legacy personal extraMicros debits aren't restored; PR 2 moves those balances to workspaces.
       tx.update(markRef, { refunded: true, refundedAt: new Date().toISOString() });
     });
   }
-
-  // ---- referral transactions --------------------------------------------------
-
-  async rewardReferral(ownerId: string): Promise<void> {
-    const personRef = this.db.collection('agents').doc(ownerId);
-    const credits = REFERRAL_CREDITS * CREDIT_MICROS;
-    await this.db.runTransaction(async (tx) => {
-      const person = (await tx.get(personRef)).data() as { referredBy?: string; referralRewarded?: boolean } | undefined;
-      if (!person?.referredBy || person.referralRewarded) return;
-      const referrerRef = this.col().doc(person.referredBy);
-      const referrer = (await tx.get(referrerRef)).data() as BillingRecord | undefined;
-      const now = new Date().toISOString();
-      tx.update(personRef, { referralRewarded: true });
-      tx.set(this.col().doc(ownerId), { ownerId, extraMicros: FieldValue.increment(credits), updatedAt: now }, { merge: true });
-      if ((referrer?.referrals ?? 0) < REFERRALS_MAX)
-        tx.set(referrerRef, { ownerId: person.referredBy, referrals: FieldValue.increment(1), extraMicros: FieldValue.increment(credits), updatedAt: now }, { merge: true });
-    });
-  }
-
 }
 
 /** The fields that make a workspace comp (paid seats and limits, nothing billed), ending at `compUntil` (unset: never). */

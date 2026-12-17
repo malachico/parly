@@ -33,16 +33,6 @@ export async function disableCreditVoucher(code: string): Promise<VoucherResult>
   }
 }
 
-export async function redeemCreditVoucher(form: FormData): Promise<VoucherResult> {
-  try {
-    const result = await hub<{ creditsAdded: number }>('/me/vouchers/redeem', { method: 'POST', body: { code: field(form, 'code') } });
-    revalidatePath('/billing');
-    return { ok: true, message: `+${result.creditsAdded.toLocaleString()} credits added to your balance.` };
-  } catch (err) {
-    return { ok: false, error: err instanceof HubError ? err.message : 'Unable to apply the voucher. Please try again.' };
-  }
-}
-
 export async function redeemWorkspaceVoucher(workspaceId: string, form: FormData): Promise<VoucherResult> {
   try {
     const r = await hub<{ kind: 'credits'; creditsAdded: number } | { kind: 'comp'; months: number; compUntil: string }>(`/workspaces/${encodeURIComponent(workspaceId)}/voucher`, {
@@ -61,10 +51,4 @@ export async function redeemWorkspaceVoucher(workspaceId: string, form: FormData
   } catch (err) {
     return { ok: false, error: err instanceof HubError ? err.message : 'Unable to apply the voucher. Please try again.' };
   }
-}
-
-/** The single /billing voucher field: target is "me" or an owned workspace id. */
-export async function redeemVoucher(form: FormData): Promise<VoucherResult> {
-  const target = field(form, 'target');
-  return !target || target === 'me' ? redeemCreditVoucher(form) : redeemWorkspaceVoucher(target, form);
 }

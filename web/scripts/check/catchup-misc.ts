@@ -38,14 +38,14 @@ assert.match(voucherCreateHtml, /Redeem by \(end of day UTC, optional\)/);
 assert.match(voucherCreateHtml, /100 credits = \$1 of usage/);
 assert.match(voucherCreateHtml, /Maximum uses/);
 const applied = async () => ({ ok: true as const, message: 'Applied' });
-const voucherRedeemHtml = renderToStaticMarkup(createElement(UseVoucherCard, { action: applied, targets: [{ id: 'me', name: 'Your account' }] }));
+const voucherRedeemHtml = renderToStaticMarkup(createElement(UseVoucherCard, { action: applied, targets: [{ id: 'ws1', name: 'Acme' }] }));
 assert.match(voucherRedeemHtml, /Use a voucher/);
 assert.match(voucherRedeemHtml, /<details id="voucher"[^>]*><summary/); // collapsed by default
 assert.doesNotMatch(voucherRedeemHtml, /<details[^>]* open/);
 assert.match(voucherRedeemHtml, /name="code"/);
-assert.match(voucherRedeemHtml, /type="hidden" name="target" value="me"/); // one target: no picker
+assert.match(voucherRedeemHtml, /type="hidden" name="target" value="ws1"/); // one target: no picker
 assert.doesNotMatch(voucherRedeemHtml, /<select|name="(?:credits|ownerId|maxUses)"/);
-const voucherPickHtml = renderToStaticMarkup(createElement(UseVoucherCard, { action: applied, targets: [{ id: 'ws1', name: 'Acme' }, { id: 'me', name: 'Your account' }] }));
+const voucherPickHtml = renderToStaticMarkup(createElement(UseVoucherCard, { action: applied, targets: [{ id: 'ws1', name: 'Acme' }, { id: 'ws2', name: 'Beta' }] }));
 assert.match(voucherPickHtml, /Apply to/);
 assert.match(voucherPickHtml, /<select[^>]*name="target"/);
 assert.match(voucherPickHtml, /<option value="ws1" selected="">Acme<\/option>/);

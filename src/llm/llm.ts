@@ -200,32 +200,15 @@ export class LlmMeter {
    * A model call on its owner's credits (AI_MARKUP times what it cost us) and, with `agent`, its tokens on that agent's
    * month too (`micros` charged, `costMicros` ours).
    */
-  private readonly referralChecked = new Set<string>();
-
-  /** A referred person's first agent answer: both get REFERRAL_CREDITS, the one who brought them for up to REFERRALS_MAX friends. Once. */
-  async rewardReferral(ownerId: string): Promise<void> {
-    if (this.referralChecked.has(ownerId)) return;
-    await this.store.rewardReferral(ownerId);
-    // Checked only once it went through: a failed attempt is tried again with the next answer (the flag keeps it once).
-    this.referralChecked.add(ownerId);
-  }
-
   async add(
     ownerId: string,
     cost: number,
     agent?: MeterAgent,
     period = periodOf(),
-    /** personId: the human behind the call, when the payer is someone else (a workspace) — referrals reward them. */
-    opts?: { personId?: string },
   ): Promise<void> {
     const micros = markedUpMicros(cost);
     const updatedAt = new Date().toISOString();
     const writes: Promise<unknown>[] = [];
-    // An agent answering its owner is when a referral counts (a real person, using Parly).
-    if (agent) {
-      const person = opts?.personId ?? ownerId;
-      writes.push(this.rewardReferral(person).catch((err) => console.error(`referral of ${person}`, err)));
-    }
     if (micros > 0) writes.push(this.spend(ownerId, micros, period, updatedAt));
     if (agent) {
       writes.push(this.store.recordAgentUsage(agent.id, ownerId, period, micros, cost, agent.usage, updatedAt, agent));

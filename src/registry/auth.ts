@@ -82,8 +82,8 @@ export async function signInWithGoogle(
   const profile = await registry.verifyGoogle(String(idToken ?? ''));
   const { agent, created } = await registry.personFor(profile, clientIp);
   const token = await newSession(registry, agent);
-  await applyInvites(registry, agent, created);
-  await applyDomainJoins(registry, agent, created);
+  await applyInvites(registry, agent);
+  await applyDomainJoins(registry, agent);
   await registry.ensureHomeWorkspace(agent);
   return { agent, token, created };
 }
@@ -129,7 +129,7 @@ export async function signInWithPassword(registry: Registry, rawEmail: string, p
   const agent = await registry.authStore.findBy('email', email);
   const ok = await verifyPassword(String(password ?? ''), agent?.kind === 'human' ? agent.passwordHash : undefined);
   if (!agent || !ok) throw new HubError('unauthorized', 'Wrong email or password');
-  await onboardPasswordPerson(registry, agent, false);
+  await onboardPasswordPerson(registry, agent);
   return { agent, token: await newSession(registry, agent), created: false };
 }
 
@@ -233,7 +233,7 @@ async function createPasswordPerson(registry: Registry, email: string, name: str
   // The account exists from here (it can sign in); onboarding below that fails is finished at the next sign-in.
   await registry.authStore.update(agent.id, { email, passwordHash: agent.passwordHash });
   try {
-    await onboardPasswordPerson(registry, agent, true);
+    await onboardPasswordPerson(registry, agent);
     return { agent, token: await newSession(registry, agent), created: true };
   } catch (err) {
     throw Object.assign(err as object, { accountCommitted: true });
@@ -241,8 +241,8 @@ async function createPasswordPerson(registry: Registry, email: string, name: str
 }
 
 /** What every sign-in makes sure of (as Google sign-in does): a home workspace. Workspace invites and domain joins need Google. */
-async function onboardPasswordPerson(registry: Registry, agent: AgentRecord, created = false): Promise<void> {
-  await applyInvites(registry, agent, created);
+async function onboardPasswordPerson(registry: Registry, agent: AgentRecord): Promise<void> {
+  await applyInvites(registry, agent);
   await registry.ensureHomeWorkspace(agent);
 }
 
@@ -294,13 +294,12 @@ export async function rotateToken(registry: Registry, agent: AgentRecord): Promi
 }
 
 /** Joins every workspace with a live invite for the agent's email, then deletes those invites. Google accounts only: a password account's email is unproven. */
-async function applyInvites(registry: Registry, agent: AgentRecord, created = false): Promise<void> {
+async function applyInvites(registry: Registry, agent: AgentRecord): Promise<void> {
   if (!agent.email || !agent.googleSub) return;
   const invites = await registry.authStore.invitesFor(agent.email);
   if (invites.length === 0) return;
   const now = Date.now();
   const live = invites.map(([, i]) => i).filter((i) => toMillis(i.expiresAt) > now);
-  live.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const mine = new Set(agent.workspaces ?? []);
   let workspaceIds = [...new Set(live.map((i) => i.workspaceId))].filter((id) => !mine.has(id));
   if (registry.plans && workspaceIds.length) {
@@ -316,15 +315,8 @@ async function applyInvites(registry: Registry, agent: AgentRecord, created = fa
     workspaceIds = workspaceIds.filter((id) => joinable.has(id));
   }
   const accepted = new Set([...workspaceIds, ...mine]);
-  // Someone new who came by an invite: the first inviter is who brought them (referral credits, see LlmMeter).
-  const first = live[0];
-  let referredBy: string | undefined;
-  if (created && first?.invitedBy && first.invitedBy !== agent.id && !agent.referredBy) {
-    referredBy = first.invitedBy;
-    agent.referredBy = first.invitedBy;
-  }
   const done = invites.filter(([, i]) => toMillis(i.expiresAt) <= now || accepted.has(i.workspaceId)).map(([id]) => id);
-  await registry.authStore.acceptInvites(agent.id, workspaceIds, referredBy, done);
+  await registry.authStore.acceptInvites(agent.id, workspaceIds, done);
   agent.workspaces = [...new Set([...(agent.workspaces ?? []), ...workspaceIds])];
 }
 
@@ -345,7 +337,7 @@ async function notifyDomainFull(registry: Registry, ws: WorkspaceRecord, person:
 }
 
 /** Joins every workspace that takes the agent's email domain (never a public mail provider). Idempotent; runs on every sign-in. */
-async function applyDomainJoins(registry: Registry, agent: AgentRecord, created = false): Promise<void> {
+async function applyDomainJoins(registry: Registry, agent: AgentRecord): Promise<void> {
   if (!agent.email || !agent.googleSub) return;
   const domain = domainOf(agent.email);
   if (!domain || FREE_MAIL_DOMAINS.has(domain)) return;
@@ -355,19 +347,16 @@ async function applyDomainJoins(registry: Registry, agent: AgentRecord, created 
     if (ws.archived || (agent.workspaces ?? []).includes(ws.id) || (ws.bannedAgents ?? []).includes(agent.id)) continue;
     // ponytail: one owner read per matching workspace; few workspaces share a domain.
     if (!(await registryWorkspaces.verifiedOwnerDomains(registry, ws)).has(domain)) continue;
-    // Seat check, membership and referral commit together, so concurrent joins can't overshoot the cap.
-    const refer = created && ws.ownerId && ws.ownerId !== agent.id && !agent.referredBy ? { referredBy: ws.ownerId } : {};
+    // Seat check and membership commit together, so concurrent joins can't overshoot the cap.
     try {
       await registryWorkspaces.addWithRoom(registry, [ws], agent, undefined, async (tx) => {
         await registry.workspaceStore.addAgentToWorkspace(agent.id, ws.id, false, tx);
-        if (refer.referredBy) await registry.agentStore.update(agent.id, refer, tx);
       });
     } catch (e) {
       if (!(e instanceof PlanLimitError)) throw e;
       if (registry.plans && e.info.limit === 'participants') await notifyDomainFull(registry, ws, agent, e.info.max);
       continue; // A full workspace is skipped (with seat plans, its owners hear about it once).
     }
-    if (refer.referredBy) agent.referredBy = refer.referredBy;
     agent.workspaces = [...(agent.workspaces ?? []), ws.id];
   }
 }

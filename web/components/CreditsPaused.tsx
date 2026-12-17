@@ -11,11 +11,6 @@ export async function CreditsPaused({ what }: { what: string }) {
       <Link href="/billing" className="font-semibold underline">
         Add credits
       </Link>
-      {(billing.referrals ?? 0) < 10 && (
-        <Link href="/billing#invite" className="font-semibold underline">
-          or invite a teammate (+100 credits)
-        </Link>
-      )}
     </p>
   );
 }

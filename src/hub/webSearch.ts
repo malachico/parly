@@ -54,7 +54,7 @@ export function makeWebSearch(opts: {
       if (out.usage) {
         const cost = costMicros(opts.prices, out.usage) + GROUNDING_FEE_MICROS;
         const usage = { id: billing.agentId, usage: out.usage };
-        await (billing.wsId ? opts.meter.addWs(billing.wsId, cost, usage) : opts.meter.add(billing.payer, cost, usage, undefined, billing.meterOpts)).catch((err) => console.error('web_search meter', err));
+        await (billing.wsId ? opts.meter.addWs(billing.wsId, cost, usage) : opts.meter.add(billing.payer, cost, usage)).catch((err) => console.error('web_search meter', err));
       }
       const text = out.text.trim();
       if (!text) return { ok: false, error: 'web_search found nothing' };

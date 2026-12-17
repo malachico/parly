@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { verifyPaddleSignature, limitsOf } from '../src/billing/billing.js';
+import type { WorkspaceBilling } from '../src/billing/store.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
 const SECRET = 'pdl_ntfset_test';
@@ -66,23 +67,19 @@ describe('plans', () => {
       expect(await hub.llm.limits(person.id)).toMatchObject({ plan: 'pro', monthlyMicros: 15_000_000, maxWorkspaces: 10, maxParticipants: 50 });
       await hub.createCloudAgent(person, { name: 'D' });
 
-      // A $10 top-up (one pack, 1,000 credits): spent only once the month's 1,500 credits are. Model calls cost twice ours.
+      // A top-up without a workspace goes to the payer's oldest owned workspace, never their personal balance.
+      const home = await hub.registry.createWorkspace(person, 'home');
+      expect((await hub.registry.homeWorkspace(person.id))?.id).toBe(home.id);
       await post({ event_id: 'evt_2', event_type: 'transaction.completed', data: { id: 'txn_1', customer_id: 'ctm_1', custom_data: { ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] } });
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
-      // A workspace top-up (its owner buys with billingAccountId) credits the workspace's own record (topupMicros), not the buyer's.
+      expect(await hub.billing.get(home.id)).toMatchObject({ kind: 'workspace', topupMicros: 10_000_000 });
+      expect((await hub.llm.limits(person.id)).extraMicros ?? 0).toBe(0);
+      // A workspace top-up (its owner buys with billingAccountId) credits that workspace, not the home one.
       const pool = await hub.registry.createWorkspace(person, 'pool-co');
       await post({ event_id: 'evt_pool', event_type: 'transaction.completed', data: { id: 'txn_pool', customer_id: 'ctm_1', custom_data: { billingAccountId: pool.id, ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] } });
       expect(await hub.billing.get(pool.id)).toMatchObject({ topupMicros: 10_000_000 });
       expect((await hub.billing.get(pool.id))?.paddleCustomerId).toBeUndefined();
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
-      await hub.llm.add(person.id, 6_000_000); // 12 of the month
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
-      await hub.llm.add(person.id, 2_000_000); // 3 more of the month, then 1 of the top-up
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(9_000_000);
-      await hub.llm.charge(person.id, 300); // an app action or event costs credits too: 3 more of the top-up
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(6_000_000);
-      expect(await hub.llm.used(person.id)).toBeCloseTo(19 / 25);
-      expect(await hub.llm.balance(person.id)).toEqual({ spentMicros: 19_000_000, capMicros: 25_000_000 }); // 600 credits left
+      expect(((await hub.billing.get(home.id)) as WorkspaceBilling | undefined)?.topupMicros).toBe(10_000_000);
+      expect((await hub.llm.limits(person.id)).extraMicros ?? 0).toBe(0);
 
       // Malformed JSON with a valid signature returns 400 (not 500).
       const badJson = '{not-json';
@@ -109,14 +106,52 @@ describe('Paddle webhook edge cases', () => {
     };
     try {
       const person = await testPerson(hub.registry, 'Resubscriber');
+      const home = await hub.registry.createWorkspace(person, 'home');
       // The same top-up delivered three times at once is credited exactly once.
       const topup = { event_id: 'e5', event_type: 'transaction.completed', data: { id: 'txn_9', customer_id: 'ctm_9', custom_data: { ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] } };
       const outcomes = await Promise.all([post(topup), post(topup), post(topup)].map(async (r) => ((await (await r).json()) as { outcome: string }).outcome));
       expect(outcomes.filter((o) => o === 'done')).toHaveLength(1);
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
+      expect(((await hub.billing.get(home.id)) as WorkspaceBilling | undefined)?.topupMicros).toBe(10_000_000);
     } finally {
       server.close();
     }
+  });
+
+  it('a top-up from someone who owns no workspace credits nothing', async () => {
+    const { app, hub } = createApp({ db: testDb(), config: testConfig({ paddle: PADDLE, cloudAgents: CLOUD }) });
+    const server = app.listen(0);
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/billing/paddle`;
+    const post = (event: object) => {
+      const body = JSON.stringify(event);
+      return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'paddle-signature': sign(body) }, body });
+    };
+    try {
+      const person = await testPerson(hub.registry, 'Homeless');
+      const other = await testPerson(hub.registry, 'Other');
+      const theirs = await hub.registry.createWorkspace(other, 'theirs');
+      await hub.registry.agentStore.update(person.id, { workspaces: [...(person.workspaces ?? []), theirs.id] });
+      expect(await hub.registry.homeWorkspace(person.id)).toBeNull();
+      const res = await post({ event_id: 'evt_nohome', event_type: 'transaction.completed', data: { id: 'txn_nohome', customer_id: 'ctm_x', custom_data: { ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] } });
+      expect(await res.json()).toMatchObject({ outcome: 'ignored' });
+      expect((await hub.llm.limits(person.id)).extraMicros ?? 0).toBe(0);
+      expect(((await hub.billing.get(theirs.id)) as WorkspaceBilling | undefined)?.topupMicros ?? 0).toBe(0);
+      expect(await hub.billing.get(person.id)).toBeFalsy();
+    } finally {
+      server.close();
+    }
+  });
+
+  it('homeWorkspace is the oldest active, non-room workspace the person owns', async () => {
+    const { hub } = createApp({ db: testDb(), config: testConfig({}) });
+    const person = await testPerson(hub.registry, 'Owner');
+    await hub.billing.setPlan(person.id, { plan: 'pro' });
+    const first = await hub.registry.createWorkspace(person, 'first');
+    const second = await hub.registry.createWorkspace(person, 'second');
+    expect((await hub.registry.homeWorkspace(person.id))?.id).toBe(first.id);
+    await hub.registry.workspaceStore.updateRoom(first.id, () => ({ goal: 'g', shared: 'c', sides: [] }));
+    expect((await hub.registry.homeWorkspace(person.id))?.id).toBe(second.id);
+    await hub.registry.workspaceStore.setWorkspaceArchived(second.id, true);
+    expect(await hub.registry.homeWorkspace(person.id)).toBeNull();
   });
 
   it('a Pro plan cancelled at period end is Free once the period is over, even without the final webhook', () => {
@@ -126,7 +161,7 @@ describe('Paddle webhook edge cases', () => {
     expect(limitsOf({ ...rec, cancelAtPeriodEnd: false }, 2_000_000, Date.parse('2026-01-02T00:00:00Z')).plan).toBe('pro');
   });
 
-  it('claws back top-up extraMicros on approved Paddle refund/chargeback adjustments and restores debitIfEnough charges via refund(key) once', async () => {
+  it('claws back the home workspace top-up on approved Paddle refund/chargeback adjustments', async () => {
     const { app, hub } = createApp({ db: testDb(), config: testConfig({ paddle: PADDLE, cloudAgents: CLOUD, llmMonthlyAllowanceUsd: 1 }) });
     const server = app.listen(0);
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/billing/paddle`;
@@ -136,34 +171,16 @@ describe('Paddle webhook edge cases', () => {
     };
     try {
       const person = await testPerson(hub.registry, 'Refunder');
+      const home = await hub.registry.createWorkspace(person, 'home');
+      const topup = async () => ((await hub.billing.get(home.id)) as WorkspaceBilling | undefined)?.topupMicros;
 
-      // Credit a $10 top-up (10_000_000 micros = 1,000 credits) on top of $1 monthly allowance (100 credits).
+      // A $10 top-up (1,000 credits) lands on the payer's home workspace.
       await post({
         event_id: 'adj_topup_1',
         event_type: 'transaction.completed',
         data: { id: 'txn_adj_1', customer_id: 'ctm_adj', custom_data: { ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] },
       });
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
-
-      // debitIfEnough spends monthly allowance first (100 credits), then top-ups (200 credits), idempotently per key.
-      expect(await hub.llm.debitIfEnough(person.id, 300, 'debit_1')).toBe(true);
-      expect(await hub.llm.debitIfEnough(person.id, 300, 'debit_1')).toBe(true); // repeat key is free
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(8_000_000);
-      expect(await hub.llm.balance(person.id)).toEqual({ spentMicros: 3_000_000, capMicros: 11_000_000 });
-
-      // Insufficient balance returns false without spending anything.
-      expect(await hub.llm.debitIfEnough(person.id, 900, 'debit_too_much')).toBe(false);
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(8_000_000);
-
-      // refund(key) restores both monthly usage and extraMicros once (idempotent on repeat).
-      await hub.llm.refund('debit_1');
-      await hub.llm.refund('debit_1');
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
-      expect(await hub.llm.balance(person.id)).toEqual({ spentMicros: 0, capMicros: 11_000_000 });
-
-      // Spend 400 credits (100 monthly + 300 extra -> 7_000_000 extraMicros remaining) before a Paddle refund adjustment.
-      expect(await hub.llm.debitIfEnough(person.id, 400, 'debit_2')).toBe(true);
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(7_000_000);
+      expect(await topup()).toBe(10_000_000);
 
       // Pending adjustment is ignored; approved adjustment resolves owner via customer_id (when custom_data and subscription_id are absent) and claws back once per adjustment ID.
       const paddleAdjustmentItem = {
@@ -191,15 +208,15 @@ describe('Paddle webhook edge cases', () => {
           })
         ).json(),
       ).toMatchObject({ outcome: 'ignored' });
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(7_000_000);
+      expect(await topup()).toBe(10_000_000);
 
-      // Add a second $10 top-up so balance is 17_000_000 before the $10 refund adjustment.
+      // Add a second $10 top-up so balance is 20_000_000 before the $10 refund adjustment.
       await post({
         event_id: 'adj_topup_2',
         event_type: 'transaction.completed',
         data: { id: 'txn_adj_2', customer_id: 'ctm_adj', custom_data: { ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] },
       });
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(17_000_000);
+      expect(await topup()).toBe(20_000_000);
 
       expect(
         await (
@@ -218,7 +235,7 @@ describe('Paddle webhook edge cases', () => {
           })
         ).json(),
       ).toMatchObject({ outcome: 'done' });
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(7_000_000);
+      expect(await topup()).toBe(10_000_000);
 
       // A subsequent adjustment.updated event for the same adjustment ID does not claw back a second time.
       expect(
@@ -238,9 +255,9 @@ describe('Paddle webhook edge cases', () => {
           })
         ).json(),
       ).toMatchObject({ outcome: 'ignored' });
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(7_000_000);
+      expect(await topup()).toBe(10_000_000);
 
-      // An approved refund on a transaction that isn't a top-up (e.g. a Pro subscription invoice) is ignored and leaves extraMicros untouched.
+      // An approved refund on a transaction that isn't a top-up (e.g. a Pro subscription invoice) is ignored and leaves the balance untouched.
       expect(
         await (
           await post({
@@ -258,7 +275,7 @@ describe('Paddle webhook edge cases', () => {
           })
         ).json(),
       ).toMatchObject({ outcome: 'ignored' });
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(7_000_000);
+      expect(await topup()).toBe(10_000_000);
 
       // A partial refund adjustment ($4.00 = 400 cents via items[].amount) claws back 4_000_000 micros.
       expect(
@@ -277,9 +294,9 @@ describe('Paddle webhook edge cases', () => {
           })
         ).json(),
       ).toMatchObject({ outcome: 'done' });
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(3_000_000);
+      expect(await topup()).toBe(6_000_000);
 
-      // A subsequent distinct chargeback adjustment claws back remaining extraMicros (capped at currentExtra).
+      // A subsequent distinct chargeback adjustment claws back only what txn_adj_2 still has recorded (6_000_000).
       expect(
         await (
           await post({
@@ -297,7 +314,8 @@ describe('Paddle webhook edge cases', () => {
           })
         ).json(),
       ).toMatchObject({ outcome: 'done' });
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(0);
+      expect(await topup()).toBe(0);
+      expect((await hub.llm.limits(person.id)).extraMicros ?? 0).toBe(0);
     } finally {
       server.close();
     }
@@ -326,7 +344,9 @@ describe('Paddle webhook edge cases', () => {
       });
     try {
       const person = await testPerson(hub.registry, 'TwoRefunds');
-      // Two $10 top-ups on distinct transactions -> 20_000_000 extraMicros. The second keeps the
+      const home = await hub.registry.createWorkspace(person, 'home');
+      const topup = async () => ((await hub.billing.get(home.id)) as WorkspaceBilling | undefined)?.topupMicros;
+      // Two $10 top-ups on distinct transactions -> 20_000_000 topupMicros. The second keeps the
       // live balance well above the per-refund clawback, so currentExtra never becomes the cap —
       // the per-transaction recorded top-up is what must bound the clawback.
       for (const txn of ['txn_two_a', 'txn_two_b']) {
@@ -336,15 +356,15 @@ describe('Paddle webhook edge cases', () => {
           data: { id: txn, customer_id: 'ctm_two', custom_data: { ownerId: person.id }, items: [{ price: { id: 'pri_t10' }, quantity: 1 }] },
         });
       }
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(20_000_000);
+      expect(await topup()).toBe(20_000_000);
 
       // Two distinct $6 refund adjustments both against txn_two_a (a $10 top-up). Together they must
       // claw back at most the $10 that transaction credited, not $6 twice against the full top-up.
       expect(await (await refund('adj_two_1', 'txn_two_a', '600')).json()).toMatchObject({ outcome: 'done' });
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(14_000_000);
+      expect(await topup()).toBe(14_000_000);
       expect(await (await refund('adj_two_2', 'txn_two_a', '600')).json()).toMatchObject({ outcome: 'done' });
       // Fix: second refund claws only the remaining $4 of txn_two_a -> 10_000_000. Bug clawed $6 again -> 8_000_000.
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(10_000_000);
+      expect(await topup()).toBe(10_000_000);
     } finally {
       server.close();
     }
@@ -360,20 +380,22 @@ describe('Paddle webhook edge cases', () => {
     };
     try {
       const person = await testPerson(hub.registry, 'PackRefund');
+      const home = await hub.registry.createWorkspace(person, 'home');
+      const topup = async () => ((await hub.billing.get(home.id)) as WorkspaceBilling | undefined)?.topupMicros;
       // 2,500 credits ($25 of credit) sold for $22.50.
       await post({
         event_id: 'evt_pack',
         event_type: 'transaction.completed',
         data: { id: 'txn_pack', customer_id: 'ctm_pack', custom_data: { ownerId: person.id }, items: [{ price: { id: 'pri_t25' }, quantity: 1 }], details: { totals: { subtotal: '2250' } } },
       });
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(25_000_000);
+      expect(await topup()).toBe(25_000_000);
       await post({
         event_id: 'evt_pack_refund',
         event_type: 'adjustment.created',
         data: { id: 'adj_pack', transaction_id: 'txn_pack', customer_id: 'ctm_pack', status: 'approved', action: 'refund', totals: { subtotal: '2250', tax: '0', total: '2250', currency_code: 'USD' } },
       });
       // Unscaled, this clawed back only $22.50 and left 250 credits behind.
-      expect((await hub.llm.limits(person.id)).extraMicros).toBe(0);
+      expect(await topup()).toBe(0);
     } finally {
       server.close();
     }

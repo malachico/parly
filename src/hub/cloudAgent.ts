@@ -360,7 +360,7 @@ export class CloudAgents {
       };
       return Object.keys(generationConfig).length ? { generationConfig } : {};
     };
-    const meterOpts = { personId: agent.ownerId ?? agent.payerId ?? agent.id }; // the referral goes to the person, even when a pool pays
+    const meterOpts = { personId: agent.ownerId ?? agent.payerId ?? agent.id }; // the stop text speaks to the person, even when a pool pays
     // Recheck between paid calls: a tool round may have spent the last credits.
     // Reused by run_tool within the round so a round checks the meter once before any new spend.
     let roundHasCredits: Promise<boolean> | undefined;
@@ -397,7 +397,7 @@ export class CloudAgents {
         runCostMicros += cost;
         modelCalls++;
         logAction({ kind: 'cloud', tool: 'model_call', ok: true, ms, detail: modelCallDetail(model, usage.usage, cost) });
-        return wsId ? this.opts.meter.addWs(wsId, cost, row) : this.opts.meter.add(payer, cost, row, undefined, meterOpts);
+        return wsId ? this.opts.meter.addWs(wsId, cost, row) : this.opts.meter.add(payer, cost, row);
       };
       if (!pending) return go();
       pending.push(go);

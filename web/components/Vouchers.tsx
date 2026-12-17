@@ -43,11 +43,11 @@ export function DisableVoucherButton({ action }: { action: () => Promise<Voucher
 
 export type VoucherTarget = { id: string; name: string };
 
-/** One voucher field for /billing. With several targets (your account plus owned workspaces) it asks where to apply; preselects the workspace in the URL hash. */
+/** One voucher field for /billing. With several owned workspaces it asks where to apply; preselects the workspace in the URL hash. */
 export function UseVoucherCard({ action, targets }: { action: (form: FormData) => Promise<VoucherResult>; targets: VoucherTarget[] }) {
   const [pending, start] = useTransition();
   const [result, setResult] = useState<VoucherResult>();
-  const [target, setTarget] = useState(targets[0]?.id ?? 'me');
+  const [target, setTarget] = useState(targets[0]?.id ?? '');
   const inputId = useId();
   const pickId = useId();
   useEffect(() => {
@@ -70,7 +70,7 @@ export function UseVoucherCard({ action, targets }: { action: (form: FormData) =
     <label className="block text-sm" htmlFor={inputId}>Voucher code</label>
     <div className="flex gap-2"><input id={inputId} disabled={pending} className="input min-w-0 flex-1" name="code" required minLength={2} maxLength={40} placeholder="Enter code" autoCapitalize="none" spellCheck={false} autoComplete="off" /><button type="submit" disabled={pending} className="btn-primary shrink-0">{pending ? 'Applying…' : 'Apply'}</button></div>
     <Result result={result} />
-    <p className="text-xs text-[var(--muted)]">{target === 'me' ? 'Adds credits to your account.' : 'Adds credits or free months to the workspace.'} Each voucher works once per account or workspace.</p>
+    <p className="text-xs text-[var(--muted)]">Adds credits or free months to the workspace. Each voucher works once per account or workspace.</p>
     </form>
   </details>;
 }

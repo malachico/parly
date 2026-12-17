@@ -26,7 +26,7 @@ describe('cloud turn billing boundary', () => {
   it("bills the agent's payer, never the relaying bot", async () => {
     const { cloud, meter } = setup();
     await cloud.answer(agent, message());
-    expect(meter.add).toHaveBeenCalledWith('owner', expect.any(Number), expect.any(Object), undefined, { personId: 'owner' });
+    expect(meter.add).toHaveBeenCalledWith('owner', expect.any(Number), expect.any(Object));
     expect(meter.used.mock.calls.every((args) => args[0] !== 'relaying-bot')).toBe(true);
   });
 
@@ -59,11 +59,11 @@ describe('cloud turn billing boundary', () => {
     expect(JSON.stringify(await cloud.answer(agent, message(false)))).toContain("Dana's Parly credits");
   });
 
-  it('bills the pool but rewards the referral to the person, and names the pool when it runs out', async () => {
+  it('bills the pool and names the pool when it runs out', async () => {
     const { cloud, meter, exhaust } = setup();
     meter.payerOf = async () => 'ws';
     await cloud.answer(agent, message(false));
-    expect(meter.add).toHaveBeenCalledWith('ws', expect.any(Number), expect.any(Object), undefined, { personId: 'owner' });
+    expect(meter.add).toHaveBeenCalledWith('ws', expect.any(Number), expect.any(Object));
     exhaust();
     cloud.parly!.name = (id) => payerName(id, { agent: async () => undefined, workspace: async (w) => (w === 'ws' ? { name: 'Acme' } : undefined) });
     expect(JSON.stringify(await cloud.answer(agent, message(false)))).toContain("Acme's Parly credits");

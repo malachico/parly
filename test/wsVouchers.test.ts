@@ -33,7 +33,7 @@ async function setup() {
     return res.json.code as string;
   };
   const redeem = (code: string, wsId = ws.id, token = ownerToken) => call(token, 'POST', `/workspaces/${wsId}/voucher`, { code });
-  return { db, hub, call, adminToken, ownerToken, ws, billing, make, redeem };
+  return { db, hub, hubUrl, call, adminToken, ownerToken, ws, billing, make, redeem };
 }
 
 describe('workspace vouchers', () => {
@@ -86,10 +86,10 @@ describe('workspace vouchers', () => {
     expect(await store.redeemWsVoucher(other.id, await make({ kind: 'comp', months: 1 }), new Date('2096-01-31T12:00:00.000Z'))).toMatchObject({ compUntil: '2096-02-29T12:00:00.000Z' });
   });
 
-  it('comp voucher is refused on a Paddle-paid or undated-comp workspace and by personal redeem', async () => {
-    const { db, hub, ws, call, ownerToken, make, redeem } = await setup();
+  it('comp voucher is refused on a Paddle-paid or undated-comp workspace; personal redeem is gone', async () => {
+    const { db, hub, hubUrl, ws, ownerToken, make, redeem } = await setup();
     const code = await make({ kind: 'comp', months: 1, maxUses: 5 });
-    expect((await call(ownerToken, 'POST', '/me/vouchers/redeem', { code })).status).toBe(400);
+    expect((await fetch(`${hubUrl}/me/vouchers/redeem`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ownerToken}` }, body: JSON.stringify({ code }) })).status).toBe(404);
     await db.collection('billing').doc(ws.id).set({ kind: 'workspace', plan: 'paid', paddleSubscriptionId: 'sub_1' });
     const paid = await redeem(code);
     expect(paid.status).toBe(409);

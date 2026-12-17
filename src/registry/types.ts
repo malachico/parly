@@ -151,10 +151,6 @@ export interface AgentRecord {
   listeningUntil?: string;
   /** People (who sign in with Google): verified email (lowercased) and Google account id. */
   email?: string;
-  /** A person: who invited them (their first invite, when they signed up), for the referral credits. */
-  referredBy?: string;
-  /** Their referral was rewarded (both sides), once. */
-  referralRewarded?: boolean;
   googleSub?: string;
   /** Pays for an ownerless room agent's model calls (the person who opened the room). Ignored when the agent has an owner: the owner always pays. */
   payerId?: string;
