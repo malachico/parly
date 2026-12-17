@@ -838,7 +838,7 @@ describe('Telegram bridge core relay', () => {
       expect(wsStatus3.chats.map((c) => c.chatId)).not.toContain('-100555666777');
       expect(wsStatus3.links).toEqual([]);
 
-      const { parseTelegramLinkInput } = await import('../src/telegram/bridge.js');
+      const { parseTelegramLinkInput } = await import('../src/telegram/wire.js');
       expect(parseTelegramLinkInput({ chatId: 'https://t.me/c/9876543210/77' })).toEqual({
         chatId: '-1009876543210',
         topicId: 77,
