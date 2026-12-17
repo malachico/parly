@@ -435,6 +435,7 @@ export class MongoTransaction extends MongoWrites {
 export class MongoDatabase {
   private initialized?: Promise<void>;
   ready() {
+    if (!this.buildIndexes) return Promise.resolve();
     return this.initialized ??= ensureIndexes(this.mongoDb).catch((error) => { this.initialized = undefined; throw error; });
   }
   async execute<T>(fn: () => Promise<T>): Promise<T> {
@@ -473,7 +474,7 @@ export class MongoDatabase {
       throw error;
     }
   }
-  constructor(private readonly pool: Pool, private readonly dbName: string) {}
+  constructor(private readonly pool: Pool, private readonly dbName: string, private readonly buildIndexes = true) {}
   get client() { return this.pool.client; }
   get mongoDb() { return this.client.db(this.dbName); }
   /**
@@ -695,8 +696,11 @@ async function ensureIndexes(db: Db): Promise<void> {
 type Pool = { uri: string; users: number; client: MongoClient; make: () => MongoClient; closed?: boolean };
 const clients = new Map<string, Pool>();
 
-/** The document-store client over MongoDB. One connection pool per URI per process. */
-export function createMongoDb(uri: string, dbName = 'parly'): MongoDatabase {
+/**
+ * The document-store client over MongoDB. One connection pool per URI per process.
+ * `buildIndexes: false` is for read-only runs: building a missing index is a write.
+ */
+export function createMongoDb(uri: string, dbName = 'parly', { buildIndexes = true } = {}): MongoDatabase {
   let pool = clients.get(uri);
   if (!pool) {
     try {
@@ -725,5 +729,5 @@ export function createMongoDb(uri: string, dbName = 'parly'): MongoDatabase {
     clients.set(uri, pool);
   }
   pool.users++;
-  return new MongoDatabase(pool, dbName);
+  return new MongoDatabase(pool, dbName, buildIndexes);
 }
