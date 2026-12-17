@@ -73,6 +73,7 @@ describe('app runs on seat plans', () => {
     expect(await run()).toMatchObject({ ok: false, error: expect.stringMatching(/Apps run in a channel/) });
     expect(spend).not.toHaveBeenCalled();
 
+    await hub.registry.addToWorkspace(person, ws.id, agent.id);
     await db.collection('conversations').doc(dmKey(person.id, agent.id)).set({ billingWsId: ws.id }, { merge: true });
     expect(await run()).toMatchObject({ ok: true });
     expect(spend).toHaveBeenCalledWith(ws.id, CREDIT_MICROS / 10, undefined, undefined, agent.id);

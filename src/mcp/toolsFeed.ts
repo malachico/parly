@@ -1,12 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { dmKey } from '../chat/chat.js';
+import { billingWorkspace } from '../hub/hubApps.js';
 import { HubError } from '../lib/errors.js';
-import type { ToolDeps } from './server.js';
+import type { ToolDeps, Turn } from './server.js';
 
-type FeedToolDeps = ToolDeps & { scope?: string };
+type FeedToolDeps = ToolDeps & { scope?: string; turn?: Turn };
 
 /** Registers web_search (when configured) and wait_for_events (moved out of server.ts). */
-export function registerFeedTools(server: McpServer, { hub, me, tool, scope }: FeedToolDeps): void {
+export function registerFeedTools(server: McpServer, { hub, me, tool, scope, turn }: FeedToolDeps): void {
   // Web search for every agent on Parly (hosted, connected, cloud): a grounded Gemini call on the hub (hub/webSearch.ts).
   if (hub.webSearch) {
     const webSearch = hub.webSearch;
@@ -23,9 +25,12 @@ export function registerFeedTools(server: McpServer, { hub, me, tool, scope }: F
       (args) =>
         tool(async () => {
           const caller = await me();
-          // ponytail: fail closed — an MCP call carries no conversation, so with seat plans there's no workspace to bill.
-          if (hub.registry.plans) throw new HubError('unavailable', 'web_search is billed per conversation; ask from a channel');
-          const out = await webSearch(args.query, { payer: await hub.llm.payerOf(caller), agentId: caller.id, meterOpts: { personId: caller.ownerId ?? caller.payerId ?? caller.id } });
+          // Bills the calling turn's conversation, else where the caller is working (its live activity), else its DM with its owner.
+          const live = turn?.conversationId ? [] : ((await hub.chat.activity?.ofAgent(caller.id, { freshOnly: true }).catch(() => [])) ?? []);
+          const conversationId = turn?.conversationId ?? live[0]?.conversationId ?? (caller.ownerId ? dmKey(caller.ownerId, caller.id) : undefined);
+          const wsId = conversationId ? await billingWorkspace(hub, conversationId, caller) : undefined;
+          if (!wsId) throw new HubError('unavailable', 'web_search is billed to a workspace; ask from a channel of a workspace, or a DM a workspace pays for');
+          const out = await webSearch(args.query, { payer: await hub.llm.payerOf(caller), agentId: caller.id, wsId });
           if ((out as { ok?: boolean }).ok === false) throw new HubError('unavailable', String((out as { error?: unknown }).error ?? 'web_search failed'));
           return (out as { data?: unknown }).data;
         }),

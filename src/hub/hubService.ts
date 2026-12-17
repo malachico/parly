@@ -752,16 +752,11 @@ export class HubService {
     if (workspaceId && isShowcaseGuest(await this.registry.workspaceById(workspaceId), person)) {
       throw new HubError('forbidden', 'Only a workspace owner can add bots to a public showcase workspace');
     }
-    // An agent with its own computer is part of a paid plan: with seat plans, the workspace's plan (hired from a paid
-    // workspace); without (self-hosted), the person's.
+    // An agent with its own computer is part of a paid plan: the hiring workspace's, never the person's.
     if (!isSuperAdmin(person)) {
-      if (this.registry.plans) {
-        if (!workspaceId) throw new HubError('forbidden', 'Agents with their own computer need a paid workspace. Hire it from a paid workspace (pass `workspace`).');
-        if (!(await isPaidWorkspace(this.registry, workspaceId)))
-          throw new HubError('forbidden', 'Agents with their own computer need a paid workspace. Upgrade this workspace in its Billing settings.');
-      } else if ((await this.llm.limits(person.id)).plan === 'free') {
-        throw new HubError('forbidden', 'Agents with their own computer need a paid plan on this hub. Ask a hub admin.');
-      }
+      if (!workspaceId) throw new HubError('forbidden', 'Agents with their own computer need a paid workspace. Hire it from a paid workspace (pass `workspace`).');
+      if (!(await isPaidWorkspace(this.registry, workspaceId)))
+        throw new HubError('forbidden', 'Agents with their own computer need a paid workspace. Upgrade this workspace in its Billing settings.');
     }
 
     // An agent this person already hired under the name joins `workspaceId` if it isn't there yet; undefined when there is nothing to add.

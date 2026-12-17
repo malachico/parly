@@ -98,8 +98,8 @@ interface ParlyAccess {
   /** Parly's MCP tools a cloud agent gets (the same ones every agent uses), and calling one as the agent. */
   mcpTools(): Promise<{ name: string; description?: string; inputSchema: unknown }[]>;
   callMcp(agentId: string, name: string, args: Record<string, unknown>, turn?: { conversationId?: string; messageId?: string }): Promise<unknown>;
-  /** The workspace a conversation bills (its channel's); none for a DM or a room. */
-  workspaceOf?(conversationId: string): Promise<string | undefined>;
+  /** The workspace that pays for `agent`'s turn in a conversation; none = no turn. */
+  workspaceOf?(conversationId: string, agent: AgentRecord): Promise<string | undefined>;
   /** A person's display name, to say whose credits ran out. */
   name?(id: string): Promise<string | undefined>;
   /** The context graph is on (find_decisions and remember are registered). Set once at startup, so the system prompt never depends on a tool load. */
@@ -322,12 +322,16 @@ export class CloudAgents {
       this.opts.onAction({ agentId: agent.id, ownerId: agent.ownerId, ...(messageId ? { runId: messageId } : {}), ...(conversationId ? { conversationId } : {}), ...a });
     };
     const period = periodOf();
-    // Under the gate the conversation's workspace pays. ponytail: fail closed — no workspace (a DM or room until
-    // billingWsId lands; chatService already tells DMs) → silent PASS, nobody charged.
-    const wsId = this.opts.gate && conversationId ? await this.parly?.workspaceOf?.(conversationId) : undefined;
-    if (this.opts.gate && !wsId) return reply('PASS');
     // Where it may stay quiet (a channel post not for it), an empty answer passes; elsewhere it always answers.
     const mayPass = textOf(message).includes('[You may pass]');
+    // Under the gate the conversation's workspace pays; none → no turn, nobody charged. A room or channel says so once
+    // per agent (per process); an untagged DM stays quiet, chatService already told it.
+    const wsId = this.opts.gate && conversationId ? await this.parly?.workspaceOf?.(conversationId, agent) : undefined;
+    if (this.opts.gate && !wsId) {
+      if (mayPass || !conversationId || conversationId.startsWith('dm:') || this.toldOut.has(`nows:${conversationId}:${agent.id}`)) return reply('PASS');
+      this.toldOut.add(`nows:${conversationId}:${agent.id}`);
+      return reply("No workspace pays for this conversation, so I can't answer here. Ask me in a workspace channel.");
+    }
     // A blocked workspace: each agent says so once a period (per process), with the owners' card; then it stays quiet.
     if (wsId && (await this.opts.meter.store.wsBlocked(wsId))) {
       if (mayPass || this.toldOut.has(`ws:${wsId}:${agent.id}:${period}`)) return reply('PASS');

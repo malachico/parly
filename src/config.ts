@@ -60,6 +60,8 @@ export interface HubConfig {
   contextGraphEnabled: boolean;
   /** What graph extraction may spend per workspace per UTC day, in USD of model cost; Parly pays, never user credits (CONTEXT_GRAPH_DAILY_CAP_USD, default 0.25; 0 = no extraction). */
   contextGraphDailyCapUsd: number;
+  /** What the Add-channel team builder may spend per person per UTC day, in USD of model cost; Parly pays, never user credits (TEAM_TEMPLATE_DAILY_CAP_USD, default 0.5; 0 = off). */
+  teamTemplateDailyCapUsd: number;
   /** Vertex embedding model behind graph vector search; `dimensions` must match the Atlas index (changing it rebuilds that). */
   contextGraphEmbedding: { model: string; location: string; dimensions: number; pricePerMTok: number };
   /** Minutes a channel must stay quiet before its new messages are extracted into the graph (GRAPH_CHANNEL_QUIET_MINUTES, default 30). */
@@ -234,6 +236,7 @@ export function loadConfig(): HubConfig {
     threadDigest: process.env.THREAD_DIGEST !== 'off',
     contextGraphEnabled: !['off', 'false', '0', 'no'].includes((process.env.CONTEXT_GRAPH_ENABLED ?? '').trim().toLowerCase()),
     contextGraphDailyCapUsd: num('CONTEXT_GRAPH_DAILY_CAP_USD', 0.25, true),
+    teamTemplateDailyCapUsd: num('TEAM_TEMPLATE_DAILY_CAP_USD', 0.5, true),
     contextGraphEmbedding: {
       model: process.env.CONTEXT_GRAPH_EMBEDDING_MODEL || 'gemini-embedding-001',
       location: process.env.CONTEXT_GRAPH_EMBEDDING_LOCATION || 'us-central1',

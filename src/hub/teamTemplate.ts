@@ -1,4 +1,4 @@
-import { costMicros, type LlmMeter, type LlmPrices } from '../llm/llm.js';
+import { costMicros, dayOf, type LlmMeter, type LlmPrices } from '../llm/llm.js';
 import { generate, vertexProject } from '../lib/vertex.js';
 import { HubError } from '../lib/errors.js';
 import { CONTEXT_MAX } from '../registry/channels.js';
@@ -15,7 +15,7 @@ export interface TeamTemplate {
   processes: { name: string; description: string; steps: { role: string; action: string; output?: string }[] }[];
 }
 
-type Billing = { payer: string; agentId: string; personId: string };
+type Billing = { personId: string };
 export type TeamTemplateEditor = (template: unknown, instruction: unknown, billing: Billing) => Promise<TeamTemplate>;
 /** "Describe your team" in Add channel: a free-text description → a whole team template. */
 export type TeamTemplateGenerator = (description: unknown, billing: Billing) => Promise<TeamTemplate>;
@@ -107,21 +107,24 @@ type ModelOpts = {
   project?: string;
   location: string;
   prices: LlmPrices;
-  meter: Pick<LlmMeter, 'add' | 'used' | 'stopText'>;
+  meter: Pick<LlmMeter, 'claimParlySpend' | 'addParlySpend'>;
+  /** Parly pays, capped per person per UTC day in model cost (TEAM_TEMPLATE_DAILY_CAP_USD); 0 = off. */
+  dailyCapMicros: number;
   accessToken?: () => Promise<string>;
   fetchImpl?: typeof fetch;
-  /** With seat plans: spend belongs to a workspace (pricing §3), and this modal call has none. */
-  gate?: boolean;
 };
 
 /** One metered Gemini call that returns a cleaned template; `fail` words the errors ("change the team", "build the team"). */
 async function askModel(opts: ModelOpts, prompt: string, billing: Billing, id: string, fail: string): Promise<TeamTemplate> {
-  // ponytail: fail closed — no workspace to bill under the gate; bill the channel's workspace once the modal knows it.
-  if (opts.gate) throw new HubError('unavailable', `Couldn't ${fail} right now`);
-  if ((await opts.meter.used(billing.payer)) >= 1)
-    throw new HubError('plan_limit', await opts.meter.stopText(billing.payer, billing.personId, "This month's Parly credits are used up."));
+  const key = `team_template_${billing.personId}`;
+  // Before the claim: if this fails, nothing is claimed that would need a refund.
+  const project = await vertexProject(opts.project);
+  const day = dayOf(); // one day for claim and refund, even when the call crosses midnight
+  const claimed = opts.dailyCapMicros > 0 ? await opts.meter.claimParlySpend(key, opts.dailyCapMicros, day) : 0;
+  if (!claimed) throw new HubError('rate_limited', "You've used today's team builder allowance; try again tomorrow");
+  let spent = 0;
   const out = await generate({
-    project: await vertexProject(opts.project),
+    project,
     location: opts.location,
     model: opts.model,
     prompt,
@@ -130,9 +133,9 @@ async function askModel(opts: ModelOpts, prompt: string, billing: Billing, id: s
     timeoutMs: 60_000,
     accessToken: opts.accessToken,
     fetchImpl: opts.fetchImpl,
-  });
-  if (out.usage)
-    await opts.meter.add(billing.payer, costMicros(opts.prices, out.usage), { id: billing.agentId, usage: out.usage }).catch((err) => console.error('team template meter', err));
+  })
+    .then((o) => ((spent = o.usage ? costMicros(opts.prices, o.usage) : 0), o))
+    .finally(() => opts.meter.addParlySpend(key, spent - claimed, day).catch((err) => console.error('team template meter', err)));
   if (!out.ok) throw new HubError('unavailable', `Couldn't ${fail} (HTTP ${out.status})`);
   let parsed: unknown;
   try {
@@ -148,7 +151,7 @@ async function askModel(opts: ModelOpts, prompt: string, billing: Billing, id: s
 /**
  * "Change the team…" in the Add-channel modal: one Gemini call that takes the current team template and a free-text
  * request ("add a QA role", "make it Hebrew-speaking", "drop marketing") and returns the whole updated template.
- * Metered against the person like web search.
+ * Parly pays, capped per person per day.
  */
 export function makeTeamTemplateEditor(opts: ModelOpts): TeamTemplateEditor {
   return async (rawTemplate, rawInstruction, billing) => {

@@ -7,6 +7,7 @@ import { costMicros, LlmMeter } from '../src/llm/llm.js';
 import { DEFAULT_GEMINI_FALLBACK_MODEL, GEMINI_OPENAI_FALLBACK_URL, llmRouter } from '../src/llm/router.js';
 import { CREDIT_MICROS } from '../src/billing/billing.js';
 import { AI_MARKUP } from '../src/billing/store.js';
+import { BILLING } from '../src/lib/plans.js';
 import { testConfig, testDb, testPerson } from './helpers.js';
 
 const VERTEX = { model: 'gemini-test', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
@@ -803,11 +804,12 @@ describe('hiring an agent', () => {
     const { crew, testConfig } = await import('./helpers.js');
     const { unseal } = await import('../src/lib/sealing.js');
     const key = Buffer.alloc(32, 7);
-    const hub = createHub({ db: testDb(), config: testConfig({ vertex: VERTEX, credentialsKey: key }) });
+    const db = testDb();
+    const hub = createHub({ db, config: testConfig({ vertex: VERTEX, credentialsKey: key }) });
     const { owner, workspace } = await crew(hub.registry, 'hire', []);
-    // An agent with its own computer needs a paid plan.
-    await expect(hub.hire(owner, 'Atlas', workspace.id)).rejects.toThrow(/need a paid plan on this hub/);
     await hub.billing.setPlan(owner.id, { plan: 'pro' });
+    await expect(hub.hire(owner, 'Atlas', workspace.id)).rejects.toThrow(/paid workspace/);
+    await db.collection(BILLING).doc(workspace.id).set({ kind: 'workspace', plan: 'paid' });
     const agent = await hub.hire(owner, '  Atlas ', workspace.id);
     expect((await hub.registry.get(agent.id))!.workspaces).toContain(workspace.id);
     expect(agent).toMatchObject({ name: 'Atlas', ownerId: owner.id, wake: { type: 'computer' } });
@@ -827,11 +829,12 @@ describe('hiring an agent', () => {
     const { createHub } = await import('../src/app.js');
     const { crew, testConfig } = await import('./helpers.js');
     const { readFileSync } = await import('node:fs');
-    const hub = createHub({ db: testDb(), config: testConfig({ vertex: VERTEX }) });
+    const db = testDb();
+    const hub = createHub({ db, config: testConfig({ vertex: VERTEX }) });
     const { owner, workspace } = await crew(hub.registry, 'hire-dedup', []);
     const secondWs = await hub.registry.createWorkspace(owner, 'hire-dedup-2');
     const freshOwner = (await hub.registry.get(owner.id))!;
-    await hub.billing.setPlan(freshOwner.id, { plan: 'pro' });
+    for (const id of [workspace.id, secondWs.id]) await db.collection(BILLING).doc(id).set({ kind: 'workspace', plan: 'paid' });
 
     // Concurrent + sequential hires for the same trimmed name return the exact same hosted agent (no duplicate Compi4s).
     const [first, concurrent] = await Promise.all([

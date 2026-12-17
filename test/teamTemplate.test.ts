@@ -1,9 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanTeamTemplate, makeTeamTemplateEditor, makeTeamTemplateGenerator } from '../src/hub/teamTemplate.js';
 import { CONTEXT_MAX } from '../src/registry/channels.js';
+import * as vertex from '../src/lib/vertex.js';
 import { CHANNEL_TEMPLATES } from '../web/lib/channelTemplates.js';
 
 const prices = { input: 2, output: 12 };
+const parlyMeter = (spentMicros = 0) => {
+  const added: [string, number][] = [];
+  return { added, meter: { claimParlySpend: async (_k: string, cap: number) => Math.max(0, cap - spentMicros), addParlySpend: async (k: string, m: number) => void added.push([k, m]) } };
+};
+const CAP = 500_000;
 const base = {
   id: 'support',
   label: 'Customer support',
@@ -15,34 +21,77 @@ const base = {
 };
 
 describe('team template editor', () => {
-  it('sends the template + request to Gemini with a JSON schema, meters the person, and returns the cleaned result', async () => {
+  it('sends the template + request to Gemini with a JSON schema, charges the Parly key for that person, and returns the cleaned result', async () => {
     let sent: Record<string, unknown> | undefined;
-    const metered: unknown[][] = [];
+    const { added, meter } = parlyMeter();
     const reply = { ...base, roles: [...base.roles, { key: 'QA Lead!', name: 'QA', blurb: 'Checks answers', tools: ['Linear', 'linear'] }], processes: [{ name: 'P', description: '', steps: [{ role: 'ghost', action: 'x' }] }] };
     const fetchImpl = (async (_url: string, init?: RequestInit) => {
       sent = JSON.parse(String(init?.body));
       return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50 } }));
     }) as typeof fetch;
-    const edit = makeTeamTemplateEditor({ model: 'm', project: 'p', location: 'global', prices, meter: { add: async (...a: unknown[]) => void metered.push(a), used: async () => 0 } as never, accessToken: async () => 't', fetchImpl });
-    const out = await edit(base, 'add a QA role', { payer: 'payer-1', agentId: 'u1', personId: 'u1' });
+    const edit = makeTeamTemplateEditor({ model: 'm', project: 'p', location: 'global', prices, meter, dailyCapMicros: CAP, accessToken: async () => 't', fetchImpl });
+    const out = await edit(base, 'add a QA role', { personId: 'u1' });
     expect(JSON.stringify(sent)).toContain('add a QA role');
     expect((sent!.generationConfig as Record<string, unknown>).responseMimeType).toBe('application/json');
     expect(out.id).toBe('support');
     expect(out.roles.map((r) => r.key)).toEqual(['triage', 'qa-lead']);
     expect(out.roles[1]!.tools).toEqual(['linear']);
     expect(out.processes).toEqual([]); // steps pointing at unknown roles are dropped, then the empty process
-    expect(metered[0]![0]).toBe('payer-1');
-    expect(metered[0]![1]).toBe(2 * 100 + 12 * 50);
+    expect(added).toEqual([['team_template_u1', 2 * 100 + 12 * 50 - CAP]]); // the unused part of the claimed allowance is refunded
   });
 
-  it('refuses an empty request or a spent allowance without calling the model', async () => {
+  it("refuses an empty request, today's spent allowance, or a zero cap without calling the model", async () => {
     let calls = 0;
     const fetchImpl = (async () => (calls++, new Response('{}'))) as typeof fetch;
-    const mk = (used: number) =>
-      makeTeamTemplateEditor({ model: 'm', project: 'p', location: 'global', prices, meter: { add: async () => {}, used: async () => used, stopText: async (_p: string, _q: string | undefined, t: string) => t } as never, accessToken: async () => 't', fetchImpl });
-    await expect(mk(0)(base, '  ', { payer: 'o', agentId: 'a', personId: 'a' })).rejects.toThrow('Say what to change');
-    await expect(mk(1)(base, 'more roles', { payer: 'o', agentId: 'a', personId: 'a' })).rejects.toThrow('used up');
+    const mk = (spent: number, cap = CAP) =>
+      makeTeamTemplateEditor({ model: 'm', project: 'p', location: 'global', prices, meter: parlyMeter(spent).meter, dailyCapMicros: cap, accessToken: async () => 't', fetchImpl });
+    await expect(mk(0)(base, '  ', { personId: 'a' })).rejects.toThrow('Say what to change');
+    await expect(mk(CAP)(base, 'more roles', { personId: 'a' })).rejects.toThrow("today's team builder allowance");
+    await expect(mk(0, 0)(base, 'more roles', { personId: 'a' })).rejects.toThrow("today's team builder allowance");
     expect(calls).toBe(0);
+  });
+
+  describe("today's allowance when a call fails or runs past midnight", () => {
+    /** A meter that keeps what's spent per day, as the hub's does. */
+    const ledger = () => {
+      const days: Record<string, number> = {};
+      const meter = {
+        claimParlySpend: async (_k: string, cap: number, day = 'default') => { const left = Math.max(0, cap - (days[day] ?? 0)); days[day] = (days[day] ?? 0) + left; return left; },
+        addParlySpend: async (_k: string, m: number, day = 'default') => { days[day] = (days[day] ?? 0) + m; },
+      };
+      return { days, meter };
+    };
+    const editor = (meter: ReturnType<typeof ledger>['meter'], fetchImpl: typeof fetch, project?: string) =>
+      makeTeamTemplateEditor({ model: 'm', project, location: 'global', prices, meter, dailyCapMicros: CAP, accessToken: async () => 't', fetchImpl });
+
+    it('gives the whole claim back when the model call rejects', async () => {
+      const { days, meter } = ledger();
+      const edit = editor(meter, (async () => { throw new Error('socket hang up'); }) as typeof fetch, 'p');
+      await expect(edit(base, 'more roles', { personId: 'a' })).rejects.toThrow();
+      expect(Object.values(days)).toEqual([0]);
+    });
+
+    it('leaves nothing claimed when the project lookup rejects', async () => {
+      const { days, meter } = ledger();
+      const lookup = vi.spyOn(vertex, 'vertexProject').mockRejectedValue(new Error('metadata unavailable'));
+      try {
+        await expect(editor(meter, fetch)(base, 'more roles', { personId: 'a' })).rejects.toThrow('metadata unavailable');
+      } finally { lookup.mockRestore(); }
+      expect(Object.values(days).every((m) => m === 0)).toBe(true);
+    });
+
+    it('refunds the day it claimed when the call crosses UTC midnight', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T23:59:59Z') });
+      try {
+        const { days, meter } = ledger();
+        const fetchImpl = (async () => {
+          vi.setSystemTime(new Date('2026-01-02T00:00:05Z'));
+          return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(base) }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50 } }));
+        }) as typeof fetch;
+        await editor(meter, fetchImpl, 'p')(base, 'more roles', { personId: 'a' });
+        expect(days).toEqual({ '2026-01-01': 2 * 100 + 12 * 50 });
+      } finally { vi.useRealTimers(); }
+    });
   });
 
   it('cleans junk input: caps counts and lengths, dedupes role keys', () => {
@@ -79,8 +128,8 @@ describe('team template editor', () => {
   it('keeps process steps through "Change the team" when the model answers with role keys', async () => {
     const reply = { ...base, processes: [{ name: 'Ticket', description: 'One ticket', steps: [{ role: 'triage', action: 'Label it', output: 'Labelled ticket' }] }] };
     const fetchImpl = (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }))) as typeof fetch;
-    const edit = makeTeamTemplateEditor({ model: 'm', project: 'p', location: 'global', prices, meter: { add: async () => {}, used: async () => 0 } as never, accessToken: async () => 't', fetchImpl });
-    const out = await edit(base, 'rename the channel', { payer: 'p', agentId: 'u', personId: 'u' });
+    const edit = makeTeamTemplateEditor({ model: 'm', project: 'p', location: 'global', prices, meter: parlyMeter().meter, dailyCapMicros: CAP, accessToken: async () => 't', fetchImpl });
+    const out = await edit(base, 'rename the channel', { personId: 'u' });
     expect(out.processes[0]!.steps).toEqual([{ role: 'Triage', action: 'Label it', output: 'Labelled ticket' }]);
   });
 });
@@ -93,13 +142,13 @@ describe('team template generator', () => {
       sent = String(init?.body);
       return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } }));
     }) as typeof fetch;
-    const gen = makeTeamTemplateGenerator({ model: 'm', project: 'p', location: 'global', prices, meter: { add: async () => {}, used: async () => 0 } as never, accessToken: async () => 't', fetchImpl });
-    const out = await gen('A small bakery taking wholesale orders from cafes', { payer: 'o', agentId: 'a', personId: 'a' });
+    const gen = makeTeamTemplateGenerator({ model: 'm', project: 'p', location: 'global', prices, meter: parlyMeter().meter, dailyCapMicros: CAP, accessToken: async () => 't', fetchImpl });
+    const out = await gen('A small bakery taking wholesale orders from cafes', { personId: 'a' });
     expect(sent).toContain('wholesale orders');
     expect(sent).toContain('processes: 2-3');
     expect(out.id).toBe('custom');
     expect(out.label).toBe('Bakery');
     expect(out.processes[0]!.steps).toEqual([{ role: 'Triage', action: 'Take order', output: 'Order card' }]);
-    await expect(gen('short', { payer: 'o', agentId: 'a', personId: 'a' })).rejects.toThrow('Describe the team');
+    await expect(gen('short', { personId: 'a' })).rejects.toThrow('Describe the team');
   });
 });

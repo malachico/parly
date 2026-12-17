@@ -178,11 +178,28 @@ async function identity(hub: HubService, ownerId: string, toolkit: string, accou
   return out?.ok && typeof email === 'string' && email ? email : undefined;
 }
 
-/** The workspace a conversation bills: a DM's billingWsId, a channel's workspace; never a room workspace (as app.ts workspaceOf). */
-async function billingWorkspace(hub: HubService, conversationId: string): Promise<string | undefined> {
+/**
+ * The workspace a conversation bills: a DM's billingWsId, a channel's workspace; a room bills its app's workspace, never
+ * the room itself. None once a side of the DM, or `caller` (the agent spending), is no longer in that workspace.
+ */
+export async function billingWorkspace(hub: HubService, conversationId: string, caller?: AgentRecord): Promise<string | undefined> {
   const key = parseKey(conversationId);
   const wsId = key.kind === 'dm' ? (await hub.chat.store.conversation(conversationId))?.billingWsId : (await hub.registry.channelDoc(key.channelId))?.workspaceId;
-  return wsId && !(await hub.registry.workspaceDoc(wsId))?.room ? wsId : undefined;
+  const ws = wsId ? await hub.registry.workspaceDoc(wsId) : undefined;
+  if (!ws) return undefined;
+  if (!ws.room) {
+    // A DM keeps its billingWsId after a removal, so both sides are re-read when charged, whether or not a caller is given.
+    // Not the caller's owner: a bot an owner of the workspace let in may belong to someone outside it.
+    const ids = new Set([...(key.kind === 'dm' ? key.ids : []), ...(caller ? [caller.id] : [])]);
+    const inside = await Promise.all([...ids].map(async (id) => {
+      const a = await hub.registry.get(id);
+      return !!a && !a.archived && !!a.workspaces?.includes(wsId!);
+    }));
+    return inside.every(Boolean) ? wsId : undefined;
+  }
+  const appWsId = ws.room.appId ? (await hub.apps.get(ws.room.appId))?.workspaceId : undefined;
+  const appWs = appWsId ? await hub.registry.workspaceDoc(appWsId) : undefined;
+  return appWs && !appWs.room ? appWsId : undefined;
 }
 
 /**
@@ -228,12 +245,12 @@ export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_t
   // Seat plans: a run bills that conversation's workspace, never a person (pricing §3/§9); no billable workspace = refused (fail closed).
   let credits: Parameters<typeof useAppTool>[6] = hub.llm;
   if (name === 'run_tool' && hub.registry.plans) {
-    const wsId = await billingWorkspace(hub, conversationId);
+    const wsId = await billingWorkspace(hub, conversationId, agent);
     // ponytail: a self-hosted agent's own DM has no paying workspace (pricing §9), so it is refused; fall back to its last channel if that bites.
     if (!wsId) return { ok: false, error: 'Apps run in a channel of a workspace, or in a DM that a workspace pays for.' };
     if (await hub.llm.store.wsBlocked(wsId))
       return { ok: false, error: "This workspace's Parly credits are used up, so apps are paused until it upgrades, tops up or the month renews." };
-    credits = { hasCredits: async () => true, charge: (_payer, c) => hub.llm.store.spendWs(wsId, Math.round(c * CREDIT_MICROS), undefined, undefined, agent.id) };
+    credits = { hasCredits: async () => !(await hub.llm.store.wsBlocked(wsId)), charge: (_payer, c) => hub.llm.store.spendWs(wsId, Math.round(c * CREDIT_MICROS), undefined, undefined, agent.id) };
   }
   const out = (await useAppTool(hub.composio, owner, composioApps, write, name, args, credits, await hub.llm.payerOf(agent), hub.appAccounts)) as { ok?: boolean };
   // What it ran shows in its day, as a cloud agent's does.

@@ -95,6 +95,7 @@ the total is derived, not written down, so two PRs can change this file without 
 ## `src/billing/store.ts`
 
 - scans every paid workspace; add an index on compUntil if that gets big
+- one doc per key per day that never expires, like the graph docs.
 - one doc per workspace per day that never expires; add a TTL index or a cleanup sweep if they pile up.
 - one row per agent and payer, so an agent whose payer changed mid-month shows twice (once per payer); merge per agent if admin wants one line.
 - only the last period is billed; a sweep down for a whole period skips one. Walk back to the last sent batch if that happens.
@@ -233,10 +234,6 @@ the total is derived, not written down, so two PRs can change this file without 
 
 - `no-trigger` three failures in a row pause it; the owner sees why in the channel panel
 
-## `src/hub/teamTemplate.ts`
-
-- fail closed — no workspace to bill under the gate; bill the channel's workspace once the modal knows it.
-
 ## `src/hub/threadTaskService.ts`
 
 - a log line to see if claims ever collide; no conflicts in a couple of weeks and claim goes too.
@@ -305,10 +302,6 @@ the total is derived, not written down, so two PRs can change this file without 
 ## `src/mcp/toolsAgents.ts`
 
 - up to 9 name tries, as the web does; ask for a free name if people stack that many teams.
-
-## `src/mcp/toolsFeed.ts`
-
-- fail closed — an MCP call carries no conversation, so with seat plans there's no workspace to bill.
 
 ## `src/mcp/toolsFeedback.ts`
 

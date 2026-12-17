@@ -557,6 +557,33 @@ export class BillingStore {
       .set({ workspaceId, day, costMicros: FieldValue.increment(cost), updatedAt: new Date().toISOString() }, { merge: true });
   }
 
+  /** What Parly paid under usage key `key` in `day` (a day or a period), never anyone's credits. */
+  async getParlySpent(key: string, day: string): Promise<number> {
+    const snap = await this.db.collection(USAGE).doc(`_${key}_${day}`).get();
+    return (snap.data()?.costMicros as number | undefined) ?? 0;
+  }
+
+  /** Atomically claims what's left of `cap` under `key` in `day`, so parallel callers can't all pass the check; 0 = nothing left. */
+  async claimParlySpend(key: string, cap: number, day: string): Promise<number> {
+    const ref = this.db.collection(USAGE).doc(`_${key}_${day}`);
+    return this.db.runTransaction(async (tx) => {
+      const spent = ((await tx.get(ref)).data()?.costMicros as number | undefined) ?? 0;
+      if (spent >= cap) return 0;
+      tx.set(ref, { key, day, costMicros: cap, updatedAt: new Date().toISOString() }, { merge: true });
+      return cap - spent;
+    });
+  }
+
+  // ponytail: one doc per key per day that never expires, like the graph docs.
+  /** Adds `micros` (negative refunds part of a claim). */
+  async addParlySpend(key: string, micros: number, day: string): Promise<void> {
+    if (!micros) return;
+    await this.db
+      .collection(USAGE)
+      .doc(`_${key}_${day}`)
+      .set({ key, day, costMicros: FieldValue.increment(micros), updatedAt: new Date().toISOString() }, { merge: true });
+  }
+
   async recordAgentUsage(
     agentId: string,
     ownerId: string,

@@ -102,6 +102,7 @@ export function testConfig(overrides: Partial<HubConfig> = {}): HubConfig {
     threadDigest: false,
     contextGraphEnabled: true,
     contextGraphDailyCapUsd: 0.25,
+    teamTemplateDailyCapUsd: 0.5,
     contextGraphEmbedding: { model: 'gemini-embedding-001', location: 'us-central1', dimensions: 768, pricePerMTok: 0.15 },
     graphChannelQuietMinutes: 30,
     graphThreadQuietMinutes: 5,

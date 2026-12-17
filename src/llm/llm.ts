@@ -50,7 +50,7 @@ import { markedUpMicros, periodOf } from '../billing/store.js';
 export { periodOf };
 
 /** The calendar day a public showcase turn counts in (UTC). */
-const dayOf = (at = new Date()) => at.toISOString().slice(0, 10);
+export const dayOf = (at = new Date()) => at.toISOString().slice(0, 10);
 
 /** How much of `limit` is spent: 0 to 1 (past 1 by calls under way); nothing to spend counts as used up. */
 const ratio = (spent: number, limit: number) => (limit > 0 ? spent / limit : 1);
@@ -170,6 +170,21 @@ export class LlmMeter {
   /** Records graph extraction `cost` (raw model micro-dollars) against the workspace's daily graph cap. Parly pays: no credits are debited. */
   async addGraphSpend(workspaceId: string, cost: number, day = dayOf()): Promise<void> {
     await this.store.addGraphSpend(workspaceId, cost, day);
+  }
+
+  /** What Parly paid today (or in `day`) under usage key `key`. */
+  async parlySpent(key: string, day = dayOf()): Promise<number> {
+    return this.store.getParlySpent(key, day);
+  }
+
+  /** Claims what's left of `cap` Parly pays today under usage key `key`; 0 = nothing left. */
+  async claimParlySpend(key: string, cap: number, day = dayOf()): Promise<number> {
+    return this.store.claimParlySpend(key, cap, day);
+  }
+
+  /** Records `micros` Parly paid under usage key `key` (negative refunds a claim): no credits are debited. */
+  async addParlySpend(key: string, micros: number, day = dayOf()): Promise<void> {
+    await this.store.addParlySpend(key, micros, day);
   }
 
   /** This month's spend, what could be spent (the allowance plus top-ups, spent this month and left), and the pool's budget if set. */

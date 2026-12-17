@@ -5,6 +5,7 @@ import { textOf } from '../lib/wire.js';
 import type { RoomInfo, RoomSide, WorkspaceRecord } from '../registry/types.js';
 import { CARD_MAX } from '../apps/appAgents.js';
 import { costMicros } from '../lib/llmCost.js';
+import { markedUpMicros } from '../billing/store.js';
 import { appOf, requireApp } from './v1.js';
 import { json, str } from './helpers.js';
 
@@ -98,7 +99,7 @@ export function v1RoomRoutes(router: Router, hub: HubService) {
 
   /**
    * `{query, limit?, exclude?}` → `{results: [{key, name, card, score, why}]}`: the app's listed agents ranked against
-   * the query by their public cards (never their instructions), best first. The model call is charged to the app's maker.
+   * the query by their public cards (never their instructions), best first. The model call is charged to the app's workspace.
    */
   router.post('/agents/search', read, json(async (req) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -109,10 +110,10 @@ export function v1RoomRoutes(router: Router, hub: HubService) {
     const exclude = new Set(Array.isArray(body.exclude) ? body.exclude.filter((k): k is string => typeof k === 'string') : []);
     if (!hub.agentRanker || !hub.llm) throw new HubError('unavailable', "This hub doesn't search agents");
     const app = (await hub.apps.get(appOf(req).id))!;
-    if ((await hub.llm.used(app.createdBy)) >= 1) throw new HubError('rate_limited', "This app's AI allowance is used up this month");
+    if (await hub.llm.store.wsBlocked(app.workspaceId)) throw new HubError('rate_limited', "This app's workspace is out of Parly credits");
     const pool = (await hub.appAgents.listed(app.id)).filter((a) => !exclude.has(a.key));
     const { ranked, usage } = await hub.agentRanker(query, pool.map((a) => ({ key: a.key, card: a.card! })), limit);
-    if (usage && hub.vertexPrices) await hub.llm.add(app.createdBy, costMicros(hub.vertexPrices, usage));
+    if (usage && hub.vertexPrices) await hub.llm.store.spendWs(app.workspaceId, markedUpMicros(costMicros(hub.vertexPrices, usage)));
     const byKey = new Map(pool.map((a) => [a.key, a]));
     return { results: ranked.slice(0, limit).map((r) => ({ key: r.key, name: byKey.get(r.key)!.name, card: byKey.get(r.key)!.card, score: r.score, why: r.why })) };
   }));

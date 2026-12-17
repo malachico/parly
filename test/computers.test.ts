@@ -25,10 +25,10 @@ async function setup(name: string, credentialsKey?: Buffer) {
   const db = testDb();
   const fake = fakeDriver();
   const hub = createHub({ db, config: testConfig({ vertex: VERTEX, credentialsKey }), computerDriver: fake.driver });
-  const { owner } = await crew(hub.registry, name, []);
-  await hub.billing.setPlan(owner.id, { plan: 'pro' });
-  const agent = await hub.hire(owner, 'Atlas');
-  return { db, hub, owner, agent, ...fake };
+  const { owner, workspace } = await crew(hub.registry, name, []);
+  await db.collection(BILLING).doc(workspace.id).set({ kind: 'workspace', plan: 'paid' });
+  const agent = await hub.hire(owner, 'Atlas', workspace.id);
+  return { db, hub, owner, workspace, agent, ...fake };
 }
 
 describe('Parly computers', () => {
@@ -50,7 +50,7 @@ describe('Parly computers', () => {
   });
 
   it('mail for a hosted agent starts its computer, and the agent runs once it is ready', async () => {
-    const { hub, owner, agent, calls, runs } = await setup('comp-wake');
+    const { hub, owner, workspace, agent, calls, runs } = await setup('comp-wake');
     await hub.send(owner, { to: agent.id }, [{ text: 'research our competitors' }]);
     await hub.wakeService.idle();
     expect(calls).toEqual([`start ${owner.id}`]);
@@ -63,7 +63,7 @@ describe('Parly computers', () => {
     expect((await hub.computers.get(owner.id))!.pendingAgents).toEqual([]);
 
     // A second hosted agent on the same ready computer runs straight away.
-    const other = await hub.hire(owner, 'Scout');
+    const other = await hub.hire(owner, 'Scout', workspace.id);
     await hub.computers.wake((await hub.registry.get(other.id))!);
     expect(runs.at(-1)).toMatchObject({ agentId: other.id });
     expect(calls.filter((c) => c.startsWith('start'))).toHaveLength(1);
@@ -169,10 +169,11 @@ describe('Parly computers', () => {
   });
 
   it('without a driver, waking a hosted agent leaves its mail waiting and says why', async () => {
-    const hub = createHub({ db: testDb(), config: testConfig({ vertex: VERTEX }) });
-    const { owner } = await crew(hub.registry, 'comp-none', []);
-    await hub.billing.setPlan(owner.id, { plan: 'pro' });
-    const agent = await hub.hire(owner, 'Atlas');
+    const db = testDb();
+    const hub = createHub({ db, config: testConfig({ vertex: VERTEX }) });
+    const { owner, workspace } = await crew(hub.registry, 'comp-none', []);
+    await db.collection(BILLING).doc(workspace.id).set({ kind: 'workspace', plan: 'paid' });
+    const agent = await hub.hire(owner, 'Atlas', workspace.id);
     await hub.send(owner, { to: agent.id }, [{ text: 'hello?' }]);
     await hub.wakeService.idle();
     expect((await hub.computers.get(owner.id))!.problem).toMatch(/aren't running/);

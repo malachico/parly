@@ -36,6 +36,7 @@ import { GitHubInstallOAuth } from './hub/githubInstallOAuth.js';
 import { composioWebhookRouter, githubWebhookRouter } from './hub/triggerRoutes.js';
 import { textWithFiles } from './lib/wire.js';
 import { asAttachment, FILE_BYTES_MAX } from './hub/cloudTools.js';
+import { billingWorkspace } from './hub/hubApps.js';
 import { embed } from './lib/vertex.js';
 import { retryingMemo } from './lib/retryingMemo.js';
 import { parseKey } from './chat/chat.js';
@@ -225,8 +226,8 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
       webUrl,
       hosting: config.vertex ? { sealingKey: config.credentialsKey, requireSealing: config.requireCredentialsKey } : undefined,
       webSearch,
-      editTeamTemplate: config.cloudAgents ? makeTeamTemplateEditor({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch, gate: registry.plans }) : undefined,
-      generateTeamTemplate: config.cloudAgents ? makeTeamTemplateGenerator({ ...config.cloudAgents, meter, accessToken: cloudToken, fetchImpl: cloudFetch, gate: registry.plans }) : undefined,
+      editTeamTemplate: config.cloudAgents ? makeTeamTemplateEditor({ ...config.cloudAgents, meter, dailyCapMicros: Math.round(config.teamTemplateDailyCapUsd * 1_000_000), accessToken: cloudToken, fetchImpl: cloudFetch }) : undefined,
+      generateTeamTemplate: config.cloudAgents ? makeTeamTemplateGenerator({ ...config.cloudAgents, meter, dailyCapMicros: Math.round(config.teamTemplateDailyCapUsd * 1_000_000), accessToken: cloudToken, fetchImpl: cloudFetch }) : undefined,
       github,
       githubInstalls,
       githubInstallOAuth,
@@ -346,12 +347,8 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         const shown = file && file.size <= FILE_BYTES_MAX ? asAttachment(await hub.files.bytes(file).catch(() => new Uint8Array())) : undefined;
         return shown ? { ...out, files: [shown] } : out;
       },
-      // A DM bills its billingWsId (pricing §9); a room or untagged DM has none — undefined, so a gated turn stays silent.
-      workspaceOf: async (conversationId) => {
-        const key = parseKey(conversationId);
-        const wsId = key.kind === 'dm' ? (await hub.chat.store.conversation(conversationId))?.billingWsId : (await registry.channelDoc(key.channelId))?.workspaceId;
-        return wsId && !(await registry.workspaceDoc(wsId))?.room ? wsId : undefined;
-      },
+      // A DM bills its billingWsId (pricing §9), a room its app's workspace; none (an untagged DM, a room without an app) refuses the turn.
+      workspaceOf: (conversationId, agent) => billingWorkspace(hub, conversationId, agent),
       name: (id) => payerName(id, { agent: (a) => registry.get(a), workspace: (w) => registry.workspaceDoc(w) }),
     };
   }
