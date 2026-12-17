@@ -212,6 +212,28 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     expect(await runSession('codex', meta, settings, 'Scout', log, run(lines({ type: 'turn.failed', error: { message: 'usage limit' } }), 1))).toEqual({ ok: false, problem: 'usage limit' });
   });
 
+  it('OpenCode: keeps the session its events name, resumes it, and fails on an error event even when it exits 0', async () => {
+    const meta: { key: string; cwd: string; session?: string } = { key: 'dm:a_b', cwd: '/work' };
+    const log = path.join(tmp(), 'w.log');
+    const lines = (...l: object[]) => l.map((x) => JSON.stringify(x)).join('\n');
+    const calls: string[][] = [];
+    const run = (stdout: string, status = 0, stderr = '') => (c: string, a: string[]) => (calls.push([c, ...a]), { status, stdout, stderr });
+    const turn = lines({ type: 'step_start', sessionID: 'ses_1' }, { type: 'text', sessionID: 'ses_1' }, { type: 'step_finish', sessionID: 'ses_1' });
+    expect(await runSession('opencode', meta, settings, 'Scout', log, run(turn))).toEqual({ ok: true });
+    expect(meta.session).toBe('ses_1');
+    expect(calls[0]!.slice(0, 4)).toEqual(['opencode', 'run', '--format', 'json']);
+    expect(calls[0]).toEqual(expect.arrayContaining(['--auto']));
+    expect(calls[0]).not.toContain('--session');
+    expect(calls[0]).not.toContain('--dir'); // OpenCode 2.x rejects it; spawn's cwd covers it
+    expect(await runSession('opencode', meta, { ...settings, permissionMode: 'default' }, 'Scout', log, run(turn))).toEqual({ ok: true });
+    expect(calls[1]).toEqual(expect.arrayContaining(['--session', 'ses_1']));
+    expect(calls[1]).not.toContain('--auto');
+    expect(await runSession('opencode', meta, settings, 'Scout', log, run(lines({ type: 'error', sessionID: 'ses_1', error: { name: 'APIError', data: { message: 'usage limit' } } })))).toEqual({ ok: false, problem: 'usage limit' });
+    expect(meta.session).toBe('ses_1');
+    expect(await runSession('opencode', meta, settings, 'Scout', log, run('', 1, '\x1b[91m\x1b[1mError: \x1b[0mSession not found\n'))).toEqual({ ok: false, problem: 'Error: Session not found' });
+    expect(meta.session).toBeUndefined();
+  });
+
   it('Cursor: keeps the session its CLI returns, resumes it, and never goes through a shell', async () => {
     const meta: { key: string; cwd: string; session?: string } = { key: 'dm:a_b', cwd: '/work' };
     const log = path.join(tmp(), 'w.log');

@@ -60,6 +60,7 @@ the total is derived, not written down, so two PRs can change this file without 
 ## `plugins/parly/opencode/parly.js`
 
 - OpenCode 2.x plugin format only (export default { id, setup }); 1.x loaded named function exports.
+- the router starts in OpenCode's process cwd; setup gets no project directory to pass instead.
 - news is appended to the prompt text, so it stays in the saved history; move it to the "context" hook if that gets noisy
 
 ## `plugins/vscode-extension/extension.js`

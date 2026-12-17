@@ -304,7 +304,7 @@ export const loopCommand = `/loop 2m ${INBOX_PROMPT}`;
 export type PluginClient = 'claude' | 'codex' | 'cursor' | 'vscode' | 'cline' | 'opencode' | 'antigravity';
 
 /** Clients with a session per conversation (workers.mjs workersFor): setup turns those on, no question. */
-const WORKER_CLIENTS = new Set<PluginClient>(['claude', 'codex', 'cursor']);
+const WORKER_CLIENTS = new Set<PluginClient>(['claude', 'codex', 'cursor', 'opencode']);
 
 /**
  * The single setup prompt. Sign-in runs hub-connect from this site (it only needs Node), so it works before the
