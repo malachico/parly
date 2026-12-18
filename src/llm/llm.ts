@@ -236,20 +236,6 @@ export class LlmMeter {
     ]);
   }
 
-  /**
-   * Spends `credits` only if the person has that much left this month, atomically with `key`: one transaction checks
-   * the balance, records the key and spends. A repeat of the key is already paid (true, nothing spent again); not
-   * enough left is false, with nothing spent. refund(key) gives it back.
-   */
-  async debitIfEnough(ownerId: string, credits: number, key: string, period = periodOf()): Promise<boolean> {
-    return this.store.debitIfEnough(ownerId, credits, key, period, this.allowanceMicros);
-  }
-
-  /** Gives back what debitIfEnough(`key`) spent (the operation it paid for failed), once. */
-  async refund(key: string): Promise<void> {
-    await this.store.refund(key);
-  }
-
   /** Adds a call's cost to the month; whatever goes past the monthly allowance comes out of the top-up balance. */
   private async spend(ownerId: string, micros: number, period: string, updatedAt: string): Promise<void> {
     await this.store.spend(ownerId, micros, period, updatedAt, this.allowanceMicros);

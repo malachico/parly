@@ -1130,36 +1130,6 @@ export class BillingStore {
       tx.create(markRef, { ownerId, credits, at });
     });
   }
-
-  async debitIfEnough(ownerId: string, credits: number, key: string, period: string, allowanceMicros: number): Promise<boolean> {
-    const micros = Math.round(credits * CREDIT_MICROS);
-    const usageRef = this.db.collection(USAGE).doc(`${ownerId}_${period}`);
-    const billingRef = this.col().doc(ownerId);
-    const markRef = this.db.collection(CHARGES).doc(key);
-    return this.db.runTransaction(async (tx) => {
-      const [usage, billing, mark] = await Promise.all([tx.get(usageRef), tx.get(billingRef), tx.get(markRef)]);
-      if (mark.exists) return true;
-      const limits = limitsOf(billing.data() as BillingRecord | undefined, allowanceMicros);
-      const before = (usage.data()?.micros as number | undefined) ?? 0;
-      const cap = limits.monthlyMicros + ((usage.data()?.extraSpentMicros as number | undefined) ?? 0) + limits.extraMicros;
-      if (cap - before < micros) return false;
-      const updatedAt = new Date().toISOString();
-      const fromExtra = this.writeSpend(tx, usageRef, billingRef, ownerId, period, micros, before, limits, updatedAt);
-      tx.create(markRef, { ownerId, credits, micros, fromExtra, period, at: updatedAt });
-      return true;
-    });
-  }
-
-  async refund(key: string): Promise<void> {
-    const markRef = this.db.collection(CHARGES).doc(key);
-    await this.db.runTransaction(async (tx) => {
-      const mark = (await tx.get(markRef)).data() as { ownerId: string; micros: number; fromExtra: number; period: string; refunded?: boolean } | undefined;
-      if (!mark || mark.refunded) return;
-      tx.set(this.db.collection(USAGE).doc(`${mark.ownerId}_${mark.period}`), { micros: FieldValue.increment(-mark.micros), ...(mark.fromExtra ? { extraSpentMicros: FieldValue.increment(-mark.fromExtra) } : {}) }, { merge: true });
-      // ponytail: legacy personal extraMicros debits aren't restored; PR 2 moves those balances to workspaces.
-      tx.update(markRef, { refunded: true, refundedAt: new Date().toISOString() });
-    });
-  }
 }
 
 /** The fields that make a workspace comp (paid seats and limits, nothing billed), ending at `compUntil` (unset: never). */

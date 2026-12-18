@@ -106,7 +106,6 @@ the total is derived, not written down, so two PRs can change this file without 
 - a partial refund leaves the seats charged (and their members' next provisional credit); per-seat refunds would need per-seat amounts.
 - first period = the one holding linkedAt, so a re-subscribe starts a new one; product call, change it here.
 - scans all workspaces (a re-subscribed one may still owe its old sub's cancel); index cancelSubId if there are many
-- legacy personal extraMicros debits aren't restored; PR 2 moves those balances to workspaces.
 
 ## `src/chat/activity.ts`
 
