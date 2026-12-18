@@ -86,11 +86,6 @@ export class LlmMeter {
     await this.store.revokeKeysForAgent(agentId);
   }
 
-  /** Model spend billed to `ownerId` this month (a person's or a workspace's record), per agent. */
-  agentSpend(ownerId: string, period = periodOf()): Promise<{ agentId: string; micros: number }[]> {
-    return this.store.agentUsageBilledTo(ownerId, period);
-  }
-
   /** Who pays for this agent (billing/payer.ts). */
   async payerOf(agent: Pick<AgentRecord, 'id' | 'payerId' | 'ownerId'>): Promise<string> {
     return payerOf(agent);
