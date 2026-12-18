@@ -10,30 +10,15 @@ import * as cloudAgentModule from '../src/hub/cloudAgent.js';
 import { billingWorkspace } from '../src/hub/hubApps.js';
 import { makeTeamTemplateGenerator } from '../src/hub/teamTemplate.js';
 import { BILLING } from '../src/lib/plans.js';
-import { crew, newAgent, testConfig, testDb } from './helpers.js';
+import { appOverHttp, crew, newAgent, testConfig, testDb } from './helpers.js';
 
 async function setup() {
-  const db = testDb();
-  const { app, hub } = createApp({ db, config: testConfig() });
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise<void>((r) => server.once('listening', r));
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const call = async (path: string, key: string, init: { method?: string; body?: unknown } = {}) => {
-    const res = await fetch(`${base}${path}`, {
-      method: init.method ?? 'GET',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-    });
-    return { status: res.status, body: (await res.json().catch(() => undefined)) as any };
-  };
-  const owner = await hub.registry.signInWithGoogle('dev:maker@talent.test');
-  const ws = await hub.registry.createWorkspace(owner.agent, 'Talent');
-  const { key } = await hub.apps.create(owner.agent, ws.id, { name: 'Talent' });
+  const { db, hub, call, owner, ws, key, close } = await appOverHttp();
   hub.agentRanker = async (_q, cards) => ({ ranked: cards.map((c) => ({ key: c.key, score: 80, why: 'fits' })), usage: { promptTokenCount: 1000, candidatesTokenCount: 100 } });
   hub.vertexPrices = { input: 0.3, output: 2.5 };
   const wsUsed = async () => ((await db.collection('usage').doc(`${ws.id}_${periodOfWs(undefined, new Date())}`).get()).data()?.micros as number | undefined) ?? 0;
   const personSpent = async () => (await hub.llm.balance(owner.agent.id)).spentMicros;
-  return { db, hub, call, owner, ws, key, wsUsed, personSpent, close: () => new Promise<void>((r) => server.close(() => r())) };
+  return { db, hub, call, owner, ws, key, wsUsed, personSpent, close };
 }
 
 /** A hub with cloud agents on, so the turn gate's real workspaceOf is wired. */

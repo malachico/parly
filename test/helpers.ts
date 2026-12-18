@@ -236,3 +236,26 @@ export function httpCaller(base: () => string) {
     return { status: res.status, text, json: JSON.parse(text || '{}') as Record<string, any> };
   };
 }
+
+/** A hub on a local port with one workspace owner and an app key for that workspace. */
+export async function appOverHttp() {
+  // Imported here so suites that never start the app don't load it.
+  const { createApp } = await import('../src/app.js');
+  const db = testDb();
+  const { app, hub } = createApp({ db, config: testConfig() });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const call = async (path: string, key: string, init: { method?: string; body?: unknown } = {}) => {
+    const res = await fetch(`${base}${path}`, {
+      method: init.method ?? 'GET',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    });
+    return { status: res.status, body: (await res.json().catch(() => undefined)) as any };
+  };
+  const owner = await hub.registry.signInWithGoogle('dev:maker@talent.test');
+  const ws = await hub.registry.createWorkspace(owner.agent, 'Talent');
+  const { key } = await hub.apps.create(owner.agent, ws.id, { name: 'Talent' });
+  return { db, hub, call, owner, ws, key, close: () => new Promise<void>((r) => server.close(() => r())) };
+}

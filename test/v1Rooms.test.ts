@@ -1,24 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createApp } from '../src/app.js';
 import { COLLECTIONS } from '../src/db/types.js';
-import { testConfig, testDb } from './helpers.js';
+import { appOverHttp } from './helpers.js';
 
 async function setup() {
-  const { app, hub } = createApp({ db: testDb(), config: testConfig() });
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise<void>((r) => server.once('listening', r));
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const call = async (path: string, key: string, init: { method?: string; body?: unknown } = {}) => {
-    const res = await fetch(`${base}${path}`, {
-      method: init.method ?? 'GET',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-    });
-    return { status: res.status, body: (await res.json().catch(() => undefined)) as any };
-  };
-  const owner = await hub.registry.signInWithGoogle('dev:maker@talent.test');
-  const ws = await hub.registry.createWorkspace(owner.agent, 'Talent');
-  const { key } = await hub.apps.create(owner.agent, ws.id, { name: 'Talent' });
+  const { hub, call, owner, key, close } = await appOverHttp();
   for (const [k, name] of [['candidate', 'Candidate rep'], ['hiring-team', 'Hiring team']]) {
     expect((await call('/v1/agents', key, { method: 'POST', body: { key: k, name, instructions: `You represent the ${k}.` } })).status).toBe(201);
   }
@@ -30,7 +15,7 @@ async function setup() {
     ],
     metadata: { company: 'u-41c2', candidate: 'u-9a7f' },
   };
-  return { hub, call, owner, key, room, close: () => new Promise<void>((r) => server.close(() => r())) };
+  return { hub, call, owner, key, room, close };
 }
 
 describe('/v1/rooms', () => {

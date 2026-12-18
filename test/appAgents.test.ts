@@ -1,31 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
 import { vertexAgentRanker } from '../src/apps/appAgents.js';
-import { testConfig, testDb } from './helpers.js';
+import { appOverHttp } from './helpers.js';
 
 async function setup() {
-  const { app, hub } = createApp({ db: testDb(), config: testConfig() });
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise<void>((r) => server.once('listening', r));
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const call = async (path: string, key: string, init: { method?: string; body?: unknown } = {}) => {
-    const res = await fetch(`${base}${path}`, {
-      method: init.method ?? 'GET',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-    });
-    return { status: res.status, body: (await res.json().catch(() => undefined)) as any };
-  };
-  const owner = await hub.registry.signInWithGoogle('dev:maker@talent.test');
-  const ws = await hub.registry.createWorkspace(owner.agent, 'Talent');
-  const { key } = await hub.apps.create(owner.agent, ws.id, { name: 'Talent' });
+  const { hub, call, owner, key, close } = await appOverHttp();
   const seen: string[] = [];
   hub.agentRanker = async (query, cards) => {
     seen.push(JSON.stringify({ query, cards }));
     return { ranked: cards.map((c, i) => ({ key: c.key, score: c.card.includes('Go') ? 90 - i : 30, why: `fits: ${c.card.slice(0, 10)}` })).sort((a, b) => b.score - a.score), usage: { promptTokenCount: 1000, candidatesTokenCount: 100 } };
   };
   hub.vertexPrices = { input: 0.3, output: 2.5 };
-  return { hub, call, owner, key, seen, close: () => new Promise<void>((r) => server.close(() => r())) };
+  return { hub, call, owner, key, seen, close };
 }
 
 describe('/v1/agents', () => {
