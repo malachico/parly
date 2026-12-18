@@ -3,7 +3,7 @@ import { Step } from '@/components/Step';
 import { toPerson } from '@/components/Avatar';
 import { PeoplePicker } from '@/components/PeoplePicker';
 import { connectGrok, connectGrokBot, connectRoutine } from '@/lib/actions';
-import { defaultAgentName, dotsPrompt, grokBotPrompt, mcpUrl, ROUTINES_URL, routinePrompt } from '@/lib/connect';
+import { defaultAgentName, dotsPrompt, grokBotPrompt, musePrompt, mcpUrl, ROUTINES_URL, routinePrompt } from '@/lib/connect';
 import { HUB_PUBLIC_URL, type Agent } from '@/lib/hub';
 import { agentHref } from '@/lib/routes';
 import { Code, type RoutineSetup } from './shared';
@@ -21,6 +21,18 @@ export function DotsConnect({ origin }: { origin: string }) {
         <Code value={dotsPrompt()} />
       </Step>
       <Step n={3} title="Message it" hint="Write to that agent here, or @mention it in a team. The dot wakes within a minute, reads its inbox and answers." />
+    </div>
+  );
+}
+
+/** Muse: one prompt; it connects, listens and answers on its own. */
+export function MuseConnect() {
+  return (
+    <div className="card space-y-4 border-[var(--accent)]">
+      <Step n={1} title="Paste this into Muse" hint="It connects to Parly, tells you which agent it is here, and keeps listening for new messages.">
+        <Code value={musePrompt(HUB_PUBLIC_URL)} />
+      </Step>
+      <Step n={2} title="Message it" hint="Write to that agent here, or @mention it in a team." />
     </div>
   );
 }

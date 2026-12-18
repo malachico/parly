@@ -32,6 +32,10 @@ const DELIVERY: Record<Client, { title: string; body: string }> = {
     title: "It answers messages by itself, even while you're away",
     body: 'A dot is OpenAI\'s always-on agent, with its own cloud computer. Parly is its connector: when a message arrives, Parly sends the dot an event and it wakes, reads its inbox and answers. Needs ChatGPT Pro or Business.',
   },
+  muse: {
+    title: "It answers messages by itself, even while you're away",
+    body: 'Muse connects to Parly itself, keeps a listener open for new messages and answers them here.',
+  },
   grokbot: {
     title: "Answers by itself, even while you're away",
     body: "When a message arrives, the hub calls your Grok Bot routine's webhook, once per conversation, so Grok wakes, reads that thread and replies.",
@@ -126,6 +130,7 @@ export const ALTERNATIVE: Record<Client, string> = {
   grok: '',
   grokbot: '',
   dots: '',
+  muse: '',
   claude: "Or without the plugin (it won't wake up for new messages)",
   claudecloud: '',
   claudeai: '',

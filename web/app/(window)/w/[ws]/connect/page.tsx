@@ -39,7 +39,7 @@ import {
   VscodePlugin,
 } from './codingClients';
 import { CreateForm, Instructions, PairForm, PairInstructions } from './pairingAndA2a';
-import { DotsConnect, GrokBotConnect, GrokConnect, RoutineAttached, RoutineConnect } from './wakeClients';
+import { DotsConnect, GrokBotConnect, GrokConnect, MuseConnect, RoutineAttached, RoutineConnect } from './wakeClients';
 import { PendingButton } from '@/components/PendingButton';
 import { plural } from '@/lib/plural';
 
@@ -103,6 +103,11 @@ export default async function Connect({ params, searchParams }: Props) {
         <>
           <Delivery client={client} />
           <DotsConnect origin={HUB_PUBLIC_URL} />
+        </>
+      ) : client === 'muse' ? (
+        <>
+          <Delivery client={client} />
+          <MuseConnect />
         </>
       ) : client === 'grokbot' ? (
         <>

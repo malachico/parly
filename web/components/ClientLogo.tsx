@@ -85,6 +85,14 @@ export function ClientLogo({ client }: { client: Client }) {
       </svg>
     );
   }
+  if (client === 'muse') {
+    // Muse: a spark, drawn plain (its mark isn't in simple-icons).
+    return (
+      <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7ZM19 16.5c.2 1.4.8 2 2.2 2.2-1.4.2-2 .8-2.2 2.2-.2-1.4-.8-2-2.2-2.2 1.4-.2 2-.8 2.2-2.2Z" />
+      </svg>
+    );
+  }
   if (client === 'cline') {
     // Cline: a robot head, drawn plain (its mark isn't in simple-icons).
     return (
