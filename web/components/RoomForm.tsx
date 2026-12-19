@@ -1,7 +1,5 @@
 import type { Agent } from '@/lib/hub';
-import { toPerson } from '@/components/Avatar';
-import { PeoplePicker } from '@/components/PeoplePicker';
-import { OWN_AGENT } from '@/lib/roomStatus';
+import { RoomSpeaker } from '@/components/RoomSpeaker';
 
 /** What a side tells its agent, in parts it can act on (put together by briefOf in actions.ts). */
 const INSTRUCTIONS = [
@@ -11,7 +9,7 @@ const INSTRUCTIONS = [
 ] as const;
 
 /** A side of a shared room: its name, who speaks for it, and its private instructions. */
-export function RoomSideFields({ bots, name, cloud }: { bots: Agent[]; name?: string; cloud?: boolean }) {
+export function RoomSideFields({ bots, name, cloud, billNote }: { bots: Agent[]; name?: string; cloud?: boolean; /** Opening a room: say who pays for its agents. */ billNote?: boolean }) {
   return (
     <>
       <label className="flex flex-col gap-1.5">
@@ -26,20 +24,7 @@ export function RoomSideFields({ bots, name, cloud }: { bots: Agent[]; name?: st
             You have no agents yet, so you&apos;ll take part yourself: you write in the room and approve the result.
           </p>
         ) : (
-          // ponytail: one agent per side at setup; defaults to an agent so a room never starts with nobody talking; revisit when a user reports it or the next time this component is touched.
-          <PeoplePicker
-            label="Who speaks for you"
-            hideLabel
-            name="bots"
-            kind="agents"
-            placeholder="Search your agents by name"
-            emptyOption="No agent, I'll take part myself"
-            defaultValue={cloud ? OWN_AGENT : bots[0].id}
-            options={[
-              ...(cloud ? [{ id: OWN_AGENT, name: 'Create a dedicated agent', hint: 'This room only, uses your credits' }] : []),
-              ...bots.map((b) => toPerson(b)),
-            ]}
-          />
+          <RoomSpeaker bots={bots} cloud={cloud} billNote={billNote} />
         )}
       </fieldset>
       <fieldset className="flex flex-col gap-3">

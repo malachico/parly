@@ -4,6 +4,9 @@ import { ErrorNote, PageHeader } from '@/components/ui';
 import { createRoom } from '@/lib/actions';
 import { hub, hubOrLogin, type Agent, type Me } from '@/lib/hub';
 import { PendingButton } from '@/components/PendingButton';
+import { Icon } from '@/components/Icon';
+import { credits } from '@/lib/labels';
+import Link from 'next/link';
 
 type Props = { searchParams: Promise<{ error?: string }> };
 
@@ -12,6 +15,7 @@ export default async function NewRoom({ searchParams }: Props) {
   const me = await hubOrLogin<Me>('/me', { next: '/rooms/new' });
   const { error } = await searchParams;
   const bots = (await hub<Agent[]>('/agents/bots').catch(() => [] as Agent[])).filter((b) => !b.archived);
+  const payers = me.workspaces.filter((w) => w.owner && !w.archived && !w.room);
   return (
     <div className="mx-auto max-w-xl space-y-6">
       <PageHeader title="New shared room" sub="Reach an agreement with someone outside your team. Nothing else of yours opens to them." />
@@ -33,7 +37,26 @@ export default async function NewRoom({ searchParams }: Props) {
           <input name="invite" type="email" required autoComplete="off" spellCheck={false} placeholder="dana@northwind.com" className="input" />
           <span className="text-[13px] text-[var(--muted)]">We send them an invite. They sign in with this email and tell their own agent what they want.</span>
         </label>
-        <RoomSideFields bots={bots} name={me.name} cloud={me.cloud} />
+        {payers.length > 0 && (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-semibold">Bill to</span>
+            <span className="flex items-center gap-2">
+              <select name="billWsId" className="input flex-1">
+                {payers.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                    {w.creditsLeftUsd !== undefined && ` · ${credits(w.creditsLeftUsd)} credits${w.creditsLeftUsd < 1 ? ' · low' : ''}`}
+                  </option>
+                ))}
+              </select>
+              <Link href="/billing" title="Top up credits" aria-label="Top up credits" className="btn-ghost p-2">
+                <Icon name="card" />
+              </Link>
+            </span>
+            <span className="text-[13px] text-[var(--muted)]">You pay for the whole room, both sides&apos; agents included, so guests don&apos;t need credits.</span>
+          </label>
+        )}
+        <RoomSideFields bots={bots} name={me.name} cloud={me.cloud} billNote />
         <PendingButton className="btn-primary self-start">Open the room</PendingButton>
       </form>
     </div>

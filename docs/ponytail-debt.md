@@ -513,10 +513,6 @@ the total is derived, not written down, so two PRs can change this file without 
 
 - `no-trigger` O(n·m) table; a 50k-character document is a few hundred lines, so this is instant
 
-## `web/components/RoomForm.tsx`
-
-- one agent per side at setup; defaults to an agent so a room never starts with nobody talking; revisit when a user reports it or the next time this component is touched.
-
 ## `web/components/ScrollToBottom.tsx`
 
 - 2s of re-placing after open; longer only if slow images still land late

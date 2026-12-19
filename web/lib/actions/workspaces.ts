@@ -396,7 +396,7 @@ export async function createRoom(form: FormData) {
   const ws = await attempt('/rooms/new', () =>
     hub<{ id: string; room: { shared: string } }>('/rooms', {
       method: 'POST',
-      body: { goal: field(form, 'goal'), invite: field(form, 'invite'), side: field(form, 'side'), ...sideAgents(form), brief: briefOf(form) },
+      body: { goal: field(form, 'goal'), invite: field(form, 'invite'), side: field(form, 'side'), billWsId: field(form, 'billWsId'), ...sideAgents(form), brief: briefOf(form) },
     }),
   );
   await rememberWorkspace(ws.id);
