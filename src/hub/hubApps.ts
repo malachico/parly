@@ -17,6 +17,7 @@ import type { HubService } from './hubService.js';
 import type { AppAccount } from './appAccounts.js';
 import type { ToolUse } from './toolUsage.js';
 import { appName } from './triggers.js';
+import { canBill } from '../rooms/rooms.js';
 
 /**
  * Your apps, from the apps' side (GET /me/apps): each connected app with each of your agents (not webhooks), whether
@@ -179,8 +180,9 @@ async function identity(hub: HubService, ownerId: string, toolkit: string, accou
 }
 
 /**
- * The workspace a conversation bills: a DM's billingWsId, a channel's workspace; a room bills its app's workspace, never
- * the room itself. None once a side of the DM, or `caller` (the agent spending), is no longer in that workspace.
+ * The workspace a conversation bills: a DM's billingWsId, a channel's workspace. A room never bills itself: an app's room
+ * bills the app's workspace; a person's room bills the workspace its opener picked, else the opener's home workspace, for
+ * every side (the host pays, so a guest needs no credits to join). None once a side of the DM, or `caller` (the agent spending), is no longer in that workspace.
  */
 export async function billingWorkspace(hub: HubService, conversationId: string, caller?: AgentRecord): Promise<string | undefined> {
   const key = parseKey(conversationId);
@@ -196,6 +198,14 @@ export async function billingWorkspace(hub: HubService, conversationId: string, 
       return !!a && !a.archived && !!a.workspaces?.includes(wsId!);
     }));
     return inside.every(Boolean) ? wsId : undefined;
+  }
+  if (!ws.room.appId) {
+    // A pick that went stale refuses the turn rather than falling back to a workspace the opener didn't choose.
+    if (ws.room.billWsId) {
+      const picked = await hub.registry.workspaceDoc(ws.room.billWsId);
+      return canBill(picked, ws.ownerId) ? picked.id : undefined;
+    }
+    return (await hub.registry.homeWorkspace(ws.ownerId))?.id;
   }
   const appWsId = ws.room.appId ? (await hub.apps.get(ws.room.appId))?.workspaceId : undefined;
   const appWs = appWsId ? await hub.registry.workspaceDoc(appWsId) : undefined;

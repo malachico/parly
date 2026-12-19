@@ -5,6 +5,11 @@ import type { Registry } from '../registry/registry.js';
 import type { AgentRecord, ChannelRecord, RoomInfo, RoomSide, WorkspaceRecord } from '../registry/types.js';
 import { RoomStore } from './store.js';
 
+/** A person room may bill only a live, non-room workspace its opener owns (super admins get no exception: it's their money, not admin rights). */
+export function canBill(ws: WorkspaceRecord | undefined, personId: string | undefined): ws is WorkspaceRecord {
+  return !!ws && !!personId && !ws.archived && !ws.room && (ws.ownerId === personId || !!ws.ownerIds?.includes(personId));
+}
+
 /**
  * Shared rooms between organizations. A room is a workspace of its own, so invites, membership and
  * read rules are the ones that already hold: its shared channel takes every side, and each side has
@@ -364,14 +369,16 @@ export class Rooms {
   }
 
   /** A person opens a room: its goal, their side, and an invite to the other side by email. */
-  async create(person: AgentRecord, input: RoomSetup & { goal: string; invite: string }): Promise<{ workspace: WorkspaceRecord; room: RoomInfo }> {
+  async create(person: AgentRecord, input: RoomSetup & { goal: string; invite: string; billWsId?: string }): Promise<{ workspace: WorkspaceRecord; room: RoomInfo }> {
     if (person.kind !== 'human') throw new HubError('forbidden', 'A person opens a room; their agents represent them in it');
     const goal = input.goal.trim();
     if (!goal || goal.length > GOAL_MAX) throw new HubError('invalid', `A room needs a goal of 1-${GOAL_MAX} characters`);
+    const bill = input.billWsId ? await this.registry.workspaceDoc(input.billWsId) : undefined;
+    if (input.billWsId && !canBill(bill, person.id)) throw new HubError('forbidden', 'A room can only bill a workspace you own');
     const setup = await this.checkSetup(person, input);
     const workspace = await this.registry.createWorkspace(person, goal.length > 60 ? `${goal.slice(0, 59).trimEnd()}…` : goal, { unchecked: true });
     const shared = await this.registry.createChannel(person, workspace.id, 'room');
-    const room = await this.registry.updateRoom(workspace.id, () => ({ goal, shared: shared.id, sides: [] }));
+    const room = await this.registry.updateRoom(workspace.id, () => ({ goal, shared: shared.id, sides: [], ...(bill ? { billWsId: bill.id } : {}) }));
     let withSide: RoomInfo;
     try {
       withSide = await this.addSide(person, workspace.id, room, setup);

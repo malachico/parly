@@ -379,14 +379,14 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     return setup;
   };
 
-  /** Open a shared room (people only): `{goal, invite, side, bots?, brief?, ownAgent?}`. Returns the room's workspace. */
+  /** Open a shared room (people only): `{goal, invite, side, bots?, brief?, ownAgent?, billWsId?}` (billWsId: a workspace of yours that pays for every side). Returns the room's workspace. */
   router.post(
     '/rooms',
     requireAgent,
     json(async (req, res) => {
       const me = agentOf(req)!;
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const { workspace } = await hub.rooms.create(me, { goal: str(body.goal) ?? '', invite: str(body.invite) ?? '', ...setupOf(body) });
+      const { workspace } = await hub.rooms.create(me, { goal: str(body.goal) ?? '', invite: str(body.invite) ?? '', billWsId: str(body.billWsId), ...setupOf(body) });
       res.status(201);
       return workspaceView(workspace, me);
     }),

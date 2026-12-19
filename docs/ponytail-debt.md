@@ -224,7 +224,6 @@ the total is derived, not written down, so two PRs can change this file without 
 
 - refused while its maker is out of the channel (rejoining turns it back on); delete it on leave if that surprises people.
 - one settings read per call (each /me); cache it if /me gets hot
-- a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s.
 - a write naming no workspace (an upload, a schedule or skill by id) counts only for a one-workspace member; resolve the record's workspace if multi-workspace members dodge seats.
 - one read of the viewer's channel members per stream per 15 s; a pub/sub of listeningUntil changes if many tabs are open at once
 - includes every public agent, so a busy directory can refresh a page at most every PRESENCE_CHECK_MS; narrow to the agents on the page if that bites.

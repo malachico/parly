@@ -377,10 +377,12 @@ export class HubService {
     // Seat plans: a hosted agent's model calls need a turn, minted per conversation and billed to its workspace (pricing §3).
     // A DM bills its billingWsId (pricing §9); an untagged DM, or one whose side has left that
     // workspace, gets no turn, so the router refuses its model calls (fail closed).
-    // ponytail: a room's own workspace gets a turn but has no wsGrants (cap 0) and no top-up, so it 402s.
+    // A room's channel bills its payer (billingWorkspace), never the room's own workspace, which has no credits.
     const gated = this.registry.plans && (!!agent.hosted || agent.wake?.type === 'computer');
     const dms = gated ? [...new Set(items.flatMap((i) => (i.message.channelId ? [] : [i.message.conversationId])))] : [];
     const dmPayers = new Map(await Promise.all(dms.map(async (id) => [id, await billingWorkspace(this, id, agent)] as const)));
+    const roomChannels = gated ? await Promise.all([...channels.values()].map(async (c) => ((await this.registry.workspaceDoc(c.workspaceId))?.room ? c.id : undefined))) : [];
+    const roomPayers = new Map(await Promise.all(roomChannels.filter((id): id is string => !!id).map(async (id) => [id, await billingWorkspace(this, channelKey(id), agent)] as const)));
     const tasks = await this.openTasks(items.map((i) => i.message));
     return Promise.all(
       items.map(async (item) => {
@@ -388,7 +390,7 @@ export class HubService {
         const key = channel?.id ?? '';
         if (channel && !briefings.has(key)) briefings.set(key, briefing(channel));
         const skip = shown?.(item.message.conversationId, channel?.context);
-        const wsId = channel?.workspaceId ?? dmPayers.get(item.message.conversationId);
+        const wsId = channel ? (roomPayers.has(channel.id) ? roomPayers.get(channel.id) : channel.workspaceId) : dmPayers.get(item.message.conversationId);
         if (!skip && !skillSets.has(key)) skillSets.set(key, skillsOf(channel));
         const [room, skills, turnId] = await Promise.all([
           briefings.get(key),

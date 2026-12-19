@@ -10,7 +10,7 @@ import * as cloudAgentModule from '../src/hub/cloudAgent.js';
 import { billingWorkspace } from '../src/hub/hubApps.js';
 import { makeTeamTemplateGenerator } from '../src/hub/teamTemplate.js';
 import { BILLING } from '../src/lib/plans.js';
-import { appOverHttp, crew, newAgent, testConfig, testDb } from './helpers.js';
+import { appOverHttp, crew, newAgent, testConfig, testDb, testPerson } from './helpers.js';
 
 async function setup() {
   const { db, hub, call, owner, ws, key, close } = await appOverHttp();
@@ -57,6 +57,44 @@ describe('PR 4: each charge names a workspace or a Parly key, never a person', (
       expect(await billingWorkspace(hub, `channel:${room.shared}`)).toBe(ws.id);
       expect(await billingWorkspace(hub, `channel:${room.sides[0]!.corner}`)).toBe(ws.id);
       expect(await billingWorkspace(hub, 'channel:no-such-channel')).toBeUndefined();
+    } finally { await close(); }
+  });
+
+  it("a person room bills the workspace its opener picks, else the opener's home workspace, else nothing", async () => {
+    const { hub, owner, close } = await setup();
+    try {
+      const open = (person: typeof owner.agent, billWsId?: string) =>
+        hub.rooms.create(person, { goal: 'Agree on terms', invite: 'guest@example.com', side: 'Us', bots: [], brief: '', ...(billWsId ? { billWsId } : {}) });
+      const team = await hub.registry.createWorkspace(owner.agent, 'Team');
+      const picked = (await open(owner.agent, team.id)).room;
+      expect(await billingWorkspace(hub, `channel:${picked.shared}`)).toBe(team.id);
+      expect(await billingWorkspace(hub, `channel:${picked.sides[0]!.corner}`)).toBe(team.id);
+
+      const home = (await open(owner.agent)).room;
+      const ownersHome = (await hub.registry.homeWorkspace(owner.agent.id))!.id;
+      expect(ownersHome).not.toBe(team.id);
+      expect(await billingWorkspace(hub, `channel:${home.shared}`)).toBe(ownersHome);
+
+      const stranger = await testPerson(hub.registry, 'Stranger');
+      await expect(open(stranger, team.id)).rejects.toThrow(/own/i);
+      await hub.registry.agentStore.update(stranger.id, { workspaces: [...(stranger.workspaces ?? []), team.id] });
+      const member = (await hub.registry.get(stranger.id))!;
+      await expect(open(member, team.id)).rejects.toThrow(/own/i);
+      const broke = (await open(stranger)).room;
+      expect(await billingWorkspace(hub, `channel:${broke.shared}`)).toBeUndefined();
+      await hub.registry.addWorkspaceOwner(owner.agent, team.id, stranger.id);
+      expect(await billingWorkspace(hub, `channel:${(await open(member, team.id)).room.shared}`)).toBe(team.id);
+    } finally { await close(); }
+  });
+
+  it('a person room whose picked workspace stops qualifying refuses turns instead of falling back', async () => {
+    const { hub, db, owner, close } = await setup();
+    try {
+      const team = await hub.registry.createWorkspace(owner.agent, 'Team');
+      const room = (await hub.rooms.create(owner.agent, { goal: 'Agree', invite: 'guest@example.com', side: 'Us', bots: [], brief: '', billWsId: team.id })).room;
+      expect(await billingWorkspace(hub, `channel:${room.shared}`)).toBe(team.id);
+      await db.collection('workspaces').doc(team.id).set({ archived: true }, { merge: true });
+      expect(await billingWorkspace(hub, `channel:${room.shared}`)).toBeUndefined();
     } finally { await close(); }
   });
 

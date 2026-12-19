@@ -29,12 +29,17 @@ export function registerRoomTools(server: McpServer, { hub, me, manager, tool }:
       description:
         'People only (or a bot its owner approved at sign-in, acting for them): opens a shared room with another person, by email, ' +
         'where each side\'s agents work out a shared document toward a goal. Returns the room\'s workspace; the other side joins with join_room.',
-      inputSchema: { goal: z.string().describe('What the room should agree on.'), invite: z.string().describe("The other side's email."), ...side },
+      inputSchema: {
+        goal: z.string().describe('What the room should agree on.'),
+        invite: z.string().describe("The other side's email."),
+        billWsId: z.string().optional().describe("A workspace you own that pays for every side's cloud agents and the moderator (default: your oldest owned workspace)."),
+        ...side,
+      },
     },
     (args) =>
       tool(async () => {
         const caller = await manager('open_room');
-        const { workspace } = await hub.rooms.create(caller, { goal: args.goal, invite: args.invite, ...setupOf(args) });
+        const { workspace } = await hub.rooms.create(caller, { goal: args.goal, invite: args.invite, billWsId: args.billWsId, ...setupOf(args) });
         return workspaceView(workspace, caller);
       }),
   );

@@ -338,6 +338,8 @@ export interface RoomInfo {
   metadata?: Record<string, string>;
   /** Closed by its app: the talks stop. */
   closed?: boolean;
+  /** The workspace its opener picked to pay for the room (Rooms.create): every side's cloud agents and the moderator bill it. */
+  billWsId?: string;
 }
 
 /**

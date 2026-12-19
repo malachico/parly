@@ -177,6 +177,17 @@ describe('computer uptime meter (§3)', () => {
     expect(await turnIds()).toEqual([undefined]);
   });
 
+  it("a hosted agent's turn in a person room bills the opener's pick, not the room workspace", async () => {
+    const s = await setup();
+    const room = (await s.hub.rooms.create(s.owner, { goal: 'Agree', invite: 'guest@example.com', side: 'Us', bots: [s.agent.id], brief: '', billWsId: s.other.id })).room;
+    await s.hub.send(s.owner, { channel: room.shared }, [{ text: 'hello' }]);
+    const agent = (await s.hub.registry.get(s.agent.id))!;
+    const views = (await s.hub.inboxView(agent, await s.hub.chat.newFor(agent))) as { turnId?: string }[];
+    const turnId = views.find((v) => v.turnId)?.turnId;
+    expect(turnId).toBeDefined();
+    expect((await s.db.collection('turns').doc(turnId!).get()).data()?.wsId).toBe(s.other.id);
+  });
+
   it('a skipped wake does not hold back a second message in the same conversation', async () => {
     const s = await setup();
     const waker = (s.hub.wakeService as unknown as { waker: { fire: (...a: unknown[]) => Promise<unknown> } }).waker;
