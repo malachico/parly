@@ -185,8 +185,8 @@ importers:
         specifier: ^7.10.0
         version: 7.10.0
       nodemailer:
-        specifier: ^10.6.5
-        version: 10.6.5
+        specifier: ^10.6.7
+        version: 10.6.7
       undici:
         specifier: ^8.14.1
         version: 8.14.1
@@ -1356,8 +1356,8 @@ packages:
     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
-  nodemailer@10.6.5:
-    resolution: {integrity: sha512-1ddDjFAIlMzUZv8U3Sfi8ajJetrJP1GBTDM2b6V6Kz9ootDcuuh/2hH5k59s3W27r6/egwAEU3i8ob9doNiE/g==}
+  nodemailer@10.6.7:
+    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
     engines: {node: '>=20.0.0'}
 
   object-assign@4.1.1:
@@ -2626,7 +2626,7 @@ snapshots:
       fetch-blob: 3.2.0
       formdata-polyfill: 4.0.10
 
-  nodemailer@10.6.5: {}
+  nodemailer@10.6.7: {}
 
   object-assign@4.1.1: {}
 
