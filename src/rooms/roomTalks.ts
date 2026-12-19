@@ -6,6 +6,8 @@ import type { Registry } from '../registry/registry.js';
 import type { AgentRecord, ChannelRecord, RoomInfo, RoomSide, WorkspaceRecord } from '../registry/types.js';
 import { parseAsk, type Rooms } from './rooms.js';
 
+const DONE = /^done(?:\s*:\s*([\s\S]+?))?[.!]?$/i;
+
 const text = (parts: WirePart[]) => textOf({ parts }).trim();
 
 /**
@@ -60,16 +62,22 @@ export class RoomTalks implements RoomHooks {
     if (channel.id !== room.shared) return input;
     await this.rooms.settleGo(channel.workspaceId, from.id);
     const said = text(input.parts);
-    if (!said || /^done[.!]?$/i.test(said)) return { ...input, to: [] };
+    if (!said) return { ...input, to: [] };
+    const done = DONE.exec(said);
+    if (done) {
+      await this.rooms.markDone(channel.workspaceId, { ...(done[1] ? { summary: done[1].trim() } : {}), byName: from.name, at: new Date().toISOString() });
+      return { ...input, to: [] };
+    }
     // Asking its side to decide: that goes to its people, in its corner, and the room waits for them.
     const ask = parseAsk(said);
     if (ask && side) {
-      await this.rooms.ask(channel.workspaceId, { side: side.id, agent: from.id, ...ask, ...(thread ? { thread } : {}) });
+      const asking = { ...input, parts: [{ text: `${from.name} is asking its side.` }, { data: { asking: side.id } }], to: [] };
+      if (!(await this.rooms.ask(channel.workspaceId, { side: side.id, agent: from.id, ...ask, ...(thread ? { thread } : {}) }))) return asking;
       const options = ask.options.map((o) => `- ${o}`).join('\n');
       const note = `${ask.question}${options ? `\n${options}` : ''}\n\n(Decide on the room's page, or answer here.)`;
       const people = (await this.registry.search(from, { channel: side.corner })).filter((a) => a.kind === 'human').map((a) => a.id);
       await this.chat.post(from, { channelId: side.corner }, { parts: [{ text: note }, { data: { decision: ask } }], to: people, meta: { roomThread: thread ?? '' } });
-      return { ...input, parts: [{ text: `${from.name} is asking its side.` }, { data: { asking: side.id } }], to: [] };
+      return asking;
     }
     const go = (await this.rooms.turn(channel.workspaceId, side?.id)) === 'go';
     const otherSides = (await this.registry.search(from, { channel: room.shared })).filter((a) => {
@@ -141,6 +149,15 @@ export class RoomTalks implements RoomHooks {
     // No agents on any side: the people talk for themselves, and there's nobody to tell to start.
     if (!bots.length) return;
     await this.chat.post(moderator, { channelId: room.shared }, { parts: [{ text: said }], to: bots });
+  }
+
+  /** A side's person reopens talks an agent ended: the moderator tells the agents to go on. */
+  async reopen(person: AgentRecord, workspaceId: string): Promise<void> {
+    const room = await this.rooms.reopen(person, workspaceId);
+    const moderator = await this.rooms.moderator(workspaceId);
+    const bots = (await this.registry.search(moderator, { channel: room.shared })).filter((a) => a.kind !== 'human' && a.id !== moderator.id).map((a) => a.id);
+    if (!bots.length) return;
+    await this.chat.post(moderator, { channelId: room.shared }, { parts: [{ text: `${person.name} reopened the talks. The goal: ${room.goal}. Go on from the shared document.` }], to: bots });
   }
 
   /** Reminds a side's people, once, of a decision that sat for ROOM_REMIND_MS: a room waiting on them is silent otherwise. */

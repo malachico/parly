@@ -11,10 +11,12 @@ type Facts = {
   progress?: { lastSide?: string; waiting?: { side: string } };
   /** Neither side has an agent in the room: the people work it out themselves. */
   noAgents?: boolean;
+  /** The agents said DONE, maybe with a one-line outcome. */
+  done?: { summary?: string };
 };
 
 /** Where a shared room stands, in one sentence, and what it asks of the person reading it. */
-export function roomStatus({ room, doc, agreed, stuck, closed, progress, noAgents }: Facts) {
+export function roomStatus({ room, doc, agreed, stuck, closed, progress, noAgents, done }: Facts) {
   const me = room.mySide?.id;
   const others = room.sides.filter((s) => s.id !== me);
   const approved = (id: string) => doc?.approvals[id]?.version === doc?.version && !!doc;
@@ -31,6 +33,7 @@ export function roomStatus({ room, doc, agreed, stuck, closed, progress, noAgent
   if (agreed) [tone, text] = ['ok', `Agreed by both sides (version ${doc?.version})`];
   else if (closed) [tone, text] = ['muted', 'This room is closed. Nothing left to do here.'];
   else if (waiting) [tone, text] = myDecision ? ['warn', 'Your agent needs your decision to go on'] : ['muted', `Waiting for ${nameOf(waiting.side)} to decide`];
+  else if (done) [tone, text] = [canApprove ? 'warn' : 'muted', canApprove ? 'The agents finished. Review the summary and approve, or reopen the talks.' : 'The agents finished.'];
   else if (stuck) [tone, text] = ['warn', "The agents stopped without agreeing. It's up to you: tell your agent what to do, or write to the other side."];
   else if (room.sides.length < 2) text = 'Waiting for the other side to join';
   else if (iApproved) text = `You approved version ${doc!.version}. Waiting for ${others.map((s) => s.name).join(', ')}.`;
@@ -43,7 +46,7 @@ export function roomStatus({ room, doc, agreed, stuck, closed, progress, noAgent
   // version, or there are no agents and the people write the summary themselves. Not while the agents are
   // still talking, and not when they stopped without agreeing (stuck): that draft isn't agreed, so the
   // card offers "tell your agent"/"write to the other side", not a loud approve.
-  const readyToApprove = canApprove && !stuck && (othersApproved.length > 0 || !!noAgents);
+  const readyToApprove = canApprove && !stuck && (othersApproved.length > 0 || !!noAgents || !!done);
   return { tone, text, myDecision, canApprove, readyToApprove, isDraft: !!doc && !agreed };
 }
 

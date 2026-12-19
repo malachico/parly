@@ -447,6 +447,16 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     }),
   );
 
+  /** The person who set up a side reopens talks an agent ended with DONE. */
+  router.post(
+    '/rooms/:id/reopen',
+    requireAgent,
+    json(async (req) => {
+      await hub.talks.reopen(agentOf(req)!, String(req.params.id));
+      return { ok: true };
+    }),
+  );
+
   /** The person who set up a side approves the current version for it: `{version}`. */
   router.post(
     '/rooms/:id/approve',

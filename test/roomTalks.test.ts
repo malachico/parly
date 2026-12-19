@@ -85,6 +85,41 @@ describe("a room's agents negotiate by themselves", () => {
     expect(await inbox(r.b)).toHaveLength(0);
   });
 
+  it('DONE with a summary ends the talks and shows it; a side\'s person reopens them', async () => {
+    const r = await room('finish');
+    const [kb] = await inbox(r.b);
+    const [ks] = await inbox(r.s);
+    await answer(r.s, ks, 'DONE: Price 97, delivery Friday.');
+    expect(await inbox(r.b)).toHaveLength(0);
+    await answer(r.b, kb, 'I offer 95');
+    expect(await inbox(r.s)).toHaveLength(0);
+    const asking = await answer(r.b, kb, 'ASK MY SIDE: They want 110, our limit is 100. What now?\n- Go to 110\n- Walk away');
+    expect(JSON.stringify(asking.message)).not.toMatch(/our limit is 100/);
+    expect(await inbox(r.buyer)).toHaveLength(0);
+    expect((await hub.rooms.document(r.buyer, r.ws)).progress.waiting).toBeUndefined();
+    expect((await hub.rooms.document(r.buyer, r.ws)).done).toMatchObject({ summary: 'Price 97, delivery Friday', byName: r.s.name });
+
+    await expect(hub.talks.reopen(r.b, r.ws)).rejects.toMatchObject({ code: 'forbidden' });
+    await hub.talks.reopen(r.buyer, r.ws);
+    expect((await hub.rooms.document(r.buyer, r.ws)).done).toBeUndefined();
+    const notices = [...(await inbox(r.b)), ...(await inbox(r.s))].map(said);
+    expect(notices).toHaveLength(2);
+    expect(notices[0]).toMatch(/reopened the talks/);
+  });
+
+  it('a decision taken after DONE keeps the talks done', async () => {
+    const r = await room('decided-after-done');
+    const [kb] = await inbox(r.b);
+    const [ks] = await inbox(r.s);
+    await answer(r.b, kb, 'ASK MY SIDE: Can I offer 95?\n- Yes\n- No');
+    await answer(r.s, ks, 'DONE: Price 97, delivery Friday.');
+    await hub.talks.decide(r.buyer, r.ws, 'Yes');
+    const [decision] = await inbox(r.b);
+    await answer(r.b, decision, 'I offer 95');
+    expect(await inbox(r.s)).toHaveLength(0);
+    expect((await hub.rooms.document(r.buyer, r.ws)).done).toMatchObject({ summary: 'Price 97, delivery Friday' });
+  });
+
   it(`stops after ${ROOM_TURNS} turns with no new document version, and a person restarts it`, async () => {
     const r = await room('stuck');
     await inbox(r.b);

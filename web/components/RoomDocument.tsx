@@ -23,6 +23,8 @@ export type RoomDocData = {
   stuck?: boolean;
   /** The room was closed (e.g. a side passed on it): it's over, so there's nothing to approve. */
   closed?: boolean;
+  /** The agents said DONE: the talks stopped with their one-line outcome. A side's person can reopen them. */
+  done?: { summary?: string; byName: string; at: string };
   /** Turns since the last new version (of maxTurns), and the side that spoke last. */
   progress?: { turns: number; maxTurns: number; lastSide?: string; waiting?: { side: string; question: string; options: string[] } };
 };

@@ -1,5 +1,5 @@
 import { isAlreadyExists, type Database } from '../db/types.js';
-import type { RoomDecision, RoomDoc, RoomState } from './rooms.js';
+import type { RoomDecision, RoomDoc, RoomDone, RoomState } from './rooms.js';
 
 /** Rooms' own records: `room_briefs`, `room_docs` (with their `versions`), `room_state` and `room_sides`. */
 export class RoomStore {
@@ -21,7 +21,7 @@ export class RoomStore {
     return this.db.collection('room_sides').doc(`${workspaceId}_${personId}`);
   }
 
-  /** Counts one agent turn, unless `agreed(doc)` or the talks are already stuck. `newlyStuck`: this turn made them stuck. */
+  /** Counts one agent turn, unless `agreed(doc)` or the talks are already stuck or done. `newlyStuck`: this turn made them stuck. */
   async takeTurn(
     workspaceId: string,
     sideId: string | undefined,
@@ -34,7 +34,7 @@ export class RoomStore {
       const doc = docSnap.data() as RoomDoc | undefined;
       if (agreed(doc)) return 'agreed' as const;
       const state = stateSnap.data() as RoomState | undefined;
-      if (state?.stuck) return 'stuck' as const;
+      if (state?.stuck || state?.done) return 'stuck' as const;
       const version = doc?.version ?? 0;
       const turns = state && state.docVersion === version ? state.turns + 1 : 1;
       const stuck = turns > maxTurns;
@@ -48,11 +48,13 @@ export class RoomStore {
     return { result, newlyStuck };
   }
 
-  /** The room waits on `decision`, replacing any earlier one (and clearing stuck). */
-  async setWaiting(workspaceId: string, decision: RoomDecision): Promise<void> {
-    await this.db.runTransaction(async (tx) => {
+  /** The room waits on `decision`, replacing any earlier one (and clearing stuck); false once the talks are done. */
+  async setWaiting(workspaceId: string, decision: RoomDecision): Promise<boolean> {
+    return this.db.runTransaction(async (tx) => {
       const state = (await tx.get(this.stateRef(workspaceId))).data() as RoomState | undefined;
+      if (state?.done) return false;
       tx.set(this.stateRef(workspaceId), { turns: state?.turns ?? 0, docVersion: state?.docVersion ?? 0, ...(state?.lastSide ? { lastSide: state.lastSide } : {}), waiting: { ...decision, at: new Date().toISOString() } } satisfies RoomState);
+      return true;
     });
   }
 
@@ -76,7 +78,7 @@ export class RoomStore {
       const { waiting, ...rest } = state;
       const isGo = waiting.options.length === 1 && waiting.options[0] === 'go';
       if (isGo && (waiting.agent === who || waiting.side === who) && (thread === undefined || waiting.thread === thread)) {
-        tx.set(ref, { turns: rest.turns ?? 0, docVersion: rest.docVersion ?? 0, ...(rest.stuck ? { stuck: true } : {}), ...(rest.lastSide ? { lastSide: rest.lastSide } : {}) } satisfies RoomState);
+        tx.set(ref, { turns: rest.turns ?? 0, docVersion: rest.docVersion ?? 0, ...(rest.stuck ? { stuck: true } : {}), ...(rest.lastSide ? { lastSide: rest.lastSide } : {}), ...(rest.done ? { done: rest.done } : {}) } satisfies RoomState);
       }
     });
   }
@@ -98,13 +100,15 @@ export class RoomStore {
     });
   }
 
-  /** Takes the decision waiting on `sideId`, clearing the room's state; undefined when none waits on that side. */
+  /** Takes the decision waiting on `sideId`, clearing the room's state but `done`; undefined when none waits on that side. */
   async takeDecision(workspaceId: string, sideId: string): Promise<RoomDecision | undefined> {
     const ref = this.stateRef(workspaceId);
     return this.db.runTransaction(async (tx) => {
-      const waiting = ((await tx.get(ref)).data() as RoomState | undefined)?.waiting;
+      const state = (await tx.get(ref)).data() as RoomState | undefined;
+      const waiting = state?.waiting;
       if (!waiting || waiting.side !== sideId) return undefined;
-      tx.delete(ref);
+      if (state.done) tx.set(ref, { turns: 0, docVersion: state.docVersion ?? 0, done: state.done } satisfies RoomState);
+      else tx.delete(ref);
       return waiting;
     });
   }
@@ -116,6 +120,14 @@ export class RoomStore {
       const state = (await tx.get(ref)).data() as RoomState | undefined;
       if (state?.waiting) tx.set(ref, { turns: 0, docVersion: state.docVersion, waiting: state.waiting } satisfies RoomState);
       else tx.delete(ref);
+    });
+  }
+
+  async markDone(workspaceId: string, done: RoomDone): Promise<void> {
+    const ref = this.stateRef(workspaceId);
+    await this.db.runTransaction(async (tx) => {
+      const state = (await tx.get(ref)).data() as RoomState | undefined;
+      tx.set(ref, { turns: 0, docVersion: 0, ...state, done } satisfies RoomState);
     });
   }
 

@@ -458,6 +458,12 @@ export async function approveRoomDocument(ws: string, version: number, back: str
   revalidatePath(wsHref(ws), 'layout');
 }
 
+/** I restart the agents' talks after they said DONE. */
+export async function reopenRoom(ws: string, back: string) {
+  await attempt(back, () => hub(`/rooms/${encodeURIComponent(ws)}/reopen`, { method: 'POST' }));
+  revalidatePath(wsHref(ws), 'layout');
+}
+
 
 /** Seat billing, owner: approves or denies an agent waiting for a paid seat. */
 export async function reviewPendingAgent(ws: string, agent: string, approve: boolean) {

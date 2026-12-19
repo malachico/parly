@@ -26,6 +26,9 @@ assert.equal(roomStatus({ ...base, noAgents: true }).readyToApprove, true, 'noAg
 // Already agreed by both → nothing to approve.
 assert.equal(roomStatus({ ...base, agreed: true, doc: { version: 3, approvals: { me: { version: 3 }, you: { version: 3 } } } }).readyToApprove, false, 'agreed is not ready');
 
+// Agents posted DONE → reviewing and approving the summary is the person's move.
+assert.equal(roomStatus({ ...base, done: { summary: 'Ship Friday' } }).readyToApprove, true, 'done is ready');
+
 // Room closed (a side passed) → no approve, loud or otherwise, even if the other side had approved (seq-1781).
 const closed = roomStatus({ ...base, closed: true, doc: { version: 3, approvals: { you: { version: 3 } } } });
 assert.equal(closed.canApprove, false, 'closed cannot approve');

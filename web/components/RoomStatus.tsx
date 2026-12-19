@@ -1,7 +1,10 @@
 import Link from 'next/link';
 import { CopyButton } from '@/components/CopyButton';
+import { Icon } from '@/components/Icon';
 import { LocalTime } from '@/components/LocalTime';
+import { PendingButton } from '@/components/PendingButton';
 import { pointsOf, type RoomDocData } from '@/components/RoomDocument';
+import { reopenRoom } from '@/lib/actions';
 import type { Workspace } from '@/lib/hub';
 import { roomStatus } from '@/lib/roomStatus';
 
@@ -14,7 +17,7 @@ export function RoomStatus({ ws, room, data, docHref, cornerHref, composerId, no
   const points = pointsOf(doc?.text);
   const total = points.open.length + points.agreed.length;
   const waiting = data.progress?.waiting;
-  const { tone, text, myDecision, canApprove, readyToApprove, isDraft } = roomStatus({ room, doc, agreed: data.agreed, stuck: data.stuck, closed: data.closed, progress: data.progress, noAgents });
+  const { tone, text, myDecision, canApprove, readyToApprove, isDraft } = roomStatus({ room, doc, agreed: data.agreed, stuck: data.stuck, closed: data.closed, progress: data.progress, noAgents, done: data.done });
   // Loud "approve" CTA only when it's really the person's move: the other side approved, the agents
   // aren't here, or every point is agreed. Quiet while the agents are still talking, and never on a
   // stuck room — that one offers "tell your agent"/"write to the other side", not a loud approve.
@@ -41,6 +44,18 @@ export function RoomStatus({ ws, room, data, docHref, cornerHref, composerId, no
         </Link>
       </div>
       <p className={`rounded-lg px-3 py-2 text-sm font-medium ${toneClass}`}>{text}</p>
+      {data.done && !data.agreed && !data.closed && (
+        <div className="flex items-start gap-2 rounded-lg border border-[var(--border)] p-3">
+          <p className="min-w-0 flex-1 text-sm" dir="auto">
+            {data.done.summary ?? 'Done.'} <span className="text-[13px] text-[var(--muted)]">— {data.done.byName}</span>
+          </p>
+          <form action={reopenRoom.bind(null, ws, docHref)}>
+            <PendingButton type="submit" className="tip btn-ghost min-h-9 px-2" data-tip="Reopen talks" aria-label="Reopen talks">
+              <Icon name="reopen" size={18} />
+            </PendingButton>
+          </form>
+        </div>
+      )}
       {data.stuck && !data.agreed && !waiting && (
         <div className="flex flex-wrap gap-2">
           {cornerHref && (
