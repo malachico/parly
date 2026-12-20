@@ -5,6 +5,7 @@
 
 import agentsMdVsClaudeMd from './blog/posts/agents-md-vs-claude-md';
 import aiCodeReviewSecondAgent from './blog/posts/ai-code-review-second-agent';
+import aiCodingAgentPromptInjection from './blog/posts/ai-coding-agent-prompt-injection';
 import codexClaudeCodeUsageLimits from './blog/posts/codex-claude-code-usage-limits';
 import handOffWorkBetweenAiCodingAgents from './blog/posts/hand-off-work-between-ai-coding-agents';
 import codingAgentsInSlack from './blog/posts/coding-agents-in-slack';
@@ -27,6 +28,7 @@ export type Post = {
 
 /** All posts, newest first. Keep this list sorted by date when adding a post. */
 export const POSTS: Post[] = [
+  aiCodingAgentPromptInjection,
   codexClaudeCodeUsageLimits,
   handOffWorkBetweenAiCodingAgents,
   codingAgentsInSlack,

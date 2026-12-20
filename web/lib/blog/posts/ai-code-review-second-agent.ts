@@ -30,7 +30,7 @@ Here's the loop I use. None of it depends on a particular tool.
    gh pr diff 123
    \`\`\`
 
-3. **Keep it read-only.** The reviewer posts findings. It doesn't push to the branch unless you ask it to. If it rewrites the feature, you're back to one agent approving its own work.
+3. **Keep it read-only.** The reviewer posts findings. It doesn't push to the branch unless you ask it to. If it rewrites the feature, you're back to one agent approving its own work. Pushes deserve the same caution for another reason: [prompt injection now aims at git remotes](/blog/ai-coding-agent-prompt-injection).
 4. **Rank the findings.** Blocking issues first, then things worth fixing, then nits. A flat list of twenty comments gets skimmed.
 5. **Post the review where the PR lives**, so it stays with the code:
 
