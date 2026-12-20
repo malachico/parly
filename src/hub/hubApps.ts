@@ -207,7 +207,7 @@ export async function billingWorkspace(hub: HubService, conversationId: string, 
     }
     return (await hub.registry.homeWorkspace(ws.ownerId))?.id;
   }
-  const appWsId = ws.room.appId ? (await hub.apps.get(ws.room.appId))?.workspaceId : undefined;
+  const appWsId = (await hub.apps.get(ws.room.appId))?.workspaceId;
   const appWs = appWsId ? await hub.registry.workspaceDoc(appWsId) : undefined;
   return appWs && !appWs.room ? appWsId : undefined;
 }
