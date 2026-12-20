@@ -40,12 +40,26 @@ export function registerScheduleTools(server: McpServer, { hub, me, tool }: Sche
           .describe('With thread and repeat once: "reply" drops it if a person replies there, or someone @mentions you, before it posts. For check-backs.'),
         text: z.string().describe('What to post, with @Name to wake an agent.'),
         ...timing,
+        repeat: timing.repeat.optional().describe('Required unless inMinutes. ' + timing.repeat.description),
+        inMinutes: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe("Instead of repeat/date/time: post once this many minutes from now (the server's clock). For check-backs."),
       },
     },
     (args) =>
       tool(async () => {
-        const { channel, to, ...body } = args;
+        const { channel, to, inMinutes, ...rest } = args;
         if (!channel === !to) throw new HubError('invalid', 'Give channel or to (one of them)');
+        if (!inMinutes && !rest.repeat) throw new HubError('invalid', 'Give repeat, or inMinutes');
+        if (inMinutes && (rest.repeat || rest.date || rest.time)) throw new HubError('invalid', 'inMinutes replaces repeat/date/time');
+        // Rounded up to the next whole minute, so it is always in the future.
+        const at = new Date(Math.ceil((Date.now() + (inMinutes ?? 0) * 60_000) / 60_000) * 60_000).toISOString();
+        const body = inMinutes
+          ? { ...rest, repeat: 'once' as const, tz: 'UTC', date: at.slice(0, 10), time: at.slice(11, 16) }
+          : { ...rest, repeat: rest.repeat! };
         const caller = await me();
         return scheduleOut(await (to ? hub.scheduleService.createAgentSchedule(caller, to, body) : hub.scheduleService.createSchedule(caller, channel!, body)));
       }),

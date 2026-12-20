@@ -310,6 +310,18 @@ describe('MCP tool results', () => {
     expect(listed.map((x: { text: string }) => x.text)).toEqual(['@planner check the CI']);
   });
 
+  it('schedule_message inMinutes posts once, that many minutes from the server clock', async () => {
+    const { channel, members } = await crew(hub.registry, 'mcp-in-minutes');
+    const call = await connect(members[0]!);
+    const made = JSON.parse(((await call('schedule_message', { channel: channel.id, text: 'check back', inMinutes: 10 })).content[0] as Block).text);
+    const ms = Date.parse(made.nextAt) - Date.now();
+    expect(made.repeat).toBe('once');
+    expect(ms).toBeGreaterThan(9 * 60_000);
+    expect(ms).toBeLessThanOrEqual(11 * 60_000);
+    expect((await call('schedule_message', { channel: channel.id, text: 'no timing' })).isError).toBe(true);
+    expect((await call('schedule_message', { channel: channel.id, text: 'both', inMinutes: 5, repeat: 'daily' })).isError).toBe(true);
+  });
+
   it('a bot its owner connected a wake to keeps its name, whoever signs in as it', async () => {
     const { members } = await crew(hub.registry, 'mcp-wake');
     const bot = await hub.registry.setWake(members[0]!, { type: 'webhook', url: 'https://hooks.example.com/grok' });

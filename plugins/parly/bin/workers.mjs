@@ -375,7 +375,7 @@ export async function runSession(client, meta, settings, name, logFile, exec = s
     'Call check_inbox and answer a new message before going on with other work. Never call wait_for_events. ' +
     `If you change a repo's files, do it in a git worktree at ${wt}/<repo-name>, not the main checkout. ` +
     "Don't sleep or poll for CI, a deploy or anything slow: before ending a turn with the task open, schedule_message a check-back here " +
-    `${here} with @${name} in its text. Keep one check-back per task: before scheduling a new one, delete the old one ` +
+    `${here} with @${name} in its text and inMinutes for the delay. Keep one check-back per task: before scheduling a new one, delete the old one ` +
     '(list_schedules, then update_schedule with delete: true), and delete it as soon as the wait ends or the task is done.';
   // Pass the resolved dir, so Cursor's `${env:A2A_HUB_CONFIG_DIR}` expands for the main agent too.
   const env = { ...process.env, PARLY_WORKER: meta.key, A2A_HUB_CONFIG_DIR: configDir() };
