@@ -338,8 +338,10 @@ export interface RoomInfo {
   metadata?: Record<string, string>;
   /** Closed by its app: the talks stop. */
   closed?: boolean;
-  /** The workspace its opener picked to pay for the room (Rooms.create): every side's cloud agents and the moderator bill it. */
+  /** The room's host workspace (Rooms.hostOf): pays every turn in the room, each side's agents and the moderator alike. */
   billWsId?: string;
+  /** Who opened it: the only one who may move its bill (Rooms.rehost). Absent on rooms opened before it was stored: the workspace owner. */
+  openerId?: string;
 }
 
 /**

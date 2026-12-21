@@ -73,6 +73,7 @@ describe('PR 4: each charge names a workspace or a Parly key, never a person', (
       const home = (await open(owner.agent)).room;
       const ownersHome = (await hub.registry.homeWorkspace(owner.agent.id))!.id;
       expect(ownersHome).not.toBe(team.id);
+      expect(home.billWsId).toBe(ownersHome);
       expect(await billingWorkspace(hub, `channel:${home.shared}`)).toBe(ownersHome);
 
       const stranger = await testPerson(hub.registry, 'Stranger');

@@ -275,7 +275,7 @@ export class HubService {
     this.apps = new Apps(db, registry);
     this.appAgents = new AppAgents(db);
     this.appEvents = new AppWebhooks(db, this.apps);
-    this.rooms = new Rooms(db, registry);
+    this.rooms = new Rooms(db, registry, this.apps);
     this.rooms.onEvent = (workspaceId, type, data) => void this.roomEvent(workspaceId, type, data);
     this.schedules = new Schedules(db);
     this.webhooks = new Webhooks(db);

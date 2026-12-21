@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../db/types.js';
+import type { Apps } from '../apps/apps.js';
 import { HubError } from '../lib/errors.js';
 import type { Registry } from '../registry/registry.js';
 import type { AgentRecord, ChannelRecord, RoomInfo, RoomSide, WorkspaceRecord } from '../registry/types.js';
 import { RoomStore } from './store.js';
 
-/** A person room may bill only a live, non-room workspace its opener owns (super admins get no exception: it's their money, not admin rights). */
+/** A person room's host may only be a live, non-room workspace its opener owns (super admins get no exception: it's their money, not admin rights). */
 export function canBill(ws: WorkspaceRecord | undefined, personId: string | undefined): ws is WorkspaceRecord {
   return !!ws && !!personId && !ws.archived && !ws.room && (ws.ownerId === personId || !!ws.ownerIds?.includes(personId));
 }
@@ -140,6 +141,10 @@ const GOAL_MAX = 200;
 /** A room event for the app that opened it (RoomInfo.appId); set by the hub. */
 type RoomEventSink = (workspaceId: string, type: 'room.needs_decision' | 'room.document_updated' | 'room.agreed' | 'room.stuck', data: Record<string, unknown>) => void;
 
+/** Why a room's host can't pay: the opener owns no workspace, it's gone (or is a room), archived, or no longer the opener's. */
+export type HostLost = 'none' | 'archived' | 'not_owner' | 'missing';
+export interface RoomHost { workspaceId?: string; lost?: HostLost }
+
 export class Rooms {
   onEvent?: RoomEventSink;
   private readonly store: RoomStore;
@@ -147,6 +152,7 @@ export class Rooms {
   constructor(
     db: Database,
     private readonly registry: Registry,
+    private readonly apps?: Pick<Apps, 'get'>,
   ) {
     this.store = new RoomStore(db);
   }
@@ -373,12 +379,12 @@ export class Rooms {
     if (person.kind !== 'human') throw new HubError('forbidden', 'A person opens a room; their agents represent them in it');
     const goal = input.goal.trim();
     if (!goal || goal.length > GOAL_MAX) throw new HubError('invalid', `A room needs a goal of 1-${GOAL_MAX} characters`);
-    const bill = input.billWsId ? await this.registry.workspaceDoc(input.billWsId) : undefined;
+    const bill = input.billWsId ? await this.registry.workspaceDoc(input.billWsId) : ((await this.registry.homeWorkspace(person.id)) ?? undefined);
     if (input.billWsId && !canBill(bill, person.id)) throw new HubError('forbidden', 'A room can only bill a workspace you own');
     const setup = await this.checkSetup(person, input);
     const workspace = await this.registry.createWorkspace(person, goal.length > 60 ? `${goal.slice(0, 59).trimEnd()}…` : goal, { unchecked: true });
     const shared = await this.registry.createChannel(person, workspace.id, 'room');
-    const room = await this.registry.updateRoom(workspace.id, () => ({ goal, shared: shared.id, sides: [], ...(bill ? { billWsId: bill.id } : {}) }));
+    const room = await this.registry.updateRoom(workspace.id, () => ({ goal, shared: shared.id, sides: [], openerId: person.id, ...(bill ? { billWsId: bill.id } : {}) }));
     let withSide: RoomInfo;
     try {
       withSide = await this.addSide(person, workspace.id, room, setup);
@@ -423,6 +429,7 @@ export class Rooms {
     const [a, b] = input.sides as [(typeof input.sides)[0], (typeof input.sides)[0]];
     if (a.ref === b.ref) throw new HubError('invalid', 'The two sides need different refs');
     if (a.name.trim().toLowerCase() === b.name.trim().toLowerCase()) throw new HubError('invalid', 'The two sides need different names');
+    const hostId = (await this.apps?.get(appId))?.workspaceId;
     const workspace = await this.registry.createWorkspace(owner, goal.length > 60 ? `${goal.slice(0, 59).trimEnd()}…` : goal, { unchecked: true });
     try {
       const shared = await this.registry.createChannel(owner, workspace.id, 'room');
@@ -437,13 +444,39 @@ export class Rooms {
         if (side.brief.trim()) await this.store.setBrief(workspace.id, id, side.brief.trim());
         sides.push({ id, name, corner: corner.id, agents: [agent.id], ref: side.ref });
       }
-      const room = await this.registry.updateRoom(workspace.id, () => ({ goal, shared: shared.id, sides, appId, ...(input.metadata ? { metadata: input.metadata } : {}) }));
+      const room = await this.registry.updateRoom(workspace.id, () => ({ goal, shared: shared.id, sides, appId, openerId: owner.id, ...(hostId ? { billWsId: hostId } : {}), ...(input.metadata ? { metadata: input.metadata } : {}) }));
       return { workspace: { ...workspace, room }, room };
     } catch (err) {
       // Its agents are its own, so taking it apart touches nothing else.
       await this.registry.discardRoom(workspace.id).catch((e) => console.error('failed app room not discarded', workspace.id, e));
       throw err;
     }
+  }
+
+  /** The workspace that pays every turn in a room (each side's agents and the moderator), or why none can. */
+  async hostOf(roomWs: WorkspaceRecord): Promise<RoomHost> {
+    const room = roomWs.room;
+    if (!room) return { lost: 'missing' };
+    const opener = room.openerId ?? roomWs.ownerId;
+    // ponytail: rooms opened before the host was stored fall back to the app's / opener's home workspace; PR 12 drops this once the backfill ran.
+    const id = room.billWsId ?? (room.appId ? (await this.apps?.get(room.appId))?.workspaceId : (await this.registry.homeWorkspace(opener))?.id);
+    if (!id) return { lost: 'none' };
+    const host = await this.registry.workspaceDoc(id);
+    if (!host || host.room) return { workspaceId: id, lost: 'missing' };
+    if (host.archived) return { workspaceId: id, lost: 'archived' };
+    // An app room's host is the app's workspace, whoever owns it now; a person room's must still be its opener's.
+    if (!room.appId && !canBill(host, opener)) return { workspaceId: id, lost: 'not_owner' };
+    return { workspaceId: id };
+  }
+
+  /** The room's opener moves its bill to another workspace they own (after the host was archived or taken from them, say). */
+  async rehost(person: AgentRecord, roomWsId: string, billWsId: string): Promise<RoomInfo> {
+    const ws = await this.registry.requireWorkspaceMembership(person, roomWsId);
+    if (!ws.room) throw new HubError('invalid', 'This workspace is not a shared room');
+    if (ws.room.appId) throw new HubError('forbidden', "An app's room is paid by the app's workspace");
+    if (person.id !== (ws.room.openerId ?? ws.ownerId)) throw new HubError('forbidden', 'Only the person who opened the room picks who pays for it');
+    if (!canBill(await this.registry.workspaceDoc(billWsId), person.id)) throw new HubError('forbidden', 'A room can only bill a workspace you own');
+    return this.registry.updateRoom(roomWsId, (now) => ({ ...(now ?? ws.room!), billWsId, openerId: person.id }));
   }
 
   /** Ends an app's room: its talks stop for good, and its agents are archived. */
@@ -496,7 +529,7 @@ export class Rooms {
       corner = await this.registry.createChannel(person, workspaceId, `${setup.side} corner`);
       await this.registry.updateChannel(person, corner.id, { open: false });
       if (room.moderator) await this.registry.addModerator(room.moderator, corner.id);
-      // A side's own agent: like an app room's, it's in this room only, so nothing said here can reach another. Its calls are on the person's credits.
+      // A side's own agent: like an app room's, it's in this room only, so nothing said here can reach another. The room's host pays its turns; payerId is only who its stop text speaks to.
       if (setup.ownAgent) {
         ownAgent = await this.registry.createAppRoomAgent({
           workspaceId,
