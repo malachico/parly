@@ -15,7 +15,7 @@ export type MenuWorkspace = {
   room?: { others: string[]; needsSetup: boolean; appId?: string; app?: { id: string; name: string; workspaceId: string }; host?: { lost?: string; workspaceId?: string; name?: string }; opener?: boolean; viewOnly?: boolean };
 };
 
-/** A workspace as the menu shows it. An app's room has the app's agents on both sides: nothing there for me to set up. */
+/** A workspace as the menu shows it. An app's room has the app's agents on both sides, and a host co-owner only views the room: nothing there for me to set up. */
 export function menuWorkspace(w: Workspace): MenuWorkspace {
   return {
     id: w.id,
@@ -25,7 +25,7 @@ export function menuWorkspace(w: Workspace): MenuWorkspace {
     ...(w.participants?.plan ? { plan: w.participants.plan } : {}),
     ...(w.creditsLeftUsd !== undefined ? { creditsLeftUsd: w.creditsLeftUsd } : {}),
     ...(w.public || w.publicShowcase ? { public: true } : {}),
-    ...(w.room ? { room: { others: w.room.sides.filter((s) => s.id !== w.room!.mySide?.id).map((s) => s.name), needsSetup: !w.room.mySide && !w.room.appId, ...(w.room.appId ? { appId: w.room.appId } : {}), ...(w.room.app ? { app: w.room.app } : {}), ...(w.room.host ? { host: w.room.host } : {}), ...(w.room.opener ? { opener: true } : {}), ...(w.room.viewOnly ? { viewOnly: true } : {}) } } : {}),
+    ...(w.room ? { room: { others: w.room.sides.filter((s) => s.id !== w.room!.mySide?.id).map((s) => s.name), needsSetup: !w.room.mySide && !w.room.appId && !w.room.viewOnly, ...(w.room.appId ? { appId: w.room.appId } : {}), ...(w.room.app ? { app: w.room.app } : {}), ...(w.room.host ? { host: w.room.host } : {}), ...(w.room.opener ? { opener: true } : {}), ...(w.room.viewOnly ? { viewOnly: true } : {}) } } : {}),
   };
 }
 

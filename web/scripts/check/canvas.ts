@@ -153,6 +153,7 @@ assert.deepEqual(grouped.hosted.get('ws1')?.map((r) => r.id), ['r-host', 'r-co']
 assert.equal(grouped.shared.some((r) => r.id === 'r-guest'), true, "A guest's room is under shared");
 assert.equal(grouped.shared.some((r) => r.id === 'r-old'), true, 'A room with no host field is under shared');
 assert.equal(grouped.hosted.get('ws1')?.find((r) => r.id === 'r-co')?.room?.viewOnly, true, "A co-owner's room sits under the host, marked viewOnly");
+assert.equal(menuWorkspace({ id: 'r-co', name: 'Co-owned deal', room: { goal: 'g', shared: 's', sides: [{ id: 'b', name: 'Side B' }], host: { workspaceId: 'ws1' }, viewOnly: true } } as never).room?.needsSetup, false, 'A host co-owner who only views the room has no side to set up');
 assert.equal(groupRooms([{ id: 'ws1', name: 'Workspace one' }], [hostedRoom]).shared[0]?.id, 'r-host', 'A host the viewer does not own does not nest the room');
 const nestedHtml = renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: [hostWs, guestWs, hostedRoom, guestRoom, legacyRoom, coRoom] }));
 assert.match(nestedHtml, /Shared with me/);

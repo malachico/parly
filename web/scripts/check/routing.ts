@@ -30,6 +30,7 @@ assert.deepEqual(conversationRevalidateTarget(undefined, 'agent:a-1'), {
 assert.equal(roomHomeHref('r1', { shared: 'c1', mySide: { id: 's', name: 'S', corner: 'c2' } }), '/w/r1/c/channel%3Ac1');
 assert.equal(roomHomeHref('r1', { shared: 'c1', appId: 'app' }, { find: '1' }), '/w/r1/c/channel%3Ac1?find=1');
 assert.equal(roomHomeHref('r1', { shared: 'c1' }), '/rooms/r1/side');
+assert.equal(roomHomeHref('r1', { shared: 'c1', viewOnly: true }), '/w/r1/c/channel%3Ac1', 'A host co-owner opens the shared chat, not side setup');
 // A room's × hides only on the chats its tabs cover, however the router encodes the path; a DM needs the way back.
 const roomChats = { shared: 'c1', mySide: { corner: 'c2' } };
 for (const path of ['/w/r1/c/channel%3Ac1', '/w/r1/c/channel:c1', '/w/r1/c/channel%3Ac2']) assert.equal(isRoomChat('r1', roomChats, path), true, path);

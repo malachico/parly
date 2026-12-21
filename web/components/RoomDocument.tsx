@@ -148,8 +148,10 @@ export function RoomDocument({
               </section>
             </>
           ) : (
-            <p className="text-sm text-[var(--muted)]">Nothing written yet. The agents write it as they work things out, and you can write the first version yourself.</p>
+            <p className="text-sm text-[var(--muted)]">Nothing written yet. The agents write it as they work things out{room.viewOnly ? '.' : ', and you can write the first version yourself.'}</p>
           )}
+          {/* A host co-owner who isn't on a side only reads the document: the hub refuses their writes. */}
+          {!room.viewOnly && (
           <details className="rounded-lg border border-[var(--border)]">
             <summary className="cursor-pointer px-3 py-2 text-sm font-medium">{doc ? `Edit (makes version ${doc.version + 1} and clears approvals)` : 'Write the first version'}</summary>
             <form action={writeRoomDocument.bind(null, ws, doc?.version ?? 0, back)} className="flex flex-col gap-2 border-t border-[var(--border)] p-3">
@@ -160,6 +162,7 @@ export function RoomDocument({
               <PendingButton className="btn self-start">Save version {(doc?.version ?? 0) + 1}</PendingButton>
             </form>
           </details>
+          )}
         </div>
       </div>
     </aside>

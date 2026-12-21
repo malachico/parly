@@ -20,8 +20,9 @@ export function openPath(kind: 'channel' | 'agent', id: string, ws: string, get:
   return `/channels/${encodeURIComponent(id)}/open?${q}`;
 }
 
-/** Why the composer is off: the channel or its workspace is archived. */
-export function channelReadOnly(channel: Channel, workspace: Pick<Workspace, 'archived'>): string | undefined {
+/** Why the composer is off: the channel or its workspace is archived, or it's a room I only watch from its host. */
+export function channelReadOnly(channel: Channel, workspace: Pick<Workspace, 'archived' | 'room'>): string | undefined {
+  if (workspace.room?.viewOnly) return 'View only: your workspace hosts this room, but you aren\'t on a side in it.';
   if (channel.archived) return 'This channel is archived. An owner can restore it from the channel details.';
   if (workspace.archived) return 'This workspace is archived. An owner can restore it from the workspace details.';
   return undefined;

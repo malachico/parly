@@ -577,6 +577,7 @@ export const MONGO_INDEXES: { collection: string; keys: Record<string, 1 | -1> }
   { collection: 'messages', keys: { conversationId: 1, createdAt: 1, _id: 1 } },
   { collection: 'messages', keys: { mentions: 1, createdAt: -1, _id: -1 } },
   { collection: 'workspaces', keys: { 'room.appId': 1, createdAt: -1, _id: -1 } },
+  { collection: 'workspaces', keys: { 'room.billWsId': 1 } },
   { collection: 'conversations', keys: { participants: 1, lastAt: -1, _id: -1 } },
   { collection: 'conversations', keys: { participants: 1, changedAt: 1, _id: 1 } },
   { collection: 'conversations', keys: { channelId: 1, changedAt: 1, _id: 1 } },

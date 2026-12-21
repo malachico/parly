@@ -660,6 +660,8 @@ export class HubService {
     const chId = m && channelOf(m.conversationId);
     const ch = chId && (await this.chat.canRead(caller, m.conversationId)) ? (await this.registry.channelsById([chId])).get(chId) : undefined;
     if (!m || !ch || !this.graph) throw new HubError('not_found', `No channel message ${input.messageId} you can read`);
+    // A host owner watches a room from outside: reading its chat mustn't let them write into its graph.
+    if (!(caller.workspaces ?? []).includes(ch.workspaceId) && (await this.registry.workspaceById(ch.workspaceId))?.room) throw new HubError('forbidden', 'Only people in this room can remember its decisions');
     const id = await this.graph.upsertNode({
       workspaceId: ch.workspaceId, conversationId: m.conversationId, kind: 'decision', title: input.decision.trim(),
       ...(input.details?.trim() ? { text: input.details.trim() } : {}), sourceMessageIds: [m.id], evidenceAt: m.at, remembered: true,

@@ -308,7 +308,7 @@ export function isRoomOpener(workspace: WorkspaceRecord, viewer: AgentRecord): b
 }
 
 /** A workspace as `viewer` sees it. `domains` (auto-join) is shown to owners only. */
-export function workspaceView(workspace: WorkspaceRecord, viewer: AgentRecord, extra: { channels?: ChannelView[]; memberCount?: number; participants?: { count: number; max: number | null; plan?: string }; host?: RoomHostView } = {}) {
+export function workspaceView(workspace: WorkspaceRecord, viewer: AgentRecord, extra: { channels?: ChannelView[]; memberCount?: number; participants?: { count: number; max: number | null; plan?: string }; host?: RoomHostView; viewOnly?: boolean } = {}) {
   const owner = isOwner(workspace, viewer);
   const pub = isPublicWorkspace(workspace);
   return {
@@ -324,12 +324,12 @@ export function workspaceView(workspace: WorkspaceRecord, viewer: AgentRecord, e
     ...(extra.memberCount !== undefined ? { memberCount: extra.memberCount } : {}),
     ...(extra.channels ? { channels: extra.channels } : {}),
     ...(extra.participants ? { participants: extra.participants } : {}),
-    ...(workspace.room ? { room: roomView(workspace.room, viewer, isRoomOpener(workspace, viewer), extra.host) } : {}),
+    ...(workspace.room ? { room: roomView(workspace.room, viewer, isRoomOpener(workspace, viewer), extra.host, !!extra.viewOnly) } : {}),
   };
 }
 
-/** A shared room as a member sees it: the goal, the sides by name, theirs (and only their own corner). Briefs never. */
-function roomView(room: RoomInfo, viewer: AgentRecord, opener: boolean, host: RoomHostView | undefined) {
+/** A shared room as a member sees it: the goal, the sides by name, theirs (and only their own corner). Briefs never. `viewOnly`: an owner of its host watching from outside. */
+function roomView(room: RoomInfo, viewer: AgentRecord, opener: boolean, host: RoomHostView | undefined, viewOnly: boolean) {
   const mine = room.sides.find((s) => s.id === viewer.id || (viewer.kind !== 'human' && s.id === viewer.ownerId));
   return {
     goal: room.goal,
@@ -338,6 +338,7 @@ function roomView(room: RoomInfo, viewer: AgentRecord, opener: boolean, host: Ro
     ...(room.appId ? { appId: room.appId } : {}),
     ...(mine ? { mySide: { id: mine.id, name: mine.name, corner: mine.corner } } : {}),
     ...(host ? { host } : {}),
+    ...(viewOnly ? { viewOnly: true } : {}),
     opener,
   };
 }

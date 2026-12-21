@@ -148,6 +148,15 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
     }),
   );
 
+  /** A person room's shared channel, opened read-only by an owner of the workspace the room bills; anything else rethrows `denied`. */
+  async function hostViewOf(viewer: AgentRecord, channelId: string, denied: unknown) {
+    const channel = (await hub.registry.channelsById([channelId])).get(channelId);
+    const room = channel ? await hub.rooms.requireRoomReader(viewer, channel.workspaceId).catch(() => undefined) : undefined;
+    const workspace = room && channel ? await hub.registry.workspaceById(channel.workspaceId) : undefined;
+    if (!channel || !workspace || room?.shared !== channelId || (viewer.workspaces ?? []).includes(workspace.id)) throw denied;
+    return { channel, workspace, viewOnly: true };
+  }
+
   /**
    * Everything a browser needs to open a channel, in one round trip: its messages page (`limit`, `threads=open|done`),
    * its members, `people` (names and faces of whoever wrote there or was in a thread but has since left), `me`, the
@@ -163,23 +172,26 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
       const thread = str(req.query.thread);
       const panel = str(req.query.panel);
       // The membership check runs alongside the reads (each checks access itself); nothing is returned unless all pass.
-      const channelP = hub.registry.requireChannelMembership(viewer, id);
+      const accessP = hub.registry.requireChannelMembership(viewer, id).then(
+        async (c) => ({ channel: c, workspace: await hub.registry.requireWorkspaceMembership(viewer, c.workspaceId), viewOnly: false }),
+        (e: unknown) => hostViewOf(viewer, id, e),
+      );
       // One member search, shared with the page (which needs the members' ids for who has seen what).
       const membersP = hub.registry.search(viewer, { channel: id });
-      const [[channel, workspace], page, members, open] = await Promise.all([
-        channelP.then(async (c) => [c, await hub.registry.requireWorkspaceMembership(viewer, c.workspaceId)] as const),
+      const [{ channel, workspace, viewOnly }, page, members, open] = await Promise.all([
+        accessP,
         hub.chat.page(viewer, `channel:${id}`, limitOf(req.query.limit), seqOf(req.query.before), { threads, members: membersP, readOnly: isViewAs(req) }),
         membersP,
         thread ? Promise.all([hub.chat.waitForReply(viewer, thread, 0), hub.chat.page(viewer, `thread:${id}:${thread}`, limitOf(req.query.replies))]) : undefined,
       ]);
       const ws = channel.workspaceId;
       const room = workspace.room;
-      const corner = room?.sides.find((s) => s.id === viewer.id || (viewer.kind !== 'human' && s.id === viewer.ownerId))?.corner === id;
+      const corner = !viewOnly && room?.sides.find((s) => s.id === viewer.id || (viewer.kind !== 'human' && s.id === viewer.ownerId))?.corner === id;
       // The details panel (?panel=channel): each part on its own, so one failing leaves the rest.
       const [roomDoc, brief, details] = await Promise.all([
         room ? hub.rooms.document(viewer, ws).catch(() => ({ agreed: false })) : undefined,
         corner ? hub.rooms.readBrief(viewer, ws).catch(() => undefined) : undefined,
-        panel === 'channel'
+        panel === 'channel' && !viewOnly
           ? Promise.all([
               hub.registry.search(viewer, { workspace: ws }).catch(() => []),
               hub.scheduleService.channelSchedules(viewer, id).catch(() => []),
@@ -197,7 +209,7 @@ export function conversationsRoutes(router: Router, hub: HubService, stream: { s
       const gone = [...new Set(spoke)].filter((a) => !known.has(a) && a !== viewer.id).slice(0, 12);
       return {
         me: agentView(viewer, viewer),
-        workspace: workspaceView(workspace, viewer),
+        workspace: workspaceView(workspace, viewer, { viewOnly }),
         channel: channelView(channel, viewer, workspace),
         page: pageView(page),
         members: members.map((a) => agentView(a)),

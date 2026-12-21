@@ -4,6 +4,7 @@ import { type ClientLabels, type RoomHostView, channelView, isRoomOpener, messag
 import type { AgentRecord, WorkspaceRecord } from '../registry/types.js';
 import { seatsOfMany } from '../registry/workspaces.js';
 import { isOwner } from '../lib/admin.js';
+import { canBill } from '../rooms/rooms.js';
 import type { MessageDoc } from '../chat/chat.js';
 import { describe, type ScheduleRecord } from '../hub/schedules.js';
 import type { WebhookRecord } from '../hub/webhooks.js';
@@ -147,6 +148,20 @@ export async function myWorkspaces(hub: HubService, me: AgentRecord) {
     const view = { ...workspaceView(w, me, { channels: channels.filter((c) => c.workspaceId === w.id).map((c) => channelView(c, me, w)), participants, host: hosts.get(w.id) }), ...(readOnly ? { readOnly } : {}), ...(graceUntil ? { graceUntil } : {}), ...(b ? { creditsLeftUsd } : {}) };
     const app = w.room?.appId ? apps.get(w.room.appId) : undefined;
     return view.room && app ? { ...view, room: { ...view.room, app } } : view;
+  }).concat(await hostedRooms(hub, me, workspaces));
+}
+
+/** Person rooms billed to a workspace `me` owns but isn't in: shown read-only, with their shared channel only. */
+async function hostedRooms(hub: HubService, me: AgentRecord, mine: WorkspaceRecord[]) {
+  if (me.kind !== 'human') return [];
+  const hostIds = mine.filter((w) => canBill(w, me.id)).map((w) => w.id);
+  const inRooms = new Set(mine.map((w) => w.id));
+  const rooms = (await hub.registry.roomsHostedBy(hostIds)).filter((w) => !w.archived && !inRooms.has(w.id));
+  if (!rooms.length) return [];
+  const [hosts, shared] = await Promise.all([roomHosts(hub, me, rooms), hub.registry.channelsById(rooms.map((w) => w.room!.shared))]);
+  return rooms.map((w) => {
+    const channel = shared.get(w.room!.shared);
+    return workspaceView(w, me, { viewOnly: true, host: hosts.get(w.id), channels: channel ? [channelView(channel, me, w)] : [] });
   });
 }
 

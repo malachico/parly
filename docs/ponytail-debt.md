@@ -342,6 +342,7 @@ the total is derived, not written down, so two PRs can change this file without 
 - count then create, so two at once can land one over; harmless, the next one is refused.
 - `no-trigger` the name hint reads the viewer's whole directory, like search(); only on a miss
 - the whole directory reads every public agent plus the viewer's workspaces, channels and owned agents, unpaged; page it when public agents number thousands
+- the first 200 (Mongo index: room.billWsId); page when one owner hosts more.
 
 ## `src/registry/skillImport.ts`
 

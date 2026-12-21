@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { FieldValue, type Database } from '../db/types.js';
+import { COLLECTIONS, FieldValue, type Database } from '../db/types.js';
 import type { GraphSourceChange } from '../graph/sources.js';
 import { BoundedMap } from '../lib/boundedMap.js';
 import { HubError } from '../lib/errors.js';
@@ -1251,6 +1251,14 @@ export class Registry {
   /** The rooms an app opened over /v1, newest first. */
   async appRooms(appId: string): Promise<WorkspaceRecord[]> {
     return registryWorkspaces.appRooms(this, appId);
+  }
+
+  /** The person rooms billed to any of these workspaces (whoever opened them). */
+  async roomsHostedBy(workspaceIds: string[]): Promise<WorkspaceRecord[]> {
+    if (!workspaceIds.length) return [];
+    // ponytail: the first 200 (Mongo index: room.billWsId); page when one owner hosts more.
+    const snap = await this.db.collection(COLLECTIONS.workspaces).where('room.billWsId', 'in', workspaceIds).limit(200).get();
+    return snap.docs.map((d) => d.data() as WorkspaceRecord).filter((w) => !!w.room && !w.room.appId);
   }
 
   /** Records a room on a workspace, or adds a side to it, atomically. */

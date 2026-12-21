@@ -31,9 +31,9 @@ export function chatHref(ws: string, key: string, params?: Record<string, string
   return withParams(`/w/${encodeURIComponent(ws)}/c/${encodeURIComponent(key)}`, params);
 }
 
-/** A Shared Room has no canvas: it opens on the shared chat, once your side is set up (an app's room has none to set up). */
-export function roomHomeHref(ws: string, room: { shared: string; mySide?: unknown; appId?: string }, params?: Record<string, string | undefined>): string {
-  return room.mySide || room.appId ? chatHref(ws, channelKey(room.shared), params) : `/rooms/${encodeURIComponent(ws)}/side`;
+/** A Shared Room has no canvas: it opens on the shared chat, once your side is set up (an app's room has none to set up, and a host co-owner who only views it has no side to set up). */
+export function roomHomeHref(ws: string, room: { shared: string; mySide?: unknown; appId?: string; viewOnly?: boolean }, params?: Record<string, string | undefined>): string {
+  return room.mySide || room.appId || room.viewOnly ? chatHref(ws, channelKey(room.shared), params) : `/rooms/${encodeURIComponent(ws)}/side`;
 }
 
 /** Is this path one of the room's own chats, the ones its tabs move between? Anywhere else in a room needs a way back. */

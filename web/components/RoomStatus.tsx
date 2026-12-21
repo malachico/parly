@@ -24,6 +24,8 @@ export function RoomStatus({ ws, room, data, docHref, cornerHref, composerId, no
   const approveIsPrimary = canApprove && !myDecision && !data.stuck && (readyToApprove || (points.agreed.length > 0 && points.open.length === 0));
   const toneClass = { ok: 'bg-[var(--ok-bg)] text-[var(--ok-fg)]', warn: 'bg-[var(--warn-bg)] text-[var(--warn-fg)]', muted: 'bg-[var(--subtle)] text-[var(--fg-soft)]' }[tone];
   const inviteLink = `/login?next=${encodeURIComponent(`/rooms/${ws}/side`)}`;
+  // A host co-owner who isn't on a side only watches: no reopening, writing to the other side or inviting.
+  const canAct = !room.viewOnly;
   return (
     <section aria-label="Where the room stands" className="card mb-5 flex flex-col gap-3">
       <div className="flex flex-wrap items-start gap-2">
@@ -49,14 +51,16 @@ export function RoomStatus({ ws, room, data, docHref, cornerHref, composerId, no
           <p className="min-w-0 flex-1 text-sm" dir="auto">
             {data.done.summary ?? 'Done.'} <span className="text-[13px] text-[var(--muted)]">— {data.done.byName}</span>
           </p>
+          {canAct && (
           <form action={reopenRoom.bind(null, ws, docHref)}>
             <PendingButton type="submit" className="tip btn-ghost min-h-9 px-2" data-tip="Reopen talks" aria-label="Reopen talks">
               <Icon name="reopen" size={18} />
             </PendingButton>
           </form>
+          )}
         </div>
       )}
-      {data.stuck && !data.agreed && !waiting && (
+      {canAct && data.stuck && !data.agreed && !waiting && (
         <div className="flex flex-wrap gap-2">
           {cornerHref && (
             <Link href={cornerHref} className="btn min-h-9 text-[13px]">
@@ -68,7 +72,7 @@ export function RoomStatus({ ws, room, data, docHref, cornerHref, composerId, no
           </label>
         </div>
       )}
-      {room.sides.length < 2 && (
+      {canAct && room.sides.length < 2 && (
         <div className="flex flex-col gap-2 rounded-lg border border-[var(--border)] p-3">
           <p className="text-sm">We emailed them an invite. You can also send the link yourself. Once they set up their side, the talks start here and end with a summary for you both to approve.</p>
           <div>

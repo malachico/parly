@@ -28,6 +28,7 @@ import type { Route, TierOf } from './router.js';
 import type { ChatStore, NewConversation } from './store.js';
 import { isPaidWorkspace } from '../registry/workspaces.js';
 import { isNarrowed } from '../registry/narrowed.js';
+import { canBill } from '../rooms/rooms.js';
 
 /** Where a message goes: a channel (its top level, or a post's thread), or a direct conversation. */
 /** `channel`: the channel record when the caller already resolved it with membership checked (saves a read). */
@@ -629,7 +630,7 @@ export class ChatService {
 
   /**
    * Who may read a conversation: a channel's or thread's channel members, a DM's two sides, and the owner of
-   * a bot in a DM (an owner sees all its bot's conversations).
+   * a bot in a DM (an owner sees all its bot's conversations), and a person room's shared channel for the owners of the workspace it bills.
    */
   async canRead(agent: AgentRecord, conversationId: string): Promise<boolean> {
     parseKey(conversationId); // an unknown key is invalid, not merely unreadable
@@ -640,18 +641,38 @@ export class ChatService {
   async readableConversations(agent: AgentRecord, ids: Iterable<string>): Promise<Set<string>> {
     const readable = new Set<string>();
     const othersDms = new Map<string, string[]>();
+    const othersChannels = new Map<string, string>();
     for (const id of new Set(ids)) {
       let p: ReturnType<typeof parseKey>;
       try { p = parseKey(id); } catch { continue; }
-      if (p.kind !== 'dm') { if ((agent.channels ?? []).includes(p.channelId)) readable.add(id); }
+      if (p.kind !== 'dm') {
+        if ((agent.channels ?? []).includes(p.channelId)) readable.add(id);
+        else if (agent.kind === 'human' && !isNarrowed(agent)) othersChannels.set(id, p.channelId);
+      }
       else if (isNarrowed(agent)) continue; // a room turn's read: no DMs
       else if (p.ids.includes(agent.id)) readable.add(id);
       else if (agent.kind === 'human') othersDms.set(id, p.ids);
     }
+    if (othersChannels.size) for (const id of await this.hostedRoomChannels(agent, othersChannels)) readable.add(id);
     if (othersDms.size === 0) return readable;
     const mine = new Set((await this.registry.getMany([...othersDms.values()].flat())).filter((a) => a.kind !== 'human' && a.ownerId === agent.id).map((a) => a.id));
     for (const [id, pair] of othersDms) if (pair.some((x) => mine.has(x))) readable.add(id);
     return readable;
+  }
+
+  /** Of `keys` (conversation key → channel id), those in a person room's shared channel billed to a workspace `person` owns: the host's owners watch the room read-only. Corners never. */
+  private async hostedRoomChannels(person: AgentRecord, keys: Map<string, string>): Promise<string[]> {
+    const channels = await this.registry.channelsById([...new Set(keys.values())]);
+    const rooms = new Map((await this.registry.workspaceStore.getWorkspaces([...new Set([...channels.values()].map((c) => c.workspaceId))])).map((w) => [w.id, w]));
+    const sharedRoom = (channelId: string) => {
+      const room = rooms.get(channels.get(channelId)?.workspaceId ?? '');
+      return room && !room.archived && room.room && !room.room.appId && room.room.shared === channelId && room.room.billWsId ? room.room : undefined;
+    };
+    const hosts = new Map((await this.registry.workspaceStore.getWorkspaces([...new Set([...keys.values()].flatMap((c) => sharedRoom(c)?.billWsId ?? []))])).map((w) => [w.id, w]));
+    return [...keys].filter(([, channelId]) => {
+      const room = sharedRoom(channelId);
+      return !!room && canBill(hosts.get(room.billWsId!), person.id);
+    }).map(([id]) => id);
   }
 
   /** Whether `agent` can read a message a file is attached to. */

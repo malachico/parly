@@ -4,6 +4,7 @@ import type { Apps } from '../apps/apps.js';
 import { HubError } from '../lib/errors.js';
 import type { Registry } from '../registry/registry.js';
 import type { AgentRecord, ChannelRecord, RoomInfo, RoomSide, WorkspaceRecord } from '../registry/types.js';
+import { isNarrowed } from '../registry/narrowed.js';
 import { RoomStore } from './store.js';
 
 /** A person room's host may only be a live, non-room workspace its opener owns (super admins get no exception: it's their money, not admin rights). */
@@ -275,12 +276,21 @@ export class Rooms {
     return workspace.room;
   }
 
-  /** The room's document, for anyone in the room; none until someone writes it. */
+  /** A person room for reading: its members, or an owner of the workspace it bills (who sees it read-only, from outside). */
+  async requireRoomReader(reader: AgentRecord, workspaceId: string): Promise<RoomInfo> {
+    if ((reader.workspaces ?? []).includes(workspaceId)) return this.requireRoom(reader, workspaceId);
+    const workspace = await this.registry.workspaceById(workspaceId);
+    const room = workspace && !workspace.archived ? workspace.room : undefined;
+    if (reader.kind === 'human' && !isNarrowed(reader) && room && !room.appId && room.billWsId && canBill(await this.registry.workspaceById(room.billWsId), reader.id)) return room;
+    return this.requireRoom(reader, workspaceId);
+  }
+
+  /** The room's document, for anyone in the room or watching it from its host; none until someone writes it. */
   async document(
     member: AgentRecord,
     workspaceId: string,
   ): Promise<{ doc?: RoomDoc; previous?: Pick<RoomDoc, 'version' | 'text' | 'updatedByName'>; agreed: boolean; stuck?: boolean; closed?: boolean; done?: RoomDone; progress: RoomProgress }> {
-    const room = await this.requireRoom(member, workspaceId);
+    const room = await this.requireRoomReader(member, workspaceId);
     return this.readDocument(room, workspaceId, this.sideOf(room, member)?.id);
   }
 
