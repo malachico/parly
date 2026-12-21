@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FieldValue } from '../src/db/types.js';
 import { billingWorkspace } from '../src/hub/hubApps.js';
 import type { AgentRecord } from '../src/registry/types.js';
 import { appOverHttp, testPerson } from './helpers.js';
@@ -82,6 +83,17 @@ describe("a room's host: the one workspace that pays every turn in it", () => {
       await hub.registry.createWorkspace(owner.agent, 'Next');
       await archive(home);
       expect(await hub.rooms.hostOf(await roomWs(workspace.id))).toEqual({ workspaceId: home, lost: 'archived' });
+      expect(await billingWorkspace(hub, `channel:${room.shared}`)).toBeUndefined();
+    } finally { await close(); }
+  });
+
+  it('is none for a room with no stored host: no fallback to the opener\'s home workspace', async () => {
+    const { hub, db, owner, open, roomWs, close } = await setup();
+    try {
+      const { workspace, room } = await open(owner.agent);
+      await db.collection('workspaces').doc(workspace.id).update({ 'room.billWsId': FieldValue.delete() });
+      expect((await roomWs(workspace.id)).room!.billWsId).toBeUndefined();
+      expect(await hub.rooms.hostOf(await roomWs(workspace.id))).toEqual({ lost: 'none' });
       expect(await billingWorkspace(hub, `channel:${room.shared}`)).toBeUndefined();
     } finally { await close(); }
   });

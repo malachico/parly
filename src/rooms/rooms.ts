@@ -472,12 +472,8 @@ export class Rooms {
 
   /** hostOf for many rooms with one read of their hosts, however many rooms (GET /me); each with the host workspace it judged. */
   async hostsOf(roomWss: WorkspaceRecord[]): Promise<Map<string, JudgedHost>> {
-    const legacy = new Map<string, Promise<string | undefined>>();
-    const once = (key: string, find: () => Promise<string | undefined>) => legacy.get(key) ?? legacy.set(key, find()).get(key)!;
     const rooms = roomWss.flatMap((ws) => (ws.room ? [{ ws, room: ws.room, opener: ws.room.openerId ?? ws.ownerId }] : []));
-    // ponytail: rooms opened before the host was stored fall back to the app's / opener's home workspace; PR 12 drops this once the backfill ran.
-    const ids = await Promise.all(rooms.map(({ room, opener }) => room.billWsId
-      ?? (room.appId ? once(`app:${room.appId}`, async () => (await this.apps?.get(room.appId!))?.workspaceId) : once(`person:${opener}`, async () => (await this.registry.homeWorkspace(opener))?.id))));
+    const ids = rooms.map(({ room }) => room.billWsId);
     const readable = [...new Set(ids.filter((id): id is string => !!id && !id.includes('/')))];
     const docs = new Map((await this.registry.workspaceStore.getWorkspaces(readable)).map((w) => [w.id, w]));
     const hosts = new Map<string, JudgedHost>(roomWss.map((ws) => [ws.id, { lost: 'missing' }]));

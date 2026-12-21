@@ -388,7 +388,6 @@ the total is derived, not written down, so two PRs can change this file without 
 
 - one decision at a time, so a later go-prompt isn't in the room's status until it's answered in its corner.
 - reads already-reminded ones again on every tick; add a remindAt field if that grows.
-- rooms opened before the host was stored fall back to the app's / opener's home workspace; PR 12 drops this once the backfill ran.
 
 ## `src/slack/bridge.ts`
 
