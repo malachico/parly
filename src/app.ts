@@ -59,6 +59,7 @@ import { OAuthStore } from './oauth/store.js';
 import { Registry, type CardFetcher } from './registry/registry.js';
 import { isReadOnly } from './registry/workspaces.js';
 import type { AgentRecord } from './registry/types.js';
+import { narrowTo, roomScope } from './registry/narrowed.js';
 import { googleVerifier, type GoogleVerifier } from './registry/google.js';
 import { v1Router } from './rest/v1.js';
 import { restRouter } from './rest/routes.js';
@@ -336,8 +337,11 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         const post = key.kind === 'thread' && (messages[0]?.seq ?? 1) <= 1 ? await hub.chat.store.message(key.post) : undefined;
         return [...(post ? [post] : []), ...messages].map((m) => ({ mine: m.fromId === agentId, from: m.from, text: textWithFiles({ parts: m.parts }).slice(0, 4000) }));
       },
-      read: async (agentId, channel, limit) => {
-        const agent = await me(agentId);
+      read: async (agentId, channel, limit, conversationId) => {
+        // On a room turn it reads that room's channels only, as MCP reads do.
+        const full = await me(agentId);
+        const room = await roomScope(registry, conversationId);
+        const agent = room ? narrowTo(full, room.wsId, room.channelIds) : full;
         const ch = await registry.resolveMemberChannel(agent, channel.replace(/^#/, ''));
         const page = await hub.chat.page(agent, `channel:${ch.id}`, limit);
         return page.messages.map((m) => ({ id: m.id, from: m.from, at: m.at, text: textWithFiles({ parts: m.parts }).slice(0, 6000) }));

@@ -27,6 +27,7 @@ import type { PushQueue } from './queue.js';
 import type { Route, TierOf } from './router.js';
 import type { ChatStore, NewConversation } from './store.js';
 import { isPaidWorkspace } from '../registry/workspaces.js';
+import { isNarrowed } from '../registry/narrowed.js';
 
 /** Where a message goes: a channel (its top level, or a post's thread), or a direct conversation. */
 /** `channel`: the channel record when the caller already resolved it with membership checked (saves a read). */
@@ -643,6 +644,7 @@ export class ChatService {
       let p: ReturnType<typeof parseKey>;
       try { p = parseKey(id); } catch { continue; }
       if (p.kind !== 'dm') { if ((agent.channels ?? []).includes(p.channelId)) readable.add(id); }
+      else if (isNarrowed(agent)) continue; // a room turn's read: no DMs
       else if (p.ids.includes(agent.id)) readable.add(id);
       else if (agent.kind === 'human') othersDms.set(id, p.ids);
     }
@@ -1267,9 +1269,9 @@ export class ChatService {
   }
 }
 
-/** A thread of a channel `agent` was removed from (or left) isn't theirs any more, though they once wrote in it. */
+/** A thread of a channel `agent` was removed from (or left) isn't theirs any more, though they once wrote in it. A room turn's read keeps no DMs. */
 function stillIn(agent: AgentRecord, convs: ConversationDoc[]): ConversationDoc[] {
-  return convs.filter((c) => c.kind === 'dm' || !c.channelId || (agent.channels ?? []).includes(c.channelId));
+  return convs.filter((c) => (c.kind === 'dm' || !c.channelId ? !isNarrowed(agent) : (agent.channels ?? []).includes(c.channelId)));
 }
 
 const hosted = (a: AgentRecord) => !!(a.hosted || a.cloud || a.wake?.type === 'computer');

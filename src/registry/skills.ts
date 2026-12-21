@@ -10,6 +10,7 @@ import {
 } from './defaultSkills.js';
 import { cleanSkillDescription, cleanSkillInstructions, cleanSkillName, cleanStepField, validDocId } from './fields.js';
 import { isShowcaseGuest, type Registry } from './registry.js';
+import { isNarrowed } from './narrowed.js';
 import type { AgentRecord, ChannelRecord, ProcessStep, SkillRecord, SkillScope, SkillType, WorkspaceRecord } from './types.js';
 
 const MAX_PROCESS_STEPS = 50;
@@ -339,7 +340,8 @@ const CALLER_ACCESS_TTL_MS = 2_000;
 function callerAccess(registry: Registry, caller: AgentRecord): CallerAccess {
   const hit = callerAccessCache.get(caller);
   if (hit && Date.now() - hit.at < CALLER_ACCESS_TTL_MS) return hit;
-  const fresh = registry.get(caller.id).then((a) => a ?? caller);
+  // A room turn's narrowed caller is checked as is: its stored record would bring back its other workspaces.
+  const fresh = isNarrowed(caller) ? Promise.resolve(caller) : registry.get(caller.id).then((a) => a ?? caller);
   const scopes = fresh.then(async (f) => {
     const [workspaces, channels, bots] = await Promise.all([
       registry.workspacesOf(f),

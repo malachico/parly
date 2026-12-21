@@ -94,7 +94,7 @@ interface ParlyAccess {
   /** The conversation's latest messages before the one being answered, oldest first. */
   history(agentId: string, conversationId: string, limit: number): Promise<{ mine: boolean; from: string; text: string }[]>;
   /** A channel it's in, by name or id: its latest posts. */
-  read(agentId: string, channel: string, limit: number): Promise<unknown>;
+  read(agentId: string, channel: string, limit: number, conversationId?: string): Promise<unknown>;
   /** Parly's MCP tools a cloud agent gets (the same ones every agent uses), and calling one as the agent. */
   mcpTools(): Promise<{ name: string; description?: string; inputSchema: unknown }[]>;
   callMcp(agentId: string, name: string, args: Record<string, unknown>, turn?: { conversationId?: string; messageId?: string }): Promise<unknown>;
@@ -649,6 +649,8 @@ export class CloudAgents {
               ? this.parly!.callMcp(agent.id, call!.name, args, { conversationId, messageId })
               : onDemand.some((t) => t.name === slug)
               ? this.parly!.callMcp(agent.id, slug, (args.arguments as Record<string, unknown> | undefined) ?? {}, { conversationId, messageId })
+              : call!.name === 'parly_read_channel'
+              ? this.parly!.read(agent.id, String(args.channel ?? ''), Math.min(50, Number(args.limit) || 20), conversationId).then((posts) => ({ ok: true, posts }))
               : call!.name === 'find_tools' && onDemand.length
               ? (async () => {
                   const parly = findParlyTools(onDemand, args);
@@ -753,7 +755,6 @@ export class CloudAgents {
   }
 
   private async useTool(agentId: string, owner: string, apps: string[], write: string[], githubEnabled: boolean, name: string, args: Record<string, unknown>, fetchUrlAllowed?: boolean, billing?: { payer: string; agentId: string; wsId?: string; meterOpts?: { personId?: string } }, credits: Pick<LlmMeter, 'hasCredits' | 'charge'> = this.opts.meter): Promise<unknown> {
-    if (name === 'parly_read_channel') return { ok: true, posts: await this.parly!.read(agentId, String(args.channel ?? ''), Math.min(50, Number(args.limit) || 20)) };
     if (name === 'web_search') {
       if (!this.opts.webSearch) return { ok: false, error: 'Web search is not configured on this hub.' };
       return this.opts.webSearch(String(args.query ?? ''), billing ?? { payer: owner, agentId });

@@ -13,6 +13,7 @@ import { onChange } from '../chat/notifier.js';
 import { DECISIONS_NOTE, PUBLIC_NOTE } from '../lib/present.js';
 
 import { isPublicThread, type AgentRecord } from '../registry/types.js';
+import { narrowTo, roomScope } from '../registry/narrowed.js';
 import { toolLabel } from '../hub/runSteps.js';
 import { handleModern } from './modern.js';
 import { registerSkillTools } from './toolsSkills.js';
@@ -100,6 +101,8 @@ interface CallContext {
   skipPending?: boolean;
   /** A read-only tool: it can't have moved the caller's cursors, so a fresh cached pending count still holds. */
   readOnly?: boolean;
+  /** The tool only reads: on a room turn it sees the room alone. */
+  reads?: boolean;
   /** The tool and its arguments, so a delegated write can record what it touched. */
   name?: string;
   args?: unknown;
@@ -142,6 +145,11 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
     return agent;
   };
 
+  /** The room workspace this turn's conversation is in, if any; looked up once. A failed lookup fails the call. */
+  let roomLookup: Promise<{ wsId: string; channelIds: string[] } | undefined> | undefined;
+  let narrowedCaller: AgentRecord | undefined;
+  const roomTurn = () => (roomLookup ??= roomScope(hub.registry, turnConversation));
+
   /** The calling agent, from the Authorization header. */
   const me = async (): Promise<AgentRecord> => {
     if (headerAgent) {
@@ -151,7 +159,14 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
         ctx.writable = true;
         await hub.writableIn(headerAgent, ctx.args);
       }
-      return identified(headerAgent);
+      identified(headerAgent);
+      // A read from a room turn sees only that room (no DMs, no other workspaces or their skills); writes keep the
+      // full record. A new read tool is covered when it gets its caller from me() and has readOnlyHint or is in READ_ONLY.
+      if (ctx?.reads) {
+        const room = await roomTurn();
+        if (room) return (narrowedCaller ??= narrowTo(headerAgent, room.wsId, room.channelIds));
+      }
+      return headerAgent;
     }
     throw new HubError('unauthorized', 'You are not identified: sign in with OAuth, or send an agent token in the Authorization header.');
   };
@@ -179,7 +194,7 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
    */
   async function tool(fn: () => Promise<unknown>, note?: (result: unknown) => string | undefined): Promise<CallToolResult> {
     const outer = calls.getStore();
-    const ctx: CallContext = { readOnly: outer?.readOnly, name: outer?.name, args: outer?.args };
+    const ctx: CallContext = { readOnly: outer?.readOnly, reads: outer?.reads, name: outer?.name, args: outer?.args };
     const record = async (tail?: string) => {
       if (!ctx.delegated) return;
       const args = (ctx.args ?? {}) as Record<string, unknown>;
@@ -293,8 +308,9 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
       .catch(() => {});
   };
   const register = server.registerTool.bind(server);
-  server.registerTool = ((name: string, config: { annotations?: object }, cb: (...a: unknown[]) => unknown) =>
-    register(
+  server.registerTool = ((name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: (...a: unknown[]) => unknown) => {
+    const reads = READ_ONLY.has(name) || config.annotations?.readOnlyHint === true;
+    return register(
       name,
       { ...config, annotations: { readOnlyHint: READ_ONLY.has(name), destructiveHint: false, openWorldHint: false, ...config.annotations } },
       (async (...a: unknown[]) => {
@@ -302,14 +318,15 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
         const started = Date.now();
         let ok = false;
         try {
-          const result = await calls.run({ readOnly: READ_ONLY.has(name), name, args: a[0] }, () => cb(...a));
+          const result = await calls.run({ readOnly: READ_ONLY.has(name), reads, name, args: a[0] }, () => cb(...a));
           ok = !(result as { isError?: boolean } | undefined)?.isError;
           return result;
         } finally {
           logAction(name, a[0], ok, Date.now() - started);
         }
       }) as never,
-    )) as typeof server.registerTool;
+    );
+  }) as typeof server.registerTool;
 
   registerIdentityTools(server, { hub, me, manager, tool, identified, clientIp, plugin });
   registerAgentTools(server, { hub, me, manager, tool, clientIp });
