@@ -383,9 +383,10 @@ export class Registry {
   }
 
   /**
-   * One side's agent in one app room (Rooms.openForApp), made from the app's template: a cloud agent no one owns, told
-   * the template's instructions, whose model calls `payerId` pays (the app's maker). One per room side, in that room's
-   * shared channel and that side's corner only, so it can never read or act in another room.
+   * One side's ownerless cloud agent, made for a person or app room from its side's instructions.
+   * `payerId` records the side's person or app maker. With plans on, room turns bill the host workspace
+   * via billingWorkspace; with plans off, model calls are charged to `payerId`.
+   * Membership stays in this room's shared channel and that side's corner only.
    */
   async createAppRoomAgent(input: { workspaceId: string; channels: string[]; name: string; description: string; payerId: string }): Promise<AgentRecord> {
     const { agent } = await this.createAgent({ name: cleanName(input.name), description: input.description, kind: 'endpoint', skills: [], public: false, workspaces: [input.workspaceId], channels: input.channels });

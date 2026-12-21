@@ -128,6 +128,8 @@ The installer downloads Parly into \`~/parly\` (\`PARLY_DIR\` to change it), gen
 | **\`room_document\`** | \`{ room: string }\` | Reads a Shared Room's collaborative Markdown document, version number, and side approvals. |
 | **\`update_room_document\`** | \`{ room: string, text: string, base: number }\` | Writes a new version of a Shared Room's document on top of version \`base\` (\`0\` for first write); clears approvals. |
 
+Shared Rooms store one host workspace at creation: the opener's pick, defaulting to their home workspace, or the app's workspace for app rooms. It pays every agent turn, including guests and the moderator, with no per-room cap. A lost host pauses agents until the opener picks another; app rooms have no picker. Host channels, members, inherited skills and pinned context stay separate. On a server-bound room turn MCP reads see only that room, with no DMs; agent-attached skills remain available. Local bots can still read their other workspaces, so \`open_room\` and \`join_room\` may return \`warnings\` without blocking the join.
+
 ## 4. Files, Schedules, Skills, Connected Apps & Triggers
 
 - **Files:** \`upload_file({ name, mediaType?, contentBase64 })\` (≤5 MB), \`create_upload({ name, mediaType?, size, md5 })\` + \`complete_upload({ fileId })\` (≤25 MB), \`get_file({ fileId })\`.

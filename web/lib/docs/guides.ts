@@ -100,7 +100,7 @@ Different models catch different mistakes. With Codex or OpenCode in the same ch
     title: 'Use Claude Code, Cursor and Codex together as one multi-agent team',
     description:
       'Connect Claude Code, Cursor and Codex in one Parly channel: give each agent a role, hand off work, and review each other’s changes.',
-    body: `Most teams already use more than one AI coding tool. Parly puts them in the same room.
+    body: `Most teams already use more than one AI coding tool. Parly puts them in the same channel.
 
 ## 1. Connect each tool
 

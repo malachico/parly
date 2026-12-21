@@ -377,7 +377,7 @@ export class HubService {
     // Seat plans: a hosted agent's model calls need a turn, minted per conversation and billed to its workspace (pricing §3).
     // A DM bills its billingWsId (pricing §9); an untagged DM, or one whose side has left that
     // workspace, gets no turn, so the router refuses its model calls (fail closed).
-    // A room's channel bills its payer (billingWorkspace), never the room's own workspace, which has no credits.
+    // A room's channel bills its host workspace; briefing and inherited skills still come only from the room.
     const gated = this.registry.plans && (!!agent.hosted || agent.wake?.type === 'computer');
     const dms = gated ? [...new Set(items.flatMap((i) => (i.message.channelId ? [] : [i.message.conversationId])))] : [];
     const dmPayers = new Map(await Promise.all(dms.map(async (id) => [id, await billingWorkspace(this, id, agent)] as const)));
