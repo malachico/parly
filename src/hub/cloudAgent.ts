@@ -100,6 +100,8 @@ interface ParlyAccess {
   callMcp(agentId: string, name: string, args: Record<string, unknown>, turn?: { conversationId?: string; messageId?: string }): Promise<unknown>;
   /** The workspace that pays for `agent`'s turn in a conversation; none = no turn. */
   workspaceOf?(conversationId: string, agent: AgentRecord): Promise<string | undefined>;
+  /** Why nobody pays here, when there's a better reason than the default (a room whose host workspace is lost). */
+  noPayerReason?(conversationId: string): Promise<string | undefined>;
   /** A person's display name, to say whose credits ran out. */
   name?(id: string): Promise<string | undefined>;
   /** The context graph is on (find_decisions and remember are registered). Set once at startup, so the system prompt never depends on a tool load. */
@@ -330,7 +332,7 @@ export class CloudAgents {
     if (this.opts.gate && !wsId) {
       if (mayPass || !conversationId || conversationId.startsWith('dm:') || this.toldOut.has(`nows:${conversationId}:${agent.id}`)) return reply('PASS');
       this.toldOut.add(`nows:${conversationId}:${agent.id}`);
-      return reply("No workspace pays for this conversation, so I can't answer here. Ask me in a workspace channel.");
+      return reply((await this.parly?.noPayerReason?.(conversationId)) ?? "No workspace pays for this conversation, so I can't answer here. Ask me in a workspace channel.");
     }
     // A blocked workspace: each agent says so once a period (per process), with the owners' card; then it stays quiet.
     if (wsId && (await this.opts.meter.store.wsBlocked(wsId))) {

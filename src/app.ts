@@ -357,13 +357,21 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         const shown = file && file.size <= FILE_BYTES_MAX ? asAttachment(await hub.files.bytes(file).catch(() => new Uint8Array())) : undefined;
         return shown ? { ...out, files: [shown] } : out;
       },
-      // A DM bills its billingWsId (pricing §9), a room its payer (billingWorkspace); none (an untagged DM, a room nobody can pay for) refuses the turn.
+      // A DM bills its billingWsId (pricing §9), a room its host (billingWorkspace); none (an untagged DM, a room whose host is lost) refuses the turn, a lost host with its own reason.
       workspaceOf: (conversationId, agent) => billingWorkspace(hub, conversationId, agent),
+      noPayerReason: async (conversationId) => {
+        const key = parseKey(conversationId);
+        const wsId = key.kind === 'dm' ? undefined : (await registry.channelDoc(key.channelId))?.workspaceId;
+        const ws = wsId ? await registry.workspaceDoc(wsId) : undefined;
+        return ws?.room && (await hub.rooms.hostOf(ws)).lost ? HOST_LOST : undefined;
+      },
       name: (id) => payerName(id, { agent: (a) => registry.get(a), workspace: (w) => registry.workspaceDoc(w) }),
     };
   }
   return hub;
 }
+
+export const HOST_LOST = "This room's host workspace is no longer available, so agents here are paused until the person who opened the room picks another workspace.";
 
 /** Where Cloud Tasks delivers push jobs. */
 function pushUrl(config: HubConfig): string {
