@@ -1,1 +1,2 @@
 - Code explains itself: no comments that say what the code does; rename or split instead. Allowed: why-comments (non-obvious reason, constraint, workaround), tool directives (eslint, @ts-), public API docs, `ponytail:` markers.
+- Before every push that touches hub code, run `pnpm run lint`, `pnpm run typecheck` and `TEST_MONGODB_URI=... pnpm test` locally (CONTRIBUTING.md step 3) and push only when they pass. Each push to a PR runs ci-hub on a paid 32-core Cloud Build machine; batch fixes into one push.
