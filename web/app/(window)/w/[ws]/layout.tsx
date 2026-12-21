@@ -12,6 +12,7 @@ import { PanelSlot } from '@/components/PanelSlot';
 import { Notifier } from '@/components/Notifier';
 import { RememberWorkspace } from '@/components/RememberWorkspace';
 import { RoomBar } from '@/components/RoomBar';
+import { RoomHostBanner } from '@/components/RoomHostBanner';
 import { meOrLogin } from '@/lib/hub';
 import { WORKSPACE_COOKIE } from '@/lib/routes';
 
@@ -44,6 +45,7 @@ export default async function WorkspaceLayout({ children, params }: Props) {
           <Suspense fallback={<div className="h-[53px] shrink-0 border-b border-[var(--border)] bg-[var(--surface)]" />}>
             <RoomBar me={user} workspace={workspace} />
           </Suspense>
+          {workspace.room.host?.lost && <RoomHostBanner me={user} workspace={workspace} />}
           <div className="flex min-h-0 min-w-0 flex-1">{children}</div>
         </div>
       ) : (

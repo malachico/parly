@@ -52,7 +52,7 @@ export function RoomSpeaker({ bots, cloud, billNote }: { bots: Agent[]; cloud?: 
       {billNote &&
         (paid ? (
           <p className="rounded-lg bg-[var(--warn-bg)] px-3 py-2 text-[13px] text-[var(--warn-fg)]">
-            Your agent, guests&apos; cloud agents and the moderator all use credits from the Bill-to workspace. There is no cap.
+            Your agent, guests&apos; cloud agents and the moderator all use credits from the Host workspace. There is no cap.
           </p>
         ) : (
           <p className="text-[13px] text-[var(--muted)]">Guests&apos; cloud agents and the moderator bill this workspace.</p>

@@ -431,6 +431,14 @@ export async function setupRoomSide(ws: string, form: FormData) {
   redirect(chatHref(ws, channelKey(room.room.shared)));
 }
 
+/** The opener moves a room whose host workspace was lost onto one they own. */
+export async function rehostRoom(ws: string, form: FormData) {
+  const back = wsHref(ws);
+  await attempt(back, () => hub(`/rooms/${encodeURIComponent(ws)}/host`, { method: 'PUT', body: { billWsId: field(form, 'billWsId') } }));
+  revalidatePath(back, 'layout');
+  redirect(back);
+}
+
 /** A new version of a room's document, on top of `base` (the one shown). */
 export async function writeRoomDocument(ws: string, base: number, back: string, form: FormData) {
   await attempt(back, () => hub(`/rooms/${encodeURIComponent(ws)}/document`, { method: 'PUT', body: { text: String(form.get('text') ?? ''), base } }));

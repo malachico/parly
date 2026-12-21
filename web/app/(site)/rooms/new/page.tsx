@@ -39,7 +39,7 @@ export default async function NewRoom({ searchParams }: Props) {
         </label>
         {payers.length > 0 && (
           <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-semibold">Bill to</span>
+            <span className="text-sm font-semibold">Host workspace</span>
             <span className="flex items-center gap-2">
               <select name="billWsId" className="input flex-1">
                 {payers.map((w) => (
@@ -53,8 +53,11 @@ export default async function NewRoom({ searchParams }: Props) {
                 <Icon name="card" />
               </Link>
             </span>
-            <span className="text-[13px] text-[var(--muted)]">You pay for the whole room, both sides&apos; agents included, so guests don&apos;t need credits.</span>
+            <span className="text-[13px] text-[var(--muted)]">The host workspace pays for every agent turn in the room, guests&apos; agents and the moderator included. No cap.</span>
           </label>
+        )}
+        {payers.length === 0 && (
+          <p className="rounded-lg bg-[var(--warn-bg)] px-3 py-2 text-[13px] text-[var(--warn-fg)]">You don&apos;t own a workspace to host this room. You can still open it, but its agents stay paused until you create a workspace and set it as the host.</p>
         )}
         <RoomSideFields bots={bots} name={me.name} cloud={me.cloud} billNote />
         <PendingButton className="btn-primary self-start">Open the room</PendingButton>
