@@ -4,6 +4,7 @@ import { isOwner } from './admin.js';
 import { textOf, type WirePart } from './wire.js';
 import { clipEarlier, type MessageDoc, type SkillShown } from '../chat/chat.js';
 import type { InboxItem } from '../chat/chatService.js';
+import type { HostLost } from '../rooms/rooms.js';
 
 /** Compact, LLM-friendly views of hub objects, used by the MCP tools and the REST API. */
 
@@ -298,8 +299,16 @@ export function agentChannelView(...args: Parameters<typeof channelView>) {
   return { ...view, ...(doneThreads ? { doneThreadCount: doneThreads.length } : {}) };
 }
 
+/** A room's host as one viewer may see it: workspaceId and name only for the opener and the host's owners. */
+export interface RoomHostView { lost?: HostLost; workspaceId?: string; name?: string }
+
+/** Who opened a person room (old rooms without openerId: the room workspace's owner). Only they change its host; an app's room has no opener here, its app's workspace pays. */
+export function isRoomOpener(workspace: WorkspaceRecord, viewer: AgentRecord): boolean {
+  return !!workspace.room && !workspace.room.appId && (workspace.room.openerId ?? workspace.ownerId) === viewer.id;
+}
+
 /** A workspace as `viewer` sees it. `domains` (auto-join) is shown to owners only. */
-export function workspaceView(workspace: WorkspaceRecord, viewer: AgentRecord, extra: { channels?: ChannelView[]; memberCount?: number; participants?: { count: number; max: number | null; plan?: string } } = {}) {
+export function workspaceView(workspace: WorkspaceRecord, viewer: AgentRecord, extra: { channels?: ChannelView[]; memberCount?: number; participants?: { count: number; max: number | null; plan?: string }; host?: RoomHostView } = {}) {
   const owner = isOwner(workspace, viewer);
   const pub = isPublicWorkspace(workspace);
   return {
@@ -315,12 +324,12 @@ export function workspaceView(workspace: WorkspaceRecord, viewer: AgentRecord, e
     ...(extra.memberCount !== undefined ? { memberCount: extra.memberCount } : {}),
     ...(extra.channels ? { channels: extra.channels } : {}),
     ...(extra.participants ? { participants: extra.participants } : {}),
-    ...(workspace.room ? { room: roomView(workspace.room, viewer) } : {}),
+    ...(workspace.room ? { room: roomView(workspace.room, viewer, isRoomOpener(workspace, viewer), extra.host) } : {}),
   };
 }
 
 /** A shared room as a member sees it: the goal, the sides by name, theirs (and only their own corner). Briefs never. */
-function roomView(room: RoomInfo, viewer: AgentRecord) {
+function roomView(room: RoomInfo, viewer: AgentRecord, opener: boolean, host: RoomHostView | undefined) {
   const mine = room.sides.find((s) => s.id === viewer.id || (viewer.kind !== 'human' && s.id === viewer.ownerId));
   return {
     goal: room.goal,
@@ -328,5 +337,7 @@ function roomView(room: RoomInfo, viewer: AgentRecord) {
     sides: room.sides.map((s) => ({ id: s.id, name: s.name })),
     ...(room.appId ? { appId: room.appId } : {}),
     ...(mine ? { mySide: { id: mine.id, name: mine.name, corner: mine.corner } } : {}),
+    ...(host ? { host } : {}),
+    opener,
   };
 }

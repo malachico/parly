@@ -53,7 +53,7 @@ describe('shared rooms', () => {
 
     // Each side sees its own corner; briefs never appear in the view.
     const view = workspaceView((await hub.registry.workspaceById(workspace.id))!, d!);
-    expect(view.room).toEqual({ goal: 'Agree on the order-events webhook', shared: room.shared, sides: [{ id: malachi.id, name: 'Acme' }, { id: dana.id, name: 'Northwind' }], mySide: { id: dana.id, name: 'Northwind', corner: northwind!.corner } });
+    expect(view.room).toEqual({ goal: 'Agree on the order-events webhook', shared: room.shared, sides: [{ id: malachi.id, name: 'Acme' }, { id: dana.id, name: 'Northwind' }], mySide: { id: dana.id, name: 'Northwind', corner: northwind!.corner }, opener: false });
     expect(JSON.stringify(view)).not.toContain('99.5');
 
     // A message in the room reaches Northwind's agent with Northwind's brief, never Acme's.

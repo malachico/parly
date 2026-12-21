@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { HubService } from '../hub/hubService.js';
-import { type ClientLabels, channelView, messageView, workspaceView } from '../lib/present.js';
-import type { AgentRecord } from '../registry/types.js';
+import { type ClientLabels, type RoomHostView, channelView, isRoomOpener, messageView, workspaceView } from '../lib/present.js';
+import type { AgentRecord, WorkspaceRecord } from '../registry/types.js';
 import { seatsOfMany } from '../registry/workspaces.js';
 import { isOwner } from '../lib/admin.js';
 import type { MessageDoc } from '../chat/chat.js';
@@ -111,6 +111,24 @@ export function hookText(body: unknown, githubEvent?: string): string {
   return '```json\n' + (JSON.stringify(body, null, 2) ?? '').slice(0, 4000) + '\n```';
 }
 
+/** Each person room's host as `me` may see it, by room id; none while it's healthy and `me` may not name it. A guest learns only that the host is lost, never which workspace it is. App rooms are billed by their app: none. */
+export async function roomHosts(hub: HubService, me: AgentRecord, workspaces: WorkspaceRecord[]): Promise<Map<string, RoomHostView>> {
+  const rooms = workspaces.filter((w) => w.room && !w.room.appId);
+  const hosts = await hub.rooms.hostsOf(rooms);
+  return new Map(rooms.flatMap((w) => {
+    const { workspaceId, lost, doc } = hosts.get(w.id)!;
+    // Real owners only: a super admin's admin rights don't extend to seeing whose money pays for a room.
+    const named = workspaceId && (isRoomOpener(w, me) || (doc && (doc.ownerId === me.id || !!doc.ownerIds?.includes(me.id))));
+    const view: RoomHostView = { ...(lost ? { lost } : {}), ...(named ? { workspaceId, ...(doc ? { name: doc.name } : {}) } : {}) };
+    return Object.keys(view).length ? [[w.id, view] as const] : [];
+  }));
+}
+
+/** workspaceView with its room's host, for routes that return one workspace. */
+export async function hostedWorkspaceView(hub: HubService, workspace: WorkspaceRecord, me: AgentRecord) {
+  return workspaceView(workspace, me, { host: (await roomHosts(hub, me, [workspace])).get(workspace.id) });
+}
+
 /** The caller's workspaces, each with the channels they are in there (GET /me). A room an app opened names its app. */
 export async function myWorkspaces(hub: HubService, me: AgentRecord) {
   const [workspaces, channels] = await Promise.all([hub.registry.workspacesOf(me), hub.registry.channelsOf(me)]);
@@ -118,7 +136,7 @@ export async function myWorkspaces(hub: HubService, me: AgentRecord) {
   const apps = new Map((await Promise.all(appIds.map((id) => hub.apps.get(id)))).flatMap((a) => (a ? [[a.id, { id: a.id, name: a.name, workspaceId: a.workspaceId }] as const] : [])));
   // Batched: the reads below don't grow with the number of workspaces (GET /me runs on every page).
   const billed = workspaces.filter((w) => hub.registry.plans && !w.room && isOwner(w, me));
-  const [{ usage, seat }, credits] = await Promise.all([seatsOfMany(hub.registry, workspaces, me), hub.billing.store.wsCredits(billed.map((w) => w.id))]);
+  const [{ usage, seat }, credits, hosts] = await Promise.all([seatsOfMany(hub.registry, workspaces, me), hub.billing.store.wsCredits(billed.map((w) => w.id)), roomHosts(hub, me, workspaces)]);
   const billing = workspaces.map((w) => credits[billed.indexOf(w)]);
   return workspaces.map((w, i) => {
     const { count, max, plan } = usage[i]!;
@@ -126,7 +144,7 @@ export async function myWorkspaces(hub: HubService, me: AgentRecord) {
     const { readOnly, graceUntil } = seat[i]!;
     const b = billing[i];
     const creditsLeftUsd = b && Math.max(0, b.capMicros - b.usedMicros) / 1e6 + b.topupMicros / 1e6; // same sum as web creditsLeftUsd
-    const view = { ...workspaceView(w, me, { channels: channels.filter((c) => c.workspaceId === w.id).map((c) => channelView(c, me, w)), participants }), ...(readOnly ? { readOnly } : {}), ...(graceUntil ? { graceUntil } : {}), ...(b ? { creditsLeftUsd } : {}) };
+    const view = { ...workspaceView(w, me, { channels: channels.filter((c) => c.workspaceId === w.id).map((c) => channelView(c, me, w)), participants, host: hosts.get(w.id) }), ...(readOnly ? { readOnly } : {}), ...(graceUntil ? { graceUntil } : {}), ...(b ? { creditsLeftUsd } : {}) };
     const app = w.room?.appId ? apps.get(w.room.appId) : undefined;
     return view.room && app ? { ...view, room: { ...view.room, app } } : view;
   });

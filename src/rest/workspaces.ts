@@ -5,7 +5,7 @@ import { joinCreatedChannel } from '../hub/managementActor.js';
 import { HubError } from '../lib/errors.js';
 import { agentView, channelView, workspaceView } from '../lib/present.js';
 import { warningsForBots } from '../rooms/botWarning.js';
-import { json, managed, manager, roomSetup, str } from './helpers.js';
+import { hostedWorkspaceView, json, managed, manager, roomHosts, roomSetup, str } from './helpers.js';
 import { SharedRateLimiter } from '../lib/rateLimit.js';
 
 /** Workspaces, channels and shared rooms: members, owners, roles, invites. */
@@ -20,8 +20,8 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     json(async (req) => {
       const me = agentOf(req)!;
       const workspaces = await hub.registry.workspacesOf(me);
-      const counts = await hub.registry.workspaceMemberCounts(workspaces.map((w) => w.id));
-      return workspaces.map((w) => workspaceView(w, me, { memberCount: counts.get(w.id) }));
+      const [counts, hosts] = await Promise.all([hub.registry.workspaceMemberCounts(workspaces.map((w) => w.id)), roomHosts(hub, me, workspaces)]);
+      return workspaces.map((w) => workspaceView(w, me, { memberCount: counts.get(w.id), host: hosts.get(w.id) }));
     }),
   );
 
@@ -56,8 +56,8 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     json(async (req) => {
       const me = agentOf(req)!;
       const workspace = await hub.registry.requireWorkspaceMembership(me, String(req.params.id));
-      const { count, max, plan } = await hub.registry.workspaceUsage(workspace, me);
-      return workspaceView(workspace, me, { participants: { count, max, plan } });
+      const [{ count, max, plan }, hosts] = await Promise.all([hub.registry.workspaceUsage(workspace, me), roomHosts(hub, me, [workspace])]);
+      return workspaceView(workspace, me, { participants: { count, max, plan }, host: hosts.get(workspace.id) });
     }),
   );
 
@@ -380,7 +380,7 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     return setup;
   };
 
-  /** Open a shared room (people only): `{goal, invite, side, bots?, brief?, ownAgent?, billWsId?}` (billWsId: a workspace of yours that pays for every side). Returns the room's workspace. */
+  /** Open a shared room (people only): `{goal, invite, side, bots?, brief?, ownAgent?, billWsId?}` (billWsId: the room's host, a workspace you own that pays for every turn in it; default your home workspace). Returns the room's workspace. */
   router.post(
     '/rooms',
     requireAgent,
@@ -391,7 +391,7 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
       const { workspace } = await hub.rooms.create(me, { goal: str(body.goal) ?? '', invite: str(body.invite) ?? '', billWsId: str(body.billWsId), ...setup });
       res.status(201);
       const warnings = await warningsForBots(setup.bots, workspace.id, (id) => hub.registry.get(id));
-      return { ...workspaceView(workspace, me), ...(warnings.length ? { warnings } : {}) };
+      return { ...(await hostedWorkspaceView(hub, workspace, me)), ...(warnings.length ? { warnings } : {}) };
     }),
   );
 
@@ -406,7 +406,19 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
       // The last side is in: the agents start talking. A failure here doesn't undo the side.
       if (room.sides.length >= 2) await hub.talks.start(String(req.params.id)).catch(() => undefined);
       const warnings = await warningsForBots(setup.bots, String(req.params.id), (id) => hub.registry.get(id));
-      return { ...workspaceView((await hub.registry.requireWorkspaceMembership(me, String(req.params.id)))!, me), ...(warnings.length ? { warnings } : {}) };
+      return { ...(await hostedWorkspaceView(hub, (await hub.registry.requireWorkspaceMembership(me, String(req.params.id)))!, me)), ...(warnings.length ? { warnings } : {}) };
+    }),
+  );
+
+  /** The room's opener moves it to another host: `{billWsId}`, a live workspace they own. Turns resume once the host is good again. */
+  router.put(
+    '/rooms/:id/host',
+    requireAgent,
+    json(async (req) => {
+      const me = agentOf(req)!;
+      const id = String(req.params.id);
+      await hub.rooms.rehost(me, id, str((req.body ?? {}).billWsId) ?? '');
+      return hostedWorkspaceView(hub, (await hub.registry.requireWorkspaceMembership(me, id))!, me);
     }),
   );
 

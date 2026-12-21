@@ -144,6 +144,17 @@ type RoomEventSink = (workspaceId: string, type: 'room.needs_decision' | 'room.d
 /** Why a room's host can't pay: the opener owns no workspace, it's gone (or is a room), archived, or no longer the opener's. */
 export type HostLost = 'none' | 'archived' | 'not_owner' | 'missing';
 export interface RoomHost { workspaceId?: string; lost?: HostLost }
+/** A room's host with the workspace it was judged by (none when it's gone or is a room). */
+export type JudgedHost = RoomHost & { doc?: WorkspaceRecord };
+
+function judgeHost(room: RoomInfo, opener: string, id: string | undefined, host: WorkspaceRecord | undefined): JudgedHost {
+  if (!id) return { lost: 'none' };
+  if (!host || host.room) return { workspaceId: id, lost: 'missing' };
+  if (host.archived) return { workspaceId: id, lost: 'archived', doc: host };
+  // An app room's host is the app's workspace, whoever owns it now; a person room's must still be its opener's.
+  if (!room.appId && !canBill(host, opener)) return { workspaceId: id, lost: 'not_owner', doc: host };
+  return { workspaceId: id, doc: host };
+}
 
 export class Rooms {
   onEvent?: RoomEventSink;
@@ -455,18 +466,23 @@ export class Rooms {
 
   /** The workspace that pays every turn in a room (each side's agents and the moderator), or why none can. */
   async hostOf(roomWs: WorkspaceRecord): Promise<RoomHost> {
-    const room = roomWs.room;
-    if (!room) return { lost: 'missing' };
-    const opener = room.openerId ?? roomWs.ownerId;
+    const { workspaceId, lost } = (await this.hostsOf([roomWs])).get(roomWs.id)!;
+    return { ...(workspaceId ? { workspaceId } : {}), ...(lost ? { lost } : {}) };
+  }
+
+  /** hostOf for many rooms with one read of their hosts, however many rooms (GET /me); each with the host workspace it judged. */
+  async hostsOf(roomWss: WorkspaceRecord[]): Promise<Map<string, JudgedHost>> {
+    const legacy = new Map<string, Promise<string | undefined>>();
+    const once = (key: string, find: () => Promise<string | undefined>) => legacy.get(key) ?? legacy.set(key, find()).get(key)!;
+    const rooms = roomWss.flatMap((ws) => (ws.room ? [{ ws, room: ws.room, opener: ws.room.openerId ?? ws.ownerId }] : []));
     // ponytail: rooms opened before the host was stored fall back to the app's / opener's home workspace; PR 12 drops this once the backfill ran.
-    const id = room.billWsId ?? (room.appId ? (await this.apps?.get(room.appId))?.workspaceId : (await this.registry.homeWorkspace(opener))?.id);
-    if (!id) return { lost: 'none' };
-    const host = await this.registry.workspaceDoc(id);
-    if (!host || host.room) return { workspaceId: id, lost: 'missing' };
-    if (host.archived) return { workspaceId: id, lost: 'archived' };
-    // An app room's host is the app's workspace, whoever owns it now; a person room's must still be its opener's.
-    if (!room.appId && !canBill(host, opener)) return { workspaceId: id, lost: 'not_owner' };
-    return { workspaceId: id };
+    const ids = await Promise.all(rooms.map(({ room, opener }) => room.billWsId
+      ?? (room.appId ? once(`app:${room.appId}`, async () => (await this.apps?.get(room.appId!))?.workspaceId) : once(`person:${opener}`, async () => (await this.registry.homeWorkspace(opener))?.id))));
+    const readable = [...new Set(ids.filter((id): id is string => !!id && !id.includes('/')))];
+    const docs = new Map((await this.registry.workspaceStore.getWorkspaces(readable)).map((w) => [w.id, w]));
+    const hosts = new Map<string, JudgedHost>(roomWss.map((ws) => [ws.id, { lost: 'missing' }]));
+    rooms.forEach(({ ws, room, opener }, i) => hosts.set(ws.id, judgeHost(room, opener, ids[i], ids[i] ? docs.get(ids[i]!) : undefined)));
+    return hosts;
   }
 
   /** The room's opener moves its bill to another workspace they own (after the host was archived or taken from them, say). */
@@ -475,6 +491,7 @@ export class Rooms {
     if (!ws.room) throw new HubError('invalid', 'This workspace is not a shared room');
     if (ws.room.appId) throw new HubError('forbidden', "An app's room is paid by the app's workspace");
     if (person.id !== (ws.room.openerId ?? ws.ownerId)) throw new HubError('forbidden', 'Only the person who opened the room picks who pays for it');
+    if (!billWsId) throw new HubError('invalid', 'billWsId is required');
     if (!canBill(await this.registry.workspaceDoc(billWsId), person.id)) throw new HubError('forbidden', 'A room can only bill a workspace you own');
     return this.registry.updateRoom(roomWsId, (now) => ({ ...(now ?? ws.room!), billWsId, openerId: person.id }));
   }
