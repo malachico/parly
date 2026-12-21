@@ -4,6 +4,7 @@ import { agentOf, requireAgent } from '../lib/auth.js';
 import { joinCreatedChannel } from '../hub/managementActor.js';
 import { HubError } from '../lib/errors.js';
 import { agentView, channelView, workspaceView } from '../lib/present.js';
+import { warningsForBots } from '../rooms/botWarning.js';
 import { json, managed, manager, roomSetup, str } from './helpers.js';
 import { SharedRateLimiter } from '../lib/rateLimit.js';
 
@@ -386,9 +387,11 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     json(async (req, res) => {
       const me = agentOf(req)!;
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const { workspace } = await hub.rooms.create(me, { goal: str(body.goal) ?? '', invite: str(body.invite) ?? '', billWsId: str(body.billWsId), ...setupOf(body) });
+      const setup = setupOf(body);
+      const { workspace } = await hub.rooms.create(me, { goal: str(body.goal) ?? '', invite: str(body.invite) ?? '', billWsId: str(body.billWsId), ...setup });
       res.status(201);
-      return workspaceView(workspace, me);
+      const warnings = await warningsForBots(setup.bots, workspace.id, (id) => hub.registry.get(id));
+      return { ...workspaceView(workspace, me), ...(warnings.length ? { warnings } : {}) };
     }),
   );
 
@@ -398,10 +401,12 @@ export function workspacesRoutes(router: Router, hub: HubService): void {
     requireAgent,
     json(async (req) => {
       const me = agentOf(req)!;
-      const room = await hub.rooms.joinSide(me, String(req.params.id), setupOf((req.body ?? {}) as Record<string, unknown>));
+      const setup = setupOf((req.body ?? {}) as Record<string, unknown>);
+      const room = await hub.rooms.joinSide(me, String(req.params.id), setup);
       // The last side is in: the agents start talking. A failure here doesn't undo the side.
       if (room.sides.length >= 2) await hub.talks.start(String(req.params.id)).catch(() => undefined);
-      return workspaceView((await hub.registry.requireWorkspaceMembership(me, String(req.params.id)))!, me);
+      const warnings = await warningsForBots(setup.bots, String(req.params.id), (id) => hub.registry.get(id));
+      return { ...workspaceView((await hub.registry.requireWorkspaceMembership(me, String(req.params.id)))!, me), ...(warnings.length ? { warnings } : {}) };
     }),
   );
 

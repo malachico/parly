@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { HubError } from '../lib/errors.js';
 import { workspaceView } from '../lib/present.js';
+import { warningsForBots } from '../rooms/botWarning.js';
 import type { AgentRecord } from '../registry/types.js';
 import type { ToolDeps } from './server.js';
 
@@ -32,15 +33,17 @@ export function registerRoomTools(server: McpServer, { hub, me, manager, tool }:
       inputSchema: {
         goal: z.string().describe('What the room should agree on.'),
         invite: z.string().describe("The other side's email."),
-        billWsId: z.string().optional().describe("A workspace you own that pays for every side's cloud agents and the moderator (default: your oldest owned workspace)."),
+        billWsId: z.string().optional().describe("A workspace you own that hosts the room and pays for every side's cloud agents and the moderator."),
         ...side,
       },
     },
     (args) =>
       tool(async () => {
         const caller = await manager('open_room');
-        const { workspace } = await hub.rooms.create(caller, { goal: args.goal, invite: args.invite, billWsId: args.billWsId, ...setupOf(args) });
-        return workspaceView(workspace, caller);
+        const setup = setupOf(args);
+        const { workspace } = await hub.rooms.create(caller, { goal: args.goal, invite: args.invite, billWsId: args.billWsId, ...setup });
+        const warnings = await warningsForBots(setup.bots, workspace.id, (id) => hub.registry.get(id));
+        return { ...workspaceView(workspace, caller), ...(warnings.length ? { warnings } : {}) };
       }),
   );
 
@@ -56,10 +59,12 @@ export function registerRoomTools(server: McpServer, { hub, me, manager, tool }:
     (args) =>
       tool(async () => {
         const caller = await manager('join_room');
-        const room = await hub.rooms.joinSide(caller, args.room, setupOf(args));
+        const setup = setupOf(args);
+        const room = await hub.rooms.joinSide(caller, args.room, setup);
         // The last side is in: the agents start talking. A failure here doesn't undo the side.
         if (room.sides.length >= 2) await hub.talks.start(args.room).catch(() => undefined);
-        return workspaceView(await hub.registry.requireWorkspaceMembership(caller, args.room), caller);
+        const warnings = await warningsForBots(setup.bots, args.room, (id) => hub.registry.get(id));
+        return { ...workspaceView(await hub.registry.requireWorkspaceMembership(caller, args.room), caller), ...(warnings.length ? { warnings } : {}) };
       }),
   );
 
