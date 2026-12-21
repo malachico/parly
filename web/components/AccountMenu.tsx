@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { Icon } from '@/components/Icon';
-import type { MenuWorkspace } from '@/lib/menuWorkspace';
+import { groupRooms, type MenuWorkspace } from '@/lib/menuWorkspace';
 import { forgetLive } from '@/lib/live';
 import { devAppsHref, wsHref } from '@/lib/routes';
 import { workspaceBillingHref } from '@/lib/workspaceBilling';
@@ -61,17 +61,19 @@ export function WorkspaceMenu({ ws, workspaceName, workspaces, owner = false, se
   const spaces = live.filter((w) => !w.room);
   // ponytail: a deleted app's rooms (appId, no app) show nowhere in the menu; they stay reachable by link.
   const rooms = live.filter((w) => w.room && !w.room.appId).sort((a, b) => Number(!!b.room!.needsSetup) - Number(!!a.room!.needsSetup));
+  const { hosted, shared } = groupRooms(spaces, rooms);
   // An app can open a room per user: one row per app, its rooms listed under the app in Developers.
   const apps = new Map<string, { app: NonNullable<NonNullable<MenuWorkspace['room']>['app']>; count: number }>();
   for (const w of live) if (w.room?.app) apps.set(w.room.app.id, { app: w.room.app, count: (apps.get(w.room.app.id)?.count ?? 0) + 1 });
   const here = workspaces.find((w) => w.id === ws);
+  const roomRow = (w: MenuWorkspace, indent: boolean) => <Link key={w.id} href={wsHref(w.id)} className={`${row}${indent ? ' pl-8' : ''}`}><Icon name="chat" size={16} className="shrink-0 text-[var(--muted)]" /><span className="flex min-w-0 flex-1 flex-col"><span className="truncate">{w.name}</span><span className="truncate text-xs text-[var(--muted)]">{w.room!.needsSetup ? 'Set up your side' : w.room!.others.length ? `with ${w.room!.others.join(', ')}` : 'Waiting for the other side'}{w.room!.viewOnly ? ' · View only' : ''}</span></span></Link>;
   return (
     <CanvasMenu label={`Workspace: ${workspaceName}`} tour="workspace" summary={<><span className="min-w-0 truncate">{workspaceName}</span><Icon name="chevron-down" size={14} className="shrink-0" /></>}>
       {here?.room?.needsSetup && <Link href={`/rooms/${encodeURIComponent(ws)}/side`} className={`${row} text-[var(--accent)]`}>Set up your side</Link>}
       <div className="px-2.5 py-2 text-[11px] font-semibold text-[var(--muted)] uppercase">Workspaces</div>
-      {spaces.map((w) => <Link key={w.id} href={wsHref(w.id)} aria-current={w.id === ws ? 'page' : undefined} className={row}><Icon name={w.public ? 'globe' : 'grid'} size={16} className="shrink-0 text-[var(--muted)]" /><span className="min-w-0 flex-1 truncate">{w.name}{w.archived ? ' (archived)' : ''}</span>{w.plan && <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${w.plan === 'paid' ? 'bg-[var(--gold-bg)] text-[var(--gold-fg)]' : 'bg-[var(--accent-soft)] text-[var(--accent)]'}`}>{w.plan[0]!.toUpperCase()}{w.plan.slice(1)}{w.creditsLeftUsd !== undefined && ` · ${credits(w.creditsLeftUsd)} credits`}</span>}{w.id === ws && <Icon name="check" size={16} />}</Link>)}
-      {(rooms.length > 0 || apps.size > 0) && <div className="px-2.5 pt-3 pb-1 text-[11px] font-semibold text-[var(--muted)] uppercase">Shared rooms</div>}
-      {rooms.map((w) => <Link key={w.id} href={wsHref(w.id)} className={row}><Icon name="chat" size={16} className="shrink-0 text-[var(--muted)]" /><span className="flex min-w-0 flex-1 flex-col"><span className="truncate">{w.name}</span><span className="truncate text-xs text-[var(--muted)]">{w.room!.needsSetup ? 'Set up your side' : w.room!.others.length ? `with ${w.room!.others.join(', ')}` : 'Waiting for the other side'}</span></span></Link>)}
+      {spaces.map((w) => <div key={w.id}><Link href={wsHref(w.id)} aria-current={w.id === ws ? 'page' : undefined} className={row}><Icon name={w.public ? 'globe' : 'grid'} size={16} className="shrink-0 text-[var(--muted)]" /><span className="min-w-0 flex-1 truncate">{w.name}{w.archived ? ' (archived)' : ''}</span>{w.plan && <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${w.plan === 'paid' ? 'bg-[var(--gold-bg)] text-[var(--gold-fg)]' : 'bg-[var(--accent-soft)] text-[var(--accent)]'}`}>{w.plan[0]!.toUpperCase()}{w.plan.slice(1)}{w.creditsLeftUsd !== undefined && ` · ${credits(w.creditsLeftUsd)} credits`}</span>}{w.id === ws && <Icon name="check" size={16} />}</Link>{(hosted.get(w.id) ?? []).map((room) => roomRow(room, true))}</div>)}
+      {(shared.length > 0 || apps.size > 0) && <div className="px-2.5 pt-3 pb-1 text-[11px] font-semibold text-[var(--muted)] uppercase">Shared with me</div>}
+      {shared.map((w) => roomRow(w, false))}
       {[...apps.values()].map(({ app, count }) => <Link key={app.id} href={`${devAppsHref(app.workspaceId)}#app-${app.id}`} className={row}><Icon name="plug" size={16} className="shrink-0 text-[var(--muted)]" /><span className="min-w-0 flex-1 truncate">{app.name}</span><span className="shrink-0 text-xs text-[var(--muted)]">{plural(count, 'room', 'rooms')}</span></Link>)}
       {/* Pinned: the list scrolls under it, settings stay one click away. */}
       <div className="sticky -bottom-1.5 -mx-1.5 mt-1.5 -mb-1.5 border-t border-[var(--border)] bg-[var(--surface)] p-1.5">

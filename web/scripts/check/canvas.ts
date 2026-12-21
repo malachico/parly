@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AccountMenu, WorkspaceMenu } from '../../components/AccountMenu';
-import { menuWorkspace } from '../../lib/menuWorkspace';
+import { groupRooms, menuWorkspace } from '../../lib/menuWorkspace';
 import { attentionCount, attentionGroups, markDestinationRead } from '../../lib/attention';
 import { CanvasChrome } from '../../components/CanvasWorld';
 import { byRecent, hasFrameMoved, joinBoxes } from '../../components/crew-canvas/helpers';
@@ -137,7 +137,33 @@ assert.doesNotMatch(renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1
 const accountMenuHtml = renderToStaticMarkup(createElement(AccountMenu, { me: { id: 'me', name: 'Dana', admin: true }, logout: async () => {} }));
 assert.match(accountMenuHtml, /aria-label="Dana: your account"/);
 for (const url of ['/account', '/docs', '/admin']) assert.ok(accountMenuHtml.includes(`href="${url}"`), url);
-assert.doesNotMatch(accountMenuHtml, /Workspace settings|New workspace|Shared rooms|href="\/billing"|Plan and billing|Plan &amp; billing|data-tour="billing"/);
+assert.doesNotMatch(accountMenuHtml, /Workspace settings|New workspace|Shared rooms|Shared with me|href="\/billing"|Plan and billing|Plan &amp; billing|data-tour="billing"/);
+
+// Rooms nest under a host workspace the viewer owns; every other room is "Shared with me".
+const hostWs = { id: 'ws1', name: 'Workspace one', owner: true };
+const guestWs = { id: 'ws2', name: 'Workspace two' };
+const hostedRoom = { id: 'r-host', name: 'Hosted deal', room: { others: ['Partner'], needsSetup: false, host: { workspaceId: 'ws1' }, opener: true } };
+const guestRoom = { id: 'r-guest', name: 'Guest deal', room: { others: ['Acme'], needsSetup: false, host: { lost: 'archived' } } };
+const legacyRoom = { id: 'r-old', name: 'Old room', room: { others: ['Pat'], needsSetup: false } };
+const coRoom = { id: 'r-co', name: 'Co-owned deal', room: { others: ['Side B'], needsSetup: false, host: { workspaceId: 'ws1' }, viewOnly: true } };
+assert.equal(menuWorkspace({ id: 'ws1', name: 'Workspace one', owner: true } as never).owner, true);
+assert.equal(menuWorkspace({ id: 'r-host', name: 'Hosted deal', room: { goal: 'g', shared: 's', sides: [{ id: 'a', name: 'Partner' }], host: { workspaceId: 'ws1' }, opener: true } } as never).room?.host?.workspaceId, 'ws1');
+const grouped = groupRooms([hostWs, guestWs], [hostedRoom, guestRoom, legacyRoom, coRoom]);
+assert.deepEqual(grouped.hosted.get('ws1')?.map((r) => r.id), ['r-host', 'r-co'], "The opener's room sits under its host");
+assert.equal(grouped.shared.some((r) => r.id === 'r-guest'), true, "A guest's room is under shared");
+assert.equal(grouped.shared.some((r) => r.id === 'r-old'), true, 'A room with no host field is under shared');
+assert.equal(grouped.hosted.get('ws1')?.find((r) => r.id === 'r-co')?.room?.viewOnly, true, "A co-owner's room sits under the host, marked viewOnly");
+assert.equal(groupRooms([{ id: 'ws1', name: 'Workspace one' }], [hostedRoom]).shared[0]?.id, 'r-host', 'A host the viewer does not own does not nest the room');
+const nestedHtml = renderToStaticMarkup(createElement(WorkspaceMenu, { ws: 'ws1', workspaceName: 'Workspace one', workspaces: [hostWs, guestWs, hostedRoom, guestRoom, legacyRoom, coRoom] }));
+assert.match(nestedHtml, /Shared with me/);
+assert.doesNotMatch(nestedHtml, /Shared rooms/);
+const hostAt = nestedHtml.indexOf('Workspace one');
+const hostedAt = nestedHtml.indexOf('Hosted deal');
+const guestAt = nestedHtml.indexOf('Guest deal');
+const sharedAt = nestedHtml.indexOf('Shared with me');
+assert.ok(hostAt >= 0 && hostedAt > hostAt && hostedAt < sharedAt, 'A hosted room is listed under its workspace');
+assert.ok(guestAt > sharedAt && nestedHtml.indexOf('Old room') > sharedAt, 'Guest and legacy rooms are listed under Shared with me');
+assert.match(nestedHtml, /View only/);
 const waitingOne = { kind: 'mention' as const, replyTo: 'thread:ch1:p1', open: 'thread:ch1:p1', channelId: 'ch1', from: 'Bot', fromId: 'bot', text: 'Please review', at: '2026-10-26T12:00:00Z' };
 const convOne = { key: 'channel:ch1', title: 'Team', preview: 'New reply', unread: 1, thread: 'p1', updatedAt: waitingOne.at };
 const overlap = attentionGroups([waitingOne], [convOne]);

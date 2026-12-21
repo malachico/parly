@@ -215,6 +215,11 @@ export interface Workspace {
     goal: string; shared: string; sides: { id: string; name: string }[]; mySide?: { id: string; name: string; corner: string };
     /** Opened by an app over /v1; /me also names the app. */
     appId?: string; app?: { id: string; name: string; workspaceId: string };
+    /** The host workspace. workspaceId and name only for the opener and host owners. */
+    host?: { lost?: string; workspaceId?: string; name?: string };
+    opener?: boolean;
+    /** A host co-owner who is not a side: read the shared channel, document and status. */
+    viewOnly?: boolean;
   };
 }
 export interface Me extends Omit<Agent, 'workspaces'> {
