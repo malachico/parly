@@ -60,7 +60,7 @@ const DOT: Record<ActivityTone, string> = { live: 'activity-dot bg-[var(--ok-fg)
 const CUT = 'overflow-hidden text-ellipsis';
 
 /** The live stream down this long and the lines stop claiming live (#861 B5). */
-export const STALE_AFTER_MS = 30_000;
+const STALE_AFTER_MS = 30_000;
 
 /**
  * The clock the lines read, moved on only when one of them would change (nextActivityTick) or the stream has been

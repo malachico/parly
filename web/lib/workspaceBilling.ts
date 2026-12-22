@@ -8,7 +8,7 @@ export function workspaceBillingHref(ws: string): string {
 }
 
 /** Credits a seat workspace has left this period: its monthly credit not yet used, plus top-ups (dollars). */
-export function creditsLeftUsd(view: Pick<WorkspaceBillingView, 'capMicros' | 'usedMicros' | 'topupMicros'>): number {
+function creditsLeftUsd(view: Pick<WorkspaceBillingView, 'capMicros' | 'usedMicros' | 'topupMicros'>): number {
   return Math.max(0, view.capMicros - view.usedMicros) / 1e6 + view.topupMicros / 1e6;
 }
 

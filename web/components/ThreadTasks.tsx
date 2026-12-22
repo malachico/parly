@@ -29,7 +29,7 @@ type Result = Tasks | { error: string };
 const subs = new Map<string, Set<(v: Result) => void>>();
 const running = new Map<string, boolean>(); // key → another run queued
 const rowJson = (rows: ThreadTaskRow[] | undefined, post: string) => JSON.stringify(rows?.find((r) => r.post === post) ?? null);
-export function fetchTasks(channelId: string, post?: string) {
+function fetchTasks(channelId: string, post?: string) {
   const key = `${channelId}:${post ?? ''}`;
   if (running.has(key)) return void running.set(key, true);
   running.set(key, false);

@@ -51,7 +51,7 @@ function AgentRow({ a, c, live, chips }: { a: ClientAgentView; c: ClientView; li
   );
 }
 
-export function ClientCard({ c, add, live, chips }: { c: ClientView; add?: ReactNode; live?: (agentId: string, name: string) => ReactNode; chips?: (a: ClientAgentView) => ReactNode }) {
+function ClientCard({ c, add, live, chips }: { c: ClientView; add?: ReactNode; live?: (agentId: string, name: string) => ReactNode; chips?: (a: ClientAgentView) => ReactNode }) {
   const tool = toolOf(c.kind);
   const head = `${c.id}-h`;
   return (

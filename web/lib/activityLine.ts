@@ -3,9 +3,9 @@ import type { ActivityItem } from './hub-types';
 /** Mirrors the hub's FRESH_MS (src/chat/activity.ts): working with no write for this long reads as quiet. */
 export const FRESH_MS = 5 * 60_000;
 /** Mirrors the hub's QUIET_MS: working with no write for this long is over, and the line goes. */
-export const QUIET_MS = 30 * 60_000;
+const QUIET_MS = 30 * 60_000;
 /** A wake not picked up after this long stops looking hopeful. */
-export const WAKE_STUCK_MS = 2 * 60_000;
+const WAKE_STUCK_MS = 2 * 60_000;
 /** A run this long shows when it started. */
 const STARTED_AFTER_MS = 60_000;
 

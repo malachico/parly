@@ -52,7 +52,7 @@ type Props = {
 const TONE = { ok: '', warn: 'bg-[var(--warn-bg)] text-[var(--warn-fg)] border-transparent', bad: 'text-[var(--bad-fg)]' } as const;
 
 /** The workspace's billing in one line, the first problem or else plan · members · credits, and Manage to edit it on /billing. */
-export function BillingSummary({ workspace, company }: { workspace: Workspace; company?: WorkspaceBillingView }) {
+function BillingSummary({ workspace, company }: { workspace: Workspace; company?: WorkspaceBillingView }) {
   const line = billingLine(company, workspace);
   return (
     <section className="flex flex-col gap-3" aria-label="Billing">
