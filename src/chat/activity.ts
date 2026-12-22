@@ -54,7 +54,7 @@ const TTL_MS: Record<ActivityState, number> = { waking: 5 * 60_000, reading: 2 *
  * Working lasts this long: fresh for FRESH_MS after its last write, then quiet (no update for a while, the run
  * never closed) until it's gone. waking and reading keep their TTLs.
  */
-export const QUIET_MS = 30 * 60_000;
+const QUIET_MS = 30 * 60_000;
 export const ACTIVITY_TEXT_MAX = 120;
 /**
  * Status text from outside the hub (an endpoint's pushed task status, #861 A12): no control or bidi-override
@@ -81,14 +81,14 @@ export const isWorkClass = (v: unknown): v is WorkClass => typeof v === 'string'
 /** A wake or check_inbox handover's run: the agent has this long to start on it. Pushes use their own deadline. */
 export const HANDOVER_RUN_MS = 5 * 60_000;
 /** Fresh: written within this long (dots bounce; where a tool-run log goes). Older but still live is quiet. */
-export const FRESH_MS = 5 * 60_000;
+const FRESH_MS = 5 * 60_000;
 /**
  * The write limit (#861 A10), for hub-made signals (tool) on a live doc: a new text needs the last write
  * this old, the same text this old. Part of the same transaction as the write, so it holds across instances; a
  * signal that misses it is dropped, never held.
  */
 export const CHANGE_GAP_MS = 3_000;
-export const SAME_GAP_MS = 60_000;
+const SAME_GAP_MS = 60_000;
 
 /** What a signal did: written, dropped by the write limit (worth one later try), or dropped for good. */
 export type SetResult = 'written' | 'limited' | 'dropped';

@@ -155,7 +155,7 @@ interface RegistryOptions {
 /** Live bots one person may own, on any plan: a guard against scripts and runaway agents, not a plan limit. */
 export const MAX_LIVE_BOTS = 200;
 // ponytail: fixed cap on live agents one bot can add on its client, counted by scanning the owner's bots; per-plan limits or an addedBy index if needed.
-export const MAX_BOT_CHILDREN = 10;
+const MAX_BOT_CHILDREN = 10;
 
 /** Pairing codes: 8 characters without look-alikes (no 0/O, 1/I/L), typed as XXXX-XXXX, good for 10 minutes. */
 const PAIRING_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';

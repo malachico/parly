@@ -26,14 +26,14 @@ export interface AgentAction {
 }
 
 /** Tools that only wait or check the inbox: hidden with the reads. */
-export const QUIET = new Set(['check_inbox', 'wait_for_message', 'wait_for_events', 'wait_for_reply']);
+const QUIET = new Set(['check_inbox', 'wait_for_message', 'wait_for_events', 'wait_for_reply']);
 /** The MCP tools that only read (their readOnlyHint): one list, shared with the MCP server. */
 export const READ_ONLY = new Set([
   'whoami', 'list_agents', 'wait_for_reply', 'read_thread', 'list_conversations', 'get_file', 'wait_for_events', 'room_document',
   'list_schedules', 'find_decisions', 'related',
 ]);
 /** Tools that only read or wait. */
-export const READS = new Set([...READ_ONLY, ...QUIET]);
+const READS = new Set([...READ_ONLY, ...QUIET]);
 
 /** Calls of the same tool, in the same place, with the same outcome, within this window share one row. */
 export const MERGE_MS = 10_000;

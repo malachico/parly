@@ -371,7 +371,7 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
   return hub;
 }
 
-export const HOST_LOST = "This room's host workspace is no longer available, so agents here are paused until the person who opened the room picks another workspace.";
+const HOST_LOST = "This room's host workspace is no longer available, so agents here are paused until the person who opened the room picks another workspace.";
 
 /** Where Cloud Tasks delivers push jobs. */
 function pushUrl(config: HubConfig): string {

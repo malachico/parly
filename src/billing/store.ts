@@ -6,7 +6,7 @@ import type { AgentUsage } from '../llm/llm.js';
 import type { CreditVoucher } from './billing.js';
 
 /** How long a workspace that drops to free keeps writing over FREE_MEMBERS before it turns read-only. */
-export const GRACE_MS = 30 * 86_400_000;
+const GRACE_MS = 30 * 86_400_000;
 
 const VOUCHERS = 'vouchers';
 const EVENTS = 'paddleEvents';

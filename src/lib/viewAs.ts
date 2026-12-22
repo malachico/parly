@@ -60,7 +60,7 @@ export function signViewAs(secret: Buffer, claim: ViewAsClaim): string {
 }
 
 /** The marker's claim, if its signature holds and it hasn't expired. */
-export function verifyViewAs(secret: Buffer, marker: string, now = Date.now()): ViewAsClaim | undefined {
+function verifyViewAs(secret: Buffer, marker: string, now = Date.now()): ViewAsClaim | undefined {
   const [body, sig, extra] = marker.split('.');
   if (!body || !sig || extra !== undefined) return undefined;
   const want = createHmac('sha256', keyFor(secret)).update(body).digest();
