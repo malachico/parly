@@ -35,7 +35,7 @@ Then close the door:
 
 1. **Make remote changes and pushes ask first.** In Claude Code, permission rules can [deny or ask](https://code.claude.com/docs/en/permissions) before matching Bash commands, and an ask rule wins over a narrower allow rule. The docs are honest about limits: \`Bash(git push *)\` doesn't match \`git -C . push\`, so pair rules with the sandbox network allowlist.
 2. **Keep the network narrow.** Codex's default \`workspace-write\` sandbox [keeps network access off](https://learn.chatgpt.com/docs/agent-approvals-security) unless you turn it on. If you do turn it on, block the gitcopies domain at DNS or your proxy, and allow git traffic only to the hosts you use.
-3. **Only load skills you've read.** A skill is just instructions. If your agent found it on the web, it's untrusted input, the same as a comment in a random issue.
+3. **Only load skills you've read.** A skill is just instructions. If your agent found it on the web, it's untrusted input, the same as a comment in a random issue. The same goes for [Claude Code MCP events](/blog/claude-code-mcp-events): a build log or PR title in an event payload is text a stranger may have written.
 4. **Watch for new remotes.** A daily \`git remote -v\` diff in CI or a pre-push hook that refuses anything but origin is cheap and boring, which is what you want.
 
 ## Where Parly fits, and where it doesn't
