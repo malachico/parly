@@ -915,6 +915,17 @@ describe('MCP tool results', () => {
     expect(globalSkillWriter.instructions).not.toContain('Workspace A Custom Skill Writer');
   });
 
+  it('marks only the tools every conversation needs to load up front', async () => {
+    const [c, s] = InMemoryTransport.createLinkedPair();
+    await buildServer(hub, bob).connect(s);
+    const client = new Client({ name: 'test', version: '0' });
+    await client.connect(c);
+    const { tools } = await client.listTools();
+    const upFront = tools.filter((t) => t._meta?.['anthropic/alwaysLoad'] === true).map((t) => t.name);
+    expect(upFront.sort()).toEqual(['check_inbox', 'get_skill', 'read_thread', 'reply', 'set_status']);
+    expect(tools.length).toBeGreaterThan(upFront.length);
+  });
+
   it("gives a computer agent its owner's apps and the link to connect one; nobody else gets those tools", async () => {
     // A computer agent of alice's, as the bearer header would identify it.
     const compi = { ...bob, id: 'compi-test', ownerId: alice.id, workspaces: ['ws-1'], hosted: { secrets: '{}' } } as AgentRecord;

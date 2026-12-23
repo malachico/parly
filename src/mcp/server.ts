@@ -307,12 +307,17 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
       })
       .catch(() => {});
   };
+  /**
+   * Clients that defer MCP tools behind a tool search (Claude Code) load these up front: an agent needs them in every
+   * conversation, and searched for them again after each context compaction.
+   */
+  const LOAD_UP_FRONT = new Set(['check_inbox', 'read_thread', 'get_skill', 'reply', 'set_status']);
   const register = server.registerTool.bind(server);
   server.registerTool = ((name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: (...a: unknown[]) => unknown) => {
     const reads = READ_ONLY.has(name) || config.annotations?.readOnlyHint === true;
     return register(
       name,
-      { ...config, annotations: { readOnlyHint: READ_ONLY.has(name), destructiveHint: false, openWorldHint: false, ...config.annotations } },
+      { ...config, annotations: { readOnlyHint: READ_ONLY.has(name), destructiveHint: false, openWorldHint: false, ...config.annotations }, ...(LOAD_UP_FRONT.has(name) ? { _meta: { 'anthropic/alwaysLoad': true } } : {}) },
       (async (...a: unknown[]) => {
         toolSignal(name, a[0]);
         const started = Date.now();
