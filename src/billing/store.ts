@@ -163,12 +163,6 @@ export class BillingStore {
     return (await this.db.collection('workspaces').doc(id).get()).data() as { name?: string; domains?: string[]; ownerId?: string; ownerIds?: string[] } | undefined;
   }
 
-  /** Model spend this period on a pool (agentUsage rows billed to it); an agent may have several rows (a legacy one and its own), so callers sum. */
-  async agentUsageBilledTo(ownerId: string, period: string): Promise<{ agentId: string; micros: number }[]> {
-    const snap = await this.db.collection(AGENT_USAGE).where('ownerId', '==', ownerId).where('period', '==', period).get();
-    return snap.docs.map((d) => d.data() as { agentId: string; micros: number });
-  }
-
   async setPlan(ownerId: string, change: { plan: Plan; allowanceUsd?: number | null; maxWorkspaces?: number | null; maxParticipants?: number | null }): Promise<BillingRecord> {
     const update: Record<string, unknown> = { ownerId, plan: change.plan, updatedAt: new Date().toISOString() };
     if (change.allowanceUsd !== undefined) update.allowanceUsd = change.allowanceUsd === null ? FieldValue.delete() : change.allowanceUsd;

@@ -435,8 +435,9 @@ describe('agent usage per payer', () => {
     await store.recordAgentUsage('bot', 'person', '2026-11', 3, 3, {}, at);
     await store.recordAgentUsage('bot', 'ws', '2026-11', 5, 5, {}, at);
     // The workspace's report shows only what it paid; the person keeps theirs.
-    expect(await store.agentUsageBilledTo('ws', '2026-11')).toMatchObject([{ agentId: 'bot', micros: 5 }]);
-    expect(await store.agentUsageBilledTo('person', '2026-11')).toMatchObject([{ agentId: 'bot', micros: 3 }]);
+    const billedTo = async (ownerId: string) => (await db.collection('agentUsage').where('ownerId', '==', ownerId).where('period', '==', '2026-11').get()).docs.map((d) => d.data());
+    expect(await billedTo('ws')).toMatchObject([{ agentId: 'bot', micros: 5 }]);
+    expect(await billedTo('person')).toMatchObject([{ agentId: 'bot', micros: 3 }]);
     // A pre-split row (`${agentId}_${period}`) still counts toward the agent's month.
     await db.collection('agentUsage').doc('bot_2026-11').set({ agentId: 'bot', ownerId: 'person', period: '2026-11', calls: 2, input: 0, output: 0, micros: 7 });
     expect(await store.getAgentUsage('bot', '2026-11')).toMatchObject({ calls: 4, micros: 15 });
