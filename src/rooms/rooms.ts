@@ -114,7 +114,7 @@ interface RoomProgress {
 }
 
 /** Turns without a new document version before the room is stuck and the agents stop. */
-export const ROOM_TURNS = 6;
+export const ROOM_TURNS = 100;
 
 /** How long a decision sits before its person is reminded, once. */
 export const ROOM_REMIND_MS = 60 * 60 * 1000;
