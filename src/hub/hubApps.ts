@@ -2,7 +2,7 @@ import { dmKey, parseKey } from '../chat/chat.js';
 import { CREDIT_MICROS } from '../billing/billing.js';
 import { HubError } from '../lib/errors.js';
 import { isPublicWorkspace, type AgentRecord } from '../registry/types.js';
-import { appsOf, hasGitHubToolkit, pick, useAppTool, writeApps } from './cloudTools.js';
+import { appsOf, hasGitHubToolkit, pick, searchQueries, useAppTool, writeApps } from './cloudTools.js';
 import { githubInstallUrl, toolkitOf, type ToolAccount } from './composio.js';
 import {
   GITHUB_CLOUD_TOOLS,
@@ -220,7 +220,11 @@ export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_t
     return { ok: false, error: `No apps are turned on for you yet. Send your owner this link to connect one and turn it on for you: ${hub.toolsLink(agent)}` };
 
   if (name === 'find_tools') {
-    return findComputerAgentTools(hub, agent, write, githubEnabled, composioApps, allApps, args);
+    const found = (await findComputerAgentTools(hub, agent, write, githubEnabled, composioApps, allApps, args)) as { ok: boolean };
+    // In a public workspace writes are off by policy: there is nothing for the owner to turn on.
+    if (!found.ok || inPublicWorkspaceOnly) return found;
+    const off = await turnedOffTools(hub, write, allApps, args);
+    return off.length ? { ...found, off, turnOn: `Your owner gave you only Read on these apps, so the tools in "off" can't run. To use one, ask them to turn on Write here: ${hub.toolsLink(agent)}` } : found;
   }
   if (name === 'run_tool') {
     const slug = String(args.tool ?? args.slug ?? args.tool_slug ?? args.name ?? '').trim();
@@ -262,6 +266,18 @@ export async function appTool(hub: HubService, agent: AgentRecord, name: 'find_t
       .catch((err) => console.error('tool log', err));
   }
   return out;
+}
+
+/** The tools a search would have found with Write on their app: named so the agent can ask for it, instead of thinking they don't exist. */
+async function turnedOffTools(hub: HubService, write: string[], allApps: string[], args: Record<string, unknown>): Promise<{ tool: string; app: string; does: string }[]> {
+  const wanted = typeof args.app === 'string' && args.app.trim() ? args.app.trim().toLowerCase() : undefined;
+  const readOnlyApps = allApps.filter((a) => !write.includes(a.toLowerCase()) && (!wanted || a.toLowerCase() === wanted));
+  const github = readOnlyApps.includes('github')
+    ? GITHUB_CLOUD_TOOLS.filter((t) => GITHUB_WRITE_TOOL_NAMES.has(t.name)).map((t) => ({ tool: t.name, app: 'github', does: t.description }))
+    : [];
+  const composio = hub.composio;
+  const others = composio ? (await Promise.all(searchQueries(args).map((q) => composio.findWriteTools(readOnlyApps, q)))).flat() : [];
+  return [...github, ...new Map(others.map((t) => [t.tool, t])).values()];
 }
 
 async function findComputerAgentTools(

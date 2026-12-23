@@ -1105,7 +1105,11 @@ describe('GitHub App outbound auth and cloud tools', () => {
     const roFound = (await hub.appTool(roCompRec, 'find_tools', {})) as {
       ok: boolean;
       tools: { tool: string; writes?: boolean }[];
+      off: { tool: string }[];
+      turnOn: string;
     };
+    expect(roFound.off.map((t) => t.tool).sort()).toEqual([...GITHUB_WRITE_TOOL_NAMES].sort());
+    expect(roFound.turnOn).toContain(hub.toolsLink(roCompRec));
     expect(roFound.ok).toBe(true);
     expect(roFound.tools.map((t) => t.tool)).toEqual([
       'github_pr_diff',
@@ -1145,6 +1149,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
       tools: { tool: string; writes?: boolean }[];
     };
     expect(pubFound.tools.some((t) => GITHUB_WRITE_TOOL_NAMES.has(t.tool))).toBe(false);
+    expect(pubFound).not.toHaveProperty('off');
     expect(
       await hub.appTool(pubBotRec, 'run_tool', {
         tool: 'github_create_branch',

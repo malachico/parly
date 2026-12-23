@@ -68,6 +68,14 @@ interface ToolSpec {
   readOnly: boolean;
 }
 
+interface IndexedTool {
+  slug: string;
+  does: string;
+  text: string;
+  readOnly: boolean;
+  important: boolean;
+}
+
 const CATALOG_TTL_MS = 60 * 60_000;
 /** Apps loaded at a time, for the catalog and for each search. */
 const CATALOG_SIZE = 20;
@@ -99,7 +107,7 @@ export class Composio {
   private catalogCache?: { at: number; list: Toolkit[] };
   private readonly seen = new Map<string, Toolkit>();
   private readonly toolCache = new Map<string, { at: number; tool: ToolSpec }>();
-  private readonly indexCache = new Map<string, { at: number; list: { slug: string; text: string; readOnly: boolean; important: boolean }[] }>();
+  private readonly indexCache = new Map<string, { at: number; list: IndexedTool[] }>();
   private readonly triggerCache = new Map<string, { at: number; list: TriggerType[] }>();
 
   constructor(
@@ -325,12 +333,13 @@ export class Composio {
   }
 
   /** An app's tools, as a small index (slug, what it does, read or write), cached an hour: GitHub alone has ~900. */
-  private async index(toolkit: string): Promise<{ slug: string; text: string; readOnly: boolean; important: boolean }[]> {
+  private async index(toolkit: string): Promise<IndexedTool[]> {
     const cached = this.indexCache.get(toolkit);
     if (cached && Date.now() - cached.at < CATALOG_TTL_MS) return cached.list;
     const page = await this.call<{ items: RawTool[] }>('GET', `/tools?toolkit_slug=${encodeURIComponent(toolkit)}&limit=1000`);
     const list = page.items.map((t) => ({
       slug: t.slug,
+      does: (t.description ?? t.slug).slice(0, 160),
       text: `${t.slug.replace(/_/g, ' ')} ${t.description ?? ''}`.toLowerCase(),
       readOnly: isReadOnly(t),
       important: !!t.tags?.includes('important'),
@@ -344,22 +353,30 @@ export class Composio {
    * Ranked here by the words of the query (Composio's own search misses plain phrases like "list open issues").
    */
   async findTools(toolkits: string[], query: string, opts: { write: string[]; limit?: number }): Promise<ToolSpec[]> {
+    const ranked = await this.rank(toolkits, query, opts.limit ?? 8, (t) => t.readOnly || opts.write.includes(t.tk.toLowerCase()));
+    const specs = await Promise.all(ranked.map((t) => this.tool(t.slug, t.tk)));
+    return specs.filter((s): s is ToolSpec => !!s);
+  }
+
+  /** The matching tools that change things in these apps, by name only: for apps the agent may only read. */
+  async findWriteTools(toolkits: string[], query: string, limit = 3): Promise<{ tool: string; app: string; does: string }[]> {
+    return (await this.rank(toolkits, query, limit, (t) => !t.readOnly)).map((t) => ({ tool: t.slug, app: t.tk, does: t.does }));
+  }
+
+  private async rank(toolkits: string[], query: string, limit: number, keep: (t: IndexedTool & { tk: string }) => boolean): Promise<(IndexedTool & { tk: string })[]> {
     const allowed = toolkits.filter((tk) => tk.toLowerCase() !== 'github');
-    if (!allowed.length) return [];
-    const limit = opts.limit ?? 8;
     const words = query.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOP.has(w));
     const stem = (w: string) => w.replace(/(ies|es|s)$/, '');
-    const ranked = (
+    return (
       await Promise.all(allowed.map((tk) => this.index(tk).then((list) => list.map((t) => ({ ...t, tk })), () => [])))
     )
       .flat()
-      .filter((t) => t.readOnly || opts.write.includes(t.tk.toLowerCase()))
+      .filter(keep)
       .map((t) => ({ t, score: words.reduce((n, w) => n + (t.text.includes(stem(w)) ? (t.slug.toLowerCase().includes(stem(w)) ? 3 : 1) : 0), 0) + (t.important ? 0.5 : 0) }))
       .filter((x) => x.score >= 1)
       .sort((a, b) => b.score - a.score)
-      .slice(0, limit);
-    const specs = await Promise.all(ranked.map(({ t }) => this.tool(t.slug, t.tk)));
-    return specs.filter((s): s is ToolSpec => !!s);
+      .slice(0, limit)
+      .map(({ t }) => t);
   }
 
   /** One tool by slug (cached): to check it before running it. */

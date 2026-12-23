@@ -110,6 +110,12 @@ export async function appsOf(composio: Composio | undefined, agent: AgentRecord)
   }
 }
 
+/** What a find_tools call searches for: `queries` (at most 5), else its one `query`. */
+export function searchQueries(args: Record<string, unknown>): string[] {
+  const queries = Array.isArray(args.queries) ? args.queries.filter((q): q is string => typeof q === 'string' && !!q.trim()).slice(0, 5) : [];
+  return queries.length ? queries : [String(args.query ?? '')];
+}
+
 /**
  * find_tools or run_tool: find tools in its apps, or run one of them as its owner (a write only in an app it has Write on). With
  * `credits`, a run that works costs `payer` (defaults to `owner`) 0.1 credit, and none runs once that plan is spent.
@@ -132,8 +138,7 @@ export async function useAppTool(
     const app = wanted ? apps.find((a) => a === wanted) : undefined;
     if (args.app && !app) return { ok: false, error: `You can't use ${String(args.app)}. Your apps: ${apps.join(', ')}` };
     // One search, or several at once (each its own search; one list, each tool once).
-    const queries = Array.isArray(args.queries) ? args.queries.filter((q): q is string => typeof q === 'string' && !!q.trim()).slice(0, 5) : [];
-    const found = await Promise.all((queries.length ? queries : [String(args.query ?? '')]).map((q) => composio.findTools(app ? [app] : apps, q, { write })));
+    const found = await Promise.all(searchQueries(args).map((q) => composio.findTools(app ? [app] : apps, q, { write })));
     const tools = [...new Map(found.flat().map((t) => [t.slug, t])).values()];
     return { ok: true, tools: tools.map((t) => ({ tool: t.slug, app: t.toolkit, does: t.description, arguments: t.parameters, ...(t.readOnly ? {} : { writes: true }) })) };
   }

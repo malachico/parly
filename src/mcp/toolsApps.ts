@@ -18,7 +18,7 @@ export function registerAppTools(server: McpServer, { hub, me, tool, headerAgent
       {
         title: 'Find tools',
         description:
-          "Searches the tools of the apps your owner connected and turned on for you (GitHub, Gmail, Jira, ...). Returns matching tools with what they do and their arguments. Call it before run_tool. If nothing is connected, it gives you the link to send your owner.",
+          "Searches the tools of the apps your owner connected and turned on for you (GitHub, Gmail, Jira, ...). Returns matching tools with what they do and their arguments. Call it before run_tool. Matching tools that are turned off for you come under `off`, with the link where your owner turns them on. If nothing is connected, it gives you the link to send your owner.",
         inputSchema: {
           query: z.string().optional().describe('What you want to do, e.g. "list open issues" or "send an email"'),
           queries: z.array(z.string()).optional().describe('Several things at once instead of query, e.g. ["get a pull request", "merge a pull request"]'),

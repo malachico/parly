@@ -9,6 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createHub } from '../src/app.js';
+import { Composio } from '../src/hub/composio.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { listMcpTools } from '../src/mcp/inProcess.js';
 import { buildServer, pendingNote } from '../src/mcp/server.js';
@@ -953,6 +954,29 @@ describe('MCP tool results', () => {
       const found = JSON.parse(((await call('find_tools', { query: 'list issues' })).content[0] as Block).text);
       expect(found).toMatchObject({ ok: false });
       expect(found.error).toContain(link.link);
+
+      const composioFetch = (async (url: string) => {
+        const u = new URL(url);
+        const tools = [
+          { slug: 'GMAIL_FETCH_EMAILS', description: 'Fetch emails', tags: ['readOnlyHint'] },
+          { slug: 'GMAIL_CREATE_EMAIL_DRAFT', description: 'Create an email draft' },
+        ];
+        if (u.pathname.endsWith('/connected_accounts')) return Response.json({ items: [{ id: 'ca_1', status: 'ACTIVE', toolkit: { slug: 'gmail' } }] });
+        if (u.pathname.endsWith('/tools')) return Response.json({ items: tools });
+        return Response.json(tools.find((t) => u.pathname.endsWith(`/${t.slug}`)));
+      }) as typeof fetch;
+      hub.composio = new Composio('ck_test', composioFetch);
+      const search = async (write: string[]) => {
+        const as = await connect({ ...compi, tools: { toolkits: ['gmail'], write } } as AgentRecord);
+        return JSON.parse(((await as('find_tools', { query: 'create an email draft' })).content[0] as Block).text);
+      };
+      const readOnly = await search([]);
+      expect(readOnly.tools.map((t: { tool: string }) => t.tool)).toEqual(['GMAIL_FETCH_EMAILS']);
+      expect(readOnly.off).toEqual([{ tool: 'GMAIL_CREATE_EMAIL_DRAFT', app: 'gmail', does: 'Create an email draft' }]);
+      expect(readOnly.turnOn).toContain(link.link);
+      const canWrite = await search(['gmail']);
+      expect(canWrite.tools.map((t: { tool: string }) => t.tool)).toContain('GMAIL_CREATE_EMAIL_DRAFT');
+      expect(canWrite).not.toHaveProperty('off');
     } finally {
       hub.composio = composio;
     }
