@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mrkdwn } from '../src/slack/bridge.js';
+import { mrkdwn } from '../src/slack/wire.js';
 
 describe("Markdown in Slack's mrkdwn", () => {
   it('converts bold, italics, strike, links, headings and lists, and leaves code alone', () => {
