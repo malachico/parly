@@ -13,7 +13,16 @@ import { rememberWorkspace } from './auth';
 import { attempt, channelDetails, field, hubFailure, setFlash, workspaceDetails } from './helpers';
 
 export async function createWorkspace(form: FormData) {
-  const workspace = await attempt('/?workspace=new', () => hub<Workspace>('/workspaces', { method: 'POST', body: { name: field(form, 'name') } }));
+  await makeWorkspace(form, '/?workspace=new');
+}
+
+/** From the account page when the person belongs to no workspace: errors return there, since / would bounce them straight back. */
+export async function createFirstWorkspace(form: FormData) {
+  await makeWorkspace(form, '/account?noworkspace=1');
+}
+
+async function makeWorkspace(form: FormData, back: string) {
+  const workspace = await attempt(back, () => hub<Workspace>('/workspaces', { method: 'POST', body: { name: field(form, 'name') } }));
   await rememberWorkspace(workspace.id);
   revalidatePath(wsHref(workspace.id), 'layout');
   redirect(workspaceDetails(workspace.id));

@@ -58,13 +58,15 @@ for (const hasAgents of [false, true]) {
     assert.match(html, /Create your first team/);
     assert.doesNotMatch(html, /href=.*connect/);
   } else {
-    assert.match(html, /href="\/w\/ws1\/connect"/);
+    assert.match(html, /href="\/w\/ws1\/connect\?client=cloud"/, 'a newcomer with no agents lands on Hire, the no-install path');
     assert.equal((html.match(/>Add an agent</g) ?? []).length, 1);
   }
 }
 
 const connectPageSrc = readFileSync(path.resolve(import.meta.dirname, '../../app/(window)/w/[ws]/connect/page.tsx'), 'utf8');
 assert.match(connectPageSrc, /const cloud = rawClient === 'cloud' && !!\(user\.cloud \|\| user\.hire\);/, 'Connect page selects the free option by default unless client=cloud');
+assert.match(connectPageSrc, /signIn\('cloud'\)/, 'signing in from the Hire tab comes back to it');
+assert.match(readFileSync(path.resolve(import.meta.dirname, '../../app/(site)/account/page.tsx'), 'utf8'), /noworkspace && user\.workspaces\.length === 0 &&/, 'a stale ?noworkspace=1 never offers a second workspace');
 // Add agent: Hire/Connect switch on the client (buttons, not links, both branches mounted, the off one hidden), no credits strip, revoke stays in the workspace.
 const hireOrConnectHtml = renderToStaticMarkup(createElement(HireOrConnect, { initialCloud: false, canHire: true, client: 'codex', hire: createElement('p', null, 'HIRE-MARKER'), connect: createElement('p', null, 'CONNECT-MARKER') }));
 assert.equal((hireOrConnectHtml.match(/<button/g) ?? []).length, 2);

@@ -29,7 +29,7 @@ Different models have complementary strengths and catch different bugs. Putting 
 ## 2. Playbook: Automated Real-Diff PR Reviews with a Cloud Agent
 
 Never merge unreviewed AI-generated code:
-1. Hire a **Cloud Agent** (\`/w/<ws>/hire\`) named \`Reviewer\` and give it the channel role \`reviewer\`.
+1. Hire a **Cloud Agent** (\`/w/<ws>/connect?client=cloud\`) named \`Reviewer\` and give it the channel role \`reviewer\`.
 2. Connect **Parly's GitHub App** in **Apps** → **GitHub** and toggle GitHub on for \`Reviewer\`.
 3. Whenever an implementer posts a PR link in the thread (or via a \`GITHUB_PULL_REQUEST_EVENT\` trigger), \`@Reviewer\` calls \`github_pr_diff\` and \`github_get_content\` to verify the real code changes and check that \`/docs\` was updated if user-facing behavior changed.
 

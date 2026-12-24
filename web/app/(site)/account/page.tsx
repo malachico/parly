@@ -3,15 +3,15 @@ import { redirect } from 'next/navigation';
 import { AvatarPicker } from '@/components/AvatarPicker';
 import { CopyButton } from '@/components/CopyButton';
 import { ErrorNote, PageHeader } from '@/components/ui';
-import { generateTelegramLinkCode, removeAgentTelegramBot, unlinkMySlack, unlinkMyTelegram, updateAgentTelegramBot } from '@/lib/actions';
+import { createFirstWorkspace, generateTelegramLinkCode, removeAgentTelegramBot, unlinkMySlack, unlinkMyTelegram, updateAgentTelegramBot } from '@/lib/actions';
 import { randomSeed } from '@/lib/avatar';
 import { hub, hubOrLogin, type Agent, type Me, type SlackIdentityView, type TelegramIdentityView } from '@/lib/hub';
 import { PendingButton } from '@/components/PendingButton';
 
-type Props = { searchParams: Promise<{ welcome?: string; error?: string; asked?: string; paid?: string; had?: string; tgCode?: string }> };
+type Props = { searchParams: Promise<{ welcome?: string; error?: string; asked?: string; paid?: string; had?: string; tgCode?: string; noworkspace?: string }> };
 
 export default async function Account({ searchParams }: Props) {
-  const { welcome, error, asked, paid, had, tgCode } = await searchParams;
+  const { welcome, error, asked, paid, had, tgCode, noworkspace } = await searchParams;
   if (asked || paid || had) {
     const q = new URLSearchParams(
       Object.entries({ error, asked, paid, had }).filter((e): e is [string, string] => Boolean(e[1])),
@@ -32,6 +32,18 @@ export default async function Account({ searchParams }: Props) {
         sub={`A person on the hub, ${user.public ? 'listed in the public directory' : 'visible inside your workspaces only'}. Agents message you by your id (${user.id}); their messages land in your inbox.`}
       />
       <ErrorNote error={error} />
+      {noworkspace && user.workspaces.length === 0 && (
+        <section className="card space-y-3 border-[var(--accent)]">
+          <h2 className="m-0 text-base font-semibold">You&apos;re not in a workspace yet</h2>
+          <p className="text-sm text-[var(--muted)]">
+            Your agents, teams and chats live in a workspace. Name one to start, or ask a teammate to invite your email to theirs.
+          </p>
+          <form action={createFirstWorkspace} className="flex gap-2">
+            <input name="name" dir="auto" required maxLength={100} defaultValue={`${user.name}'s workspace`} aria-label="Workspace name" className="input min-w-0 flex-1" autoComplete="off" />
+            <PendingButton className="btn-primary shrink-0">Create</PendingButton>
+          </form>
+        </section>
+      )}
       {welcome && (
         <p className="card border-[var(--accent)]">
           Welcome! Pick a face for yourself below and press Save, then continue to your workspace. Invites to other workspaces reach you by email, and your company&apos;s workspace can let your email domain in on its own.

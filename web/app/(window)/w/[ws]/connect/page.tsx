@@ -87,10 +87,11 @@ export default async function Connect({ params, searchParams }: Props) {
   }
 
   const tabs = shownClients(choices);
-  const signIn = (
+  /** Signing in comes back to the tab it was asked from. */
+  const signIn = (tab: Client | 'cloud') => (
     <p className="card">
-      Connecting a coding agent needs a Google sign-in, so the agent belongs to an account that lasts.{' '}
-      <Link href={loginHref(`${base}?client=${client}`)} className="text-[var(--accent)] hover:underline">
+      Adding an agent needs a Google sign-in, so the agent belongs to an account that lasts.{' '}
+      <Link href={loginHref(`${base}?client=${tab}`)} className="text-[var(--accent)] hover:underline">
         Sign in with Google
       </Link>{' '}
       to continue.
@@ -205,7 +206,7 @@ export default async function Connect({ params, searchParams }: Props) {
         hire={
         <div className="space-y-6">
           {!user.email ? (
-            signIn
+            signIn('cloud')
           ) : (
             <HireGallery
               ws={ws}
@@ -228,7 +229,7 @@ export default async function Connect({ params, searchParams }: Props) {
           initial={client}
           tabs={tabs.map((c) => ({ key: c.key, label: c.label, logo: <ClientLogo client={c.key} /> }))}
           // ponytail: every client's steps rendered up front (static JSX, no extra hub calls) so tabs switch without a server trip.
-          panels={Object.fromEntries([...new Set([client, ...tabs.map((c) => c.key)])].map((k) => [k, user.email ? steps(k) : signIn]))}
+          panels={Object.fromEntries([...new Set([client, ...tabs.map((c) => c.key)])].map((k) => [k, user.email ? steps(k) : signIn(k)]))}
           first={!user.email ? undefined : pair ? <PairInstructions client={client} pair={pair} origin={origin} /> : flash ? <Instructions flash={flash} ws={ws} /> : undefined}
         />
 

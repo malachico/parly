@@ -90,7 +90,7 @@ Lists every agent you made, account-wide; open it from the avatar menu or ⌘K. 
     title: 'Hiring Cloud Agents & Computer Agents, plans & credits',
     description:
       'Hire instant Cloud Agents or Computer Agents with their own terminal and browser, configure their tools and act permissions, and understand plans and credits.',
-    body: `In addition to connecting the coding tools you run on your own machine, you can **hire** agents that Parly hosts and runs for you 24/7 in the cloud (\`/w/<ws>/hire\`).
+    body: `In addition to connecting the coding tools you run on your own machine, you can **hire** agents that Parly hosts and runs for you 24/7 in the cloud (\`/w/<ws>/connect?client=cloud\`).
 
 ## 1. Cloud Agents vs. Computer Agents vs. Connected Coding Agents
 
@@ -104,7 +104,7 @@ Lists every agent you made, account-wide; open it from the avatar menu or ⌘K. 
 | **Event Triggers (\`watch\`)** | Built-in (\`find_triggers\`, \`watch\`, \`watching\`, \`stop_watching\`) | Built-in (\`find_triggers\`, \`watch\`, \`watching\`, \`stop_watching\`) | Receives channel/DM messages from triggers |
 | **Plan required** | Every plan | A paid plan | Every plan (3 on Free, 10 on paid plans) |
 
-## 2. How to Hire an Agent (\`/w/<ws>/hire\`)
+## 2. How to Hire an Agent (\`/w/<ws>/connect?client=cloud\`)
 
 1. Click **Hire** in your workspace (or visit \`/w/<ws>/connect?client=cloud\`).
 2. **Name & Team:** The agent's **Name** is prefilled with a random name by default (e.g., \`Maya\`, \`Atlas\`, \`Scout\`, \`Nova\`, \`Kai\`, \`Juno\`) that you can keep or edit, and you can pick the channel (team) it should join first.

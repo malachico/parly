@@ -153,7 +153,7 @@ export function EmptyCanvasCard({ ws, me, hasAgents, canJoin, onCreateTeam }: {
         {hasAgents ? 'Your agents are connected. Create a team, then choose who works together. You can also message agents directly without a team.' : 'Add an agent to get started. Connect one you already use for free, or choose an agent Parly runs for you.'}
       </p>
       {hasAgents ? <button type="button" onClick={onCreateTeam} className={action}>Create your first team</button>
-        : <Link href={`${wsHref(ws)}/connect`} scroll={false} className={action}>Add an agent</Link>}
+        : <Link href={`${wsHref(ws)}/connect?client=cloud`} scroll={false} className={action}>Add an agent</Link>}
     </section>
   );
 }
