@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Avatar, type People } from '@/components/Avatar';
+import { Avatar, whoOf, type People } from '@/components/Avatar';
 import { Dialog } from '@/components/Modal';
 import { threadSchedules } from '@/lib/actions';
 import type { Schedule } from '@/lib/hub';
@@ -43,7 +43,7 @@ export function ThreadNextSchedule({ ws, conversationKey, channelId, postId, sch
             return (
               <li key={x.id}>
                 <Link href={manage(x)} onClick={() => setOpen(false)} className="flex gap-2.5 rounded-xl p-2 hover:bg-[var(--subtle)]">
-                  <Avatar who={people[who] ?? { id: who }} className="size-6 shrink-0" presence={false} />
+                  <Avatar who={whoOf(people, who)} className="size-6 shrink-0" presence={false} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-xs text-[var(--muted)]">{`⏰ ${when(x)}${repeat ? ` · ${repeat}` : ''}`}</span>
                     <span className="line-clamp-3 text-sm break-words">{x.text}</span>

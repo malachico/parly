@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { QuotePreview, QuoteReplyTarget } from '@/components/MessageQuote';
 import { memo } from 'react';
-import { Avatar, type AvatarOf, type People } from '@/components/Avatar';
+import { Avatar, whoOf, type People } from '@/components/Avatar';
 import { ActivityRow, ThreadRowActivity } from '@/components/ActivityBar';
 import { Clamp } from '@/components/Clamp';
 import { ImagePreview } from '@/components/ImagePreview';
@@ -23,12 +23,8 @@ import { plural } from '@/lib/plural';
 /** A stable default, so memoized rows don't see a new `people` every render. */
 const NO_PEOPLE: People = {};
 
-const whoOf = (people: People, id: string): AvatarOf => people[id] ?? { id };
-
 /** A thread's replies at a glance: how many, the last one's time, the last few people (ids, latest first). */
 type ThreadSummary = { count: number; lastAt: string; people: string[]; unread?: number; done?: boolean; doneAt?: string; doneBy?: string };
-
-/** Two messages from one sender this close together share one name and avatar, like Slack. */
 
 /**
  * A conversation's messages, oldest first. In a channel each post links to its thread (with a summary of its

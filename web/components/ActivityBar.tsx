@@ -2,13 +2,11 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { Avatar, type AvatarOf, type People } from '@/components/Avatar';
+import { Avatar, whoOf, type AvatarOf, type People } from '@/components/Avatar';
 import { activityShows, formatActivityLine, nextActivityTick, type ActivityTone } from '@/lib/activityLine';
 import type { ActivityItem } from '@/lib/hub';
 import { useLiveDownSince } from '@/lib/live';
 import { agentHref, dmHref } from '@/lib/routes';
-
-const whoOf = (people: People, id: string): AvatarOf => people[id] ?? { id };
 
 type Props = { items?: ActivityItem[]; people?: People; hrefBase?: string; ws?: string };
 

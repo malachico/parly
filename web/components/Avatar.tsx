@@ -43,6 +43,8 @@ export const toPerson = (a: AvatarOf & { name: string }, hint?: string) => ({
 /** Avatars by agent id, for a page's messages and rows; anyone missing is drawn from their id. */
 export type People = Record<string, AvatarOf>;
 
+export const whoOf = (people: People, id: string): AvatarOf => people[id] ?? { id };
+
 /**
  * An agent's generated avatar, in the hand-drawn style of the logo: a round face for people, a little
  * creature like the login crew for bots. Size it with a class (`size-9`). `halo` paints a ring of
