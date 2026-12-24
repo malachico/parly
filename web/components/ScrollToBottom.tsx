@@ -1,10 +1,9 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { IconButton } from '@/components/IconButton';
-
-const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+import { useIsoLayoutEffect } from '@/lib/useIsoLayoutEffect';
 
 /** Distance from the bottom to restore after older messages load above, per scroll box (see LoadOlder). */
 const keep: Record<string, number> = {};

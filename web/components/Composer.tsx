@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { Avatar, type AvatarOf } from '@/components/Avatar';
@@ -12,8 +12,7 @@ import { sendInConversation } from '@/lib/actions';
 import type { MessageView } from '@/lib/hub';
 import { formatSize } from '@/lib/labels';
 import { useLiveMessages } from '@/lib/live';
-
-const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+import { useIsoLayoutEffect } from '@/lib/useIsoLayoutEffect';
 
 type RenderedMessageRef = Pick<MessageView, 'id' | 'seq' | 'fromId' | 'text' | 'replyTo'>;
 
