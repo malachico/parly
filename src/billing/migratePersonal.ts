@@ -1,4 +1,5 @@
 import { COLLECTIONS, type Database, type DocumentReference, FieldValue, type Query } from '../db/types.js';
+import { csvOf } from '../lib/csv.js';
 import type { BillingRecord } from '../lib/plans.js';
 import type { AgentRecord, WorkspaceRecord } from '../registry/types.js';
 
@@ -142,11 +143,7 @@ export async function migratePersonalCredits(db: Database, opts: { apply?: boole
 const CSV_COLUMNS = ['personId', 'plan', 'extraMicros', 'paddleSubscriptionId', 'status', 'target', 'heldReason', 'repointedTopups', 'flagged'] as const;
 
 export function migrationCsv(rows: MigrationRow[]): string {
-  const cell = (v: unknown) => {
-    const s = v == null ? '' : String(v);
-    return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-  };
-  return [CSV_COLUMNS.join(','), ...rows.map((r) => CSV_COLUMNS.map((c) => cell(r[c])).join(','))].join('\n');
+  return csvOf(CSV_COLUMNS, rows);
 }
 
 export function migrationTotals(rows: MigrationRow[]) {

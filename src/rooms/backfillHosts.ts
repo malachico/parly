@@ -1,5 +1,6 @@
 import type { AppRecord } from '../apps/apps.js';
 import { COLLECTIONS, type Database, type DocumentReference, type Transaction } from '../db/types.js';
+import { csvOf } from '../lib/csv.js';
 import type { AgentRecord, RoomInfo, WorkspaceRecord } from '../registry/types.js';
 
 const APPS = 'apps';
@@ -121,11 +122,7 @@ export async function backfillRoomHosts(db: Database, opts: { apply?: boolean } 
 const CSV_COLUMNS = ['roomWsId', 'kind', 'openerId', 'billWsId', 'outcome'] as const;
 
 export function backfillCsv(rows: BackfillRow[]): string {
-  const cell = (v: unknown) => {
-    const s = v == null ? '' : String(v);
-    return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-  };
-  return [CSV_COLUMNS.join(','), ...rows.map((r) => CSV_COLUMNS.map((c) => cell(r[c])).join(','))].join('\n');
+  return csvOf(CSV_COLUMNS, rows);
 }
 
 export function backfillTotals(rows: BackfillRow[]) {
