@@ -8,7 +8,7 @@ import { canBill } from '../rooms/rooms.js';
 import type { MessageDoc } from '../chat/chat.js';
 import { describe, type ScheduleRecord } from '../hub/schedules.js';
 import type { WebhookRecord } from '../hub/webhooks.js';
-import { textOf } from '../lib/wire.js';
+import { str, textOf } from '../lib/wire.js';
 import { agentOf, delegationOf } from '../lib/auth.js';
 import { botThenOwner, managementActor, recordDelegated } from '../hub/managementActor.js';
 
@@ -165,9 +165,7 @@ async function hostedRooms(hub: HubService, me: AgentRecord, mine: WorkspaceReco
   });
 }
 
-export function str(v: unknown): string | undefined {
-  return typeof v === 'string' && v !== '' ? v : undefined;
-}
+export { str };
 
 /** The most messages one page returns; the web app grows its page up to the same number. */
 const PAGE_MAX = 1000;

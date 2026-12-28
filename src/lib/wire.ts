@@ -90,3 +90,7 @@ export function textWithFiles(message: Pick<WireMessage, 'parts'> | undefined): 
 export function nowIso(): string {
   return new Date().toISOString();
 }
+
+export function str(v: unknown): string | undefined {
+  return typeof v === 'string' && v !== '' ? v : undefined;
+}

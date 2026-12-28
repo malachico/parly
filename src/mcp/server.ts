@@ -9,6 +9,7 @@ import { agentOf, delegationOf, ipOf, type Delegation } from '../lib/auth.js';
 import { botThenOwner, managementActor, recordDelegated } from '../hub/managementActor.js';
 import { HubError } from '../lib/errors.js';
 import { BoundedMap } from '../lib/boundedMap.js';
+import { str } from '../lib/wire.js';
 import { onChange } from '../chat/notifier.js';
 import { DECISIONS_NOTE, PUBLIC_NOTE } from '../lib/present.js';
 
@@ -279,7 +280,6 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
     const activity = hub.chat.activity;
     if (!activity || !headerAgent || turn || headerAgent.cloud || NO_SIGNAL.has(name)) return;
     const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
-    const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
     void activity
       .toolCall(headerAgent.id, { conversation: str(a.conversation), channel: str(a.channel), thread: str(a.thread) }, toolLabel(name, a, headerAgent.tools?.toolkits ?? []))
       .catch(() => {});
@@ -291,7 +291,6 @@ export function buildServer(hub: HubService, headerAgent: AgentRecord | undefine
   const logAction = (name: string, args: unknown, ok: boolean, ms: number): void => {
     if (!headerAgent?.ownerId) return;
     const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
-    const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
     const app = name === 'run_tool';
     void hub.agentActions
       .record({

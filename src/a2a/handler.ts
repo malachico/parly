@@ -22,7 +22,7 @@ import type { A2ARequestHandler, ServerCallContext, User } from '@a2a-js/sdk/ser
 import type { MessageDoc } from '../chat/chat.js';
 import type { HubService } from '../hub/hubService.js';
 import { HubError } from '../lib/errors.js';
-import type { WireMessage, WireTask } from '../lib/wire.js';
+import { str, type WireMessage, type WireTask } from '../lib/wire.js';
 import type { AgentRecord } from '../registry/types.js';
 
 /** A2A `User` carrying the authenticated hub agent. */
@@ -59,7 +59,6 @@ export class HubRequestHandler implements A2ARequestHandler {
     if (!params.message) throw new RequestMalformedError('message is required');
     const message = Message.toJSON(params.message) as WireMessage;
     const routing = { ...params.metadata, ...message.metadata };
-    const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
     return run(async () => {
       // A message on a task (a message you can read) answers it; a channel post or a direct message otherwise.
       const sent = await this.hub.send(
