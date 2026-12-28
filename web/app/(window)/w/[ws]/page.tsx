@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { EscClose } from '@/components/EscClose';
 import { WorkspacePanel } from '@/components/WorkspacePanel';
+import { addableAgents } from '@/lib/addableAgents';
 import { hub, meOrLogin, type Agent, type WorkspaceBillingView, type Invite, type WorkspaceSlackStatus, type WorkspaceTelegramStatus } from '@/lib/hub';
 import { roomHomeHref, wsHref } from '@/lib/routes';
 
@@ -35,8 +36,8 @@ export default async function WorkspaceHome({ params, searchParams }: Props) {
     cookies(),
     seatBilling ? hub<WorkspaceBillingView>(`/workspaces/${encodeURIComponent(ws)}/billing`).catch(() => undefined) : undefined,
   ]);
-  // ponytail: every bot I can see, in one <select>; a search box when the public directory gets long
-  const candidates = visible.filter((a) => a.kind !== 'human' && !a.archived && !a.workspaces.includes(ws));
+  // ponytail: one <select>; a search box when the public directory gets long
+  const candidates = addableAgents(visible, me.id, ws);
   const hasOtherWorkspace = me.workspaces.some((w) => w.id !== ws && !w.archived && !w.room);
   return (
     <>

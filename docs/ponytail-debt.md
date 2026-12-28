@@ -454,7 +454,7 @@ the total is derived, not written down, so two PRs can change this file without 
 
 ## `web/app/(window)/w/[ws]/page.tsx`
 
-- every bot I can see, in one <select>; a search box when the public directory gets long
+- one <select>; a search box when the public directory gets long
 
 ## `web/app/(window)/w/[ws]/triggers/[id]/page.tsx`
 
