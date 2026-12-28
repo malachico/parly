@@ -3,6 +3,7 @@ import type { HubService } from '../hub/hubService.js';
 import { HubError } from '../lib/errors.js';
 import { textOf } from '../lib/wire.js';
 import type { RoomInfo, RoomSide, WorkspaceRecord } from '../registry/types.js';
+import { isPrivateHost } from '../registry/registry.js';
 import { CARD_MAX } from '../apps/appAgents.js';
 import { costMicros } from '../lib/llmCost.js';
 import { markedUpMicros } from '../billing/store.js';
@@ -12,6 +13,9 @@ import { json, str } from './helpers.js';
 const KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const INSTRUCTIONS_MAX = 8000;
 const METADATA_MAX = 20;
+const CONTINUE_MAX = 1000;
+const SITES_MAX = 20;
+const HOST = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 
 /** An app's room, or 404: another app's room (or a person's) is never there for it. */
 async function roomOf(hub: HubService, appId: string, id: string): Promise<{ workspace: WorkspaceRecord; room: RoomInfo }> {
@@ -24,6 +28,16 @@ function sideOf(room: RoomInfo, ref: string): RoomSide {
   const side = room.sides.find((s) => s.ref === ref);
   if (!side) throw new HubError('not_found', `No side ${ref} in this room`);
   return side;
+}
+
+/** The hosts a room's agents may open pages on: exact public names, no scheme, port or path. */
+function sitesOf(raw: unknown): string[] | undefined {
+  if (raw === undefined) return undefined;
+  const sites = Array.isArray(raw) ? raw.map((s) => (typeof s === 'string' ? s.trim().toLowerCase() : '')) : [];
+  if (!sites.length || sites.length > SITES_MAX || sites.some((s) => s.length > 253 || !HOST.test(s) || isPrivateHost(s))) {
+    throw new HubError('invalid', `sites: 1-${SITES_MAX} public host names, e.g. "www.example.com"`);
+  }
+  return [...new Set(sites)];
 }
 
 function metadataOf(raw: unknown): Record<string, string> | undefined {
@@ -53,6 +67,7 @@ export function v1RoomRoutes(router: Router, hub: HubService) {
       ...(v.doc
         ? { document: { version: v.doc.version, text: v.doc.text, approvals: Object.fromEntries(Object.entries(v.doc.approvals).filter(([, a]) => a.version === v.doc!.version).map(([side, a]) => [refOf(side), { version: a.version, at: a.at }])) } }
         : {}),
+      ...(v.done ? { done: { ...(v.done.summary ? { summary: v.done.summary } : {}), at: v.done.at } } : {}),
       // One decision waits at a time; its id is the side it waits on.
       pending: v.waiting ? [{ decisionId: refOf(v.waiting.side), sideRef: refOf(v.waiting.side), question: v.waiting.question, options: v.waiting.options }] : [],
       ...(room.metadata ? { metadata: room.metadata } : {}),
@@ -118,11 +133,12 @@ export function v1RoomRoutes(router: Router, hub: HubService) {
     return { results: ranked.slice(0, limit).map((r) => ({ key: r.key, name: byKey.get(r.key)!.name, card: byKey.get(r.key)!.card, score: r.score, why: r.why })) };
   }));
 
-  /** `{goal, sides: [{ref, name, brief, agent}] (two), metadata?}` → `{id, status}`: the talks start right away. */
+  /** `{goal, sides: [{ref, name, brief, agent}] (two), metadata?, companyDetails?, sites?}` → `{id, status}`: the talks start right away. */
   router.post('/rooms', write, json(async (req, res) => {
     const app = (await hub.apps.get(appOf(req).id))!;
     const body = (req.body ?? {}) as Record<string, unknown>;
     if (!Array.isArray(body.sides)) throw new HubError('invalid', 'sides: two sides');
+    if (body.companyDetails !== undefined && typeof body.companyDetails !== 'boolean') throw new HubError('invalid', 'companyDetails: true or false');
     const sides = [];
     for (const s of body.sides as Record<string, unknown>[]) {
       const agentKey = str(s?.agent) ?? '';
@@ -134,7 +150,7 @@ export function v1RoomRoutes(router: Router, hub: HubService) {
     }
     const owner = await hub.registry.get(app.createdBy);
     if (!owner || owner.archived) throw new HubError('unavailable', "This app's maker no longer has a Parly account");
-    const { workspace, room } = await hub.rooms.openForApp(owner, app.id, { goal: str(body.goal) ?? '', sides, metadata: metadataOf(body.metadata) });
+    const { workspace, room } = await hub.rooms.openForApp(owner, app.id, { goal: str(body.goal) ?? '', sides, metadata: metadataOf(body.metadata), companyDetails: body.companyDetails === true, sites: sitesOf(body.sites) });
     await hub.talks.start(workspace.id).catch((err) => console.error('app room talks not started', err));
     res.status(201);
     return { id: workspace.id, status: room.closed ? 'closed' : 'talking' };
@@ -179,6 +195,15 @@ export function v1RoomRoutes(router: Router, hub: HubService) {
     const { workspace, room } = await roomOf(hub, appOf(req).id, String(req.params.id));
     const side = sideOf(room, String(req.params.decisionId));
     await hub.talks.decideSide(workspace.id, side, str((req.body ?? {}).choice) ?? '');
+    return { ok: true };
+  }));
+
+  /** `{message?}`: the agents go on after they stopped or said they're done; both sides see the message. */
+  router.post('/rooms/:id/continue', write, json(async (req) => {
+    const { workspace, room } = await roomOf(hub, appOf(req).id, String(req.params.id));
+    const { message } = (req.body ?? {}) as { message?: unknown };
+    if (message !== undefined && (typeof message !== 'string' || message.length > CONTINUE_MAX)) throw new HubError('invalid', `message: up to ${CONTINUE_MAX} characters`);
+    await hub.talks.continueForApp(workspace.id, room, message?.trim());
     return { ok: true };
   }));
 

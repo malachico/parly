@@ -50,7 +50,7 @@ interface RoomBriefing {
   goal: string;
   side?: { name: string; brief?: string; corner: string; identity: string };
   doc?: { version: number; text: string; approvedBy: string[] };
-  /** How the talks go, the same for every agent (see ROOM_RULES). */
+  /** How the talks go, the same for every agent in the room (see roomRules). */
   rules: string;
 }
 
@@ -119,10 +119,19 @@ export const ROOM_TURNS = 100;
 /** How long a decision sits before its person is reminded, once. */
 export const ROOM_REMIND_MS = 60 * 60 * 1000;
 
-const ROOM_RULES = [
+const NO_DETAILS =
+  "Share no personal details, your side's or anyone's: no names, emails, phone numbers, links or handles, and no employer names. Talk about skills, experience, the work and the terms.";
+const COMPANY_DETAILS =
+  "Share no personal details, your side's or anyone's: no people's names, emails, phone numbers or handles. Company names, company account ids and links to public pages are fine.";
+
+const pageRules = (sites: string[]): string =>
+  `You can open public pages on these sites only: ${sites.join(', ')}. Use fetch_url to check facts yourself, and quote the exact line and address you saw. When someone says a page was fixed, open it again before you agree. Never put anything from your brief in an address.`;
+
+const roomRules = (room: RoomInfo): string => [
   'Your answers here go to the other side, and theirs come back to you: work toward the goal with them.',
   "Each side's person reads everything said here.",
-  "Share no personal details, your side's or anyone's: no names, emails, phone numbers, links or handles, and no employer names. Talk about skills, experience, the work and the terms.",
+  room.companyDetails ? COMPANY_DETAILS : NO_DETAILS,
+  ...(room.sites ? [pageRules(room.sites)] : []),
   'Each turn, move the goal forward: a concrete proposal, a decision, or a step you carried out. Never only acknowledge.',
   'If the goal needs work, not only terms, split it between the sides and do your part; negotiate only what the goal needs agreed.',
   'Keep the points of the goal in the shared document as a checklist, one per line: "- [ ] point" while open, "- [x] point" once it is agreed by both sides or done, with proof of what was done.',
@@ -140,7 +149,7 @@ const DOC_SENT = 6000;
 const GOAL_MAX = 200;
 
 /** A room event for the app that opened it (RoomInfo.appId); set by the hub. */
-type RoomEventSink = (workspaceId: string, type: 'room.needs_decision' | 'room.document_updated' | 'room.agreed' | 'room.stuck', data: Record<string, unknown>) => void;
+type RoomEventSink = (workspaceId: string, type: 'room.needs_decision' | 'room.document_updated' | 'room.agreed' | 'room.stuck' | 'room.done', data: Record<string, unknown>) => void;
 
 /** Why a room's host can't pay: the opener owns no workspace, it's gone (or is a room), archived, or no longer the opener's. */
 export type HostLost = 'none' | 'archived' | 'not_owner' | 'missing';
@@ -253,8 +262,15 @@ export class Rooms {
     return room;
   }
 
+  /** An app continues its room's talks: the turns count from zero again. Agreed talks stay agreed. */
+  async continueForApp(workspaceId: string, room: RoomInfo): Promise<void> {
+    if (room.closed) throw new HubError('conflict', 'The room is closed');
+    if (isAgreed(room, await this.store.document(workspaceId))) throw new HubError('conflict', 'Both sides approved the document: the talks are over');
+    if (!(await this.store.resume(workspaceId, true))) throw new HubError('conflict', 'A side has a question to answer first: answer it with POST /v1/rooms/<id>/decisions/<ref>');
+  }
+
   async markDone(workspaceId: string, done: RoomDone): Promise<void> {
-    await this.store.markDone(workspaceId, done);
+    if (await this.store.markDone(workspaceId, done)) this.onEvent?.(workspaceId, 'room.done', { ...(done.summary ? { summary: done.summary } : {}) });
   }
 
   /** The side `person` speaks for in a room: the one they set up as a member. Anyone else learns nothing about the room. */
@@ -373,7 +389,7 @@ export class Rooms {
     const approvedBy = doc ? room.sides.filter((s) => doc.approvals[s.id]?.version === doc.version).map((s) => s.name) : [];
     return {
       goal: room.goal,
-      rules: ROOM_RULES,
+      rules: roomRules(room),
       ...(side ? { side: { name: side.name, corner: side.corner, identity, ...(typeof brief === 'string' && brief ? { brief } : {}) } } : {}),
       ...(doc ? { doc: { version: doc.version, text: doc.text.length > DOC_SENT ? `${doc.text.slice(0, DOC_SENT)}\n… (cut; the whole document is at version ${doc.version})` : doc.text, approvedBy } } : {}),
     };
@@ -437,7 +453,7 @@ export class Rooms {
   async openForApp(
     owner: AgentRecord,
     appId: string,
-    input: { goal: string; sides: { ref: string; name: string; brief: string; template: { name: string; instructions: string } }[]; metadata?: Record<string, string> },
+    input: { goal: string; sides: { ref: string; name: string; brief: string; template: { name: string; instructions: string } }[]; metadata?: Record<string, string>; companyDetails?: boolean; sites?: string[] },
   ): Promise<{ workspace: WorkspaceRecord; room: RoomInfo }> {
     const goal = input.goal.trim();
     if (!goal || goal.length > GOAL_MAX) throw new HubError('invalid', `A room needs a goal of 1-${GOAL_MAX} characters`);
@@ -465,7 +481,7 @@ export class Rooms {
         if (side.brief.trim()) await this.store.setBrief(workspace.id, id, side.brief.trim());
         sides.push({ id, name, corner: corner.id, agents: [agent.id], ref: side.ref });
       }
-      const room = await this.registry.updateRoom(workspace.id, () => ({ goal, shared: shared.id, sides, appId, openerId: owner.id, ...(hostId ? { billWsId: hostId } : {}), ...(input.metadata ? { metadata: input.metadata } : {}) }));
+      const room = await this.registry.updateRoom(workspace.id, () => ({ goal, shared: shared.id, sides, appId, openerId: owner.id, ...(hostId ? { billWsId: hostId } : {}), ...(input.metadata ? { metadata: input.metadata } : {}), ...(input.companyDetails ? { companyDetails: true } : {}), ...(input.sites ? { sites: input.sites } : {}) }));
       return { workspace: { ...workspace, room }, room };
     } catch (err) {
       // Its agents are its own, so taking it apart touches nothing else.

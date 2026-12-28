@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { compact } from '../src/hub/cloudTools.js';
 import { fetchUrl, isShowcaseJudge } from '../src/hub/showcase.js';
 
 const JUDGE = 'judge-agent-id';
@@ -50,6 +51,69 @@ describe('fetch_url (SSRF-safe)', () => {
   it('refuses a non-text content type', async () => {
     const res = (await fetchUrl('https://example.com/bin', (async () => ok('\x00\x01', 'application/octet-stream')) as unknown as typeof fetch)) as { ok: boolean };
     expect(res.ok).toBe(false);
+  });
+
+  const page = (body: string) => (async () => ok(body, 'text/plain')) as unknown as typeof fetch;
+
+  it('opens only the listed sites, on every hop; a subdomain or port is another site', async () => {
+    const opened: string[] = [];
+    const mock = (async (input: string | URL) => {
+      opened.push(String(input));
+      return new Response('', { status: 301, headers: { location: 'https://other.example.com/ads.txt' } });
+    }) as unknown as typeof fetch;
+    const sites = ['example.com'];
+    for (const url of ['https://www.example.com/', 'https://example.com:8443/', 'https://example.com.evil.net/', 'https://example.com@evil.net/']) {
+      expect((await fetchUrl(url, mock, { sites })).ok, url).toBe(false);
+    }
+    expect(opened).toEqual([]);
+    const res = await fetchUrl('https://example.com/ads.txt', mock, { sites });
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('other.example.com');
+    expect(opened).toEqual(['https://example.com/ads.txt']);
+  });
+
+  it('the agent sees where a redirect ended, after compact', async () => {
+    const mock = (async (input: string | URL) =>
+      String(input).includes('www.') ? ok('x.com, 1, DIRECT', 'text/plain') : new Response('', { status: 301, headers: { location: 'https://www.example.com/ads.txt' } })) as unknown as typeof fetch;
+    const { data } = compact(await fetchUrl('https://example.com/ads.txt', mock), 0, true) as { data: Record<string, unknown> };
+    expect(data.address).toBe('https://www.example.com/ads.txt');
+    expect(data.redirected).toBe('https://example.com/ads.txt redirects to https://www.example.com/ads.txt');
+  });
+
+  it('find reaches past what a whole page shows, and a cut page says so', async () => {
+    const long = `${'filler.com, 1, RESELLER\n'.repeat(5000)}Exchange.com, 7782, DIRECT\n`;
+    const whole = (await fetchUrl('https://example.com/ads.txt', page(long))) as { data: { cut?: string; text: string } };
+    expect(whole.data.text).not.toContain('7782');
+    expect(whole.data.cut).toMatch(/Use find/);
+    const found = (await fetchUrl('https://example.com/ads.txt', page(long), { find: 'exchange.COM' })) as { data: { matches: unknown[] } };
+    expect(found.data.matches).toEqual([{ line: 4991, text: `${'filler.com, 1, RESELLER\n'.repeat(10)}Exchange.com, 7782, DIRECT\n` }]);
+    expect((await fetchUrl('https://example.com/ads.txt', page(long), { find: '4410' })).data).toMatchObject({ found: 0 });
+  });
+
+  it('find gives a piece of a minified file, and says when the file was not read to its end', async () => {
+    const json = `{"sellers":[${'{"seller_id":"1"},'.repeat(100)}{"seller_id":"7782","seller_type":"INTERMEDIARY"}${',{"seller_id":"1"}'.repeat(100)}]}`;
+    const { data } = (await fetchUrl('https://example.com/sellers.json', page(json), { find: '7782' })) as { data: { matches: { text: string }[] } };
+    expect(data.matches).toHaveLength(1);
+    expect(data.matches[0]!.text).toContain('INTERMEDIARY');
+    expect(data.matches[0]!.text.length).toBeLessThan(600);
+    const cut = (await fetchUrl('https://example.com/big', page('a'.repeat(5_200_000)), { find: '7782' })) as { data: { found: number; note?: string } };
+    expect(cut.data).toMatchObject({ found: 0, note: expect.stringMatching(/first 5 MB/) });
+    const deep = await fetchUrl('https://example.com/big', page(`${'a'.repeat(1_500_000)}7782`), { find: '7782' });
+    expect(deep.data).toMatchObject({ found: 1 });
+  });
+
+  it('find shows the whole record of a pretty-printed file, and says when matches are left out', async () => {
+    const seller = (id: number) => ({ seller_id: String(id), name: 'Some Media Company GmbH', domain: 'some-media-company.example', seller_type: id === 7782 ? 'INTERMEDIARY' : 'PUBLISHER' });
+    const json = JSON.stringify({ sellers: Array.from({ length: 1000 }, (_, i) => seller(7000 + i)) }, null, 2);
+    const one = (await fetchUrl('https://example.com/sellers.json', page(json), { find: '7782' })) as { data: { found: number; matches: { line: number; text: string }[] } };
+    expect(one.data.found).toBe(1);
+    expect(one.data.matches[0]!.text).toContain('"seller_type": "INTERMEDIARY"');
+    expect(json.split('\n').slice(one.data.matches[0]!.line - 1).join('\n').startsWith(one.data.matches[0]!.text)).toBe(true);
+
+    const many = await fetchUrl('https://example.com/sellers.json', page(json), { find: 'SELLER_ID' });
+    expect(many.data).toMatchObject({ more: expect.stringMatching(/^Only the first \d+ matches/) });
+    expect(JSON.stringify(many).length).toBeLessThan(24_000);
+    expect((await fetchUrl('https://example.com/a', page('a.b axb'), { find: 'a.b' })).data).toMatchObject({ found: 1 });
   });
 
   it('truncates a body over the size cap', async () => {

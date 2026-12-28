@@ -113,21 +113,25 @@ export class RoomStore {
     });
   }
 
-  /** Turns count from zero again; a waiting decision stays. */
-  async resume(workspaceId: string): Promise<void> {
+  /** Turns count from zero again; a waiting decision stays, or with `unlessWaiting` stops this. Returns whether it resumed. */
+  async resume(workspaceId: string, unlessWaiting = false): Promise<boolean> {
     const ref = this.stateRef(workspaceId);
-    await this.db.runTransaction(async (tx) => {
+    return this.db.runTransaction(async (tx) => {
       const state = (await tx.get(ref)).data() as RoomState | undefined;
+      if (state?.waiting && unlessWaiting) return false;
       if (state?.waiting) tx.set(ref, { turns: 0, docVersion: state.docVersion, waiting: state.waiting } satisfies RoomState);
       else tx.delete(ref);
+      return true;
     });
   }
 
-  async markDone(workspaceId: string, done: RoomDone): Promise<void> {
+  /** True when the talks weren't done yet. */
+  async markDone(workspaceId: string, done: RoomDone): Promise<boolean> {
     const ref = this.stateRef(workspaceId);
-    await this.db.runTransaction(async (tx) => {
+    return this.db.runTransaction(async (tx) => {
       const state = (await tx.get(ref)).data() as RoomState | undefined;
       tx.set(ref, { turns: 0, docVersion: 0, ...state, done } satisfies RoomState);
+      return !state?.done;
     });
   }
 

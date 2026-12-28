@@ -102,6 +102,8 @@ interface ParlyAccess {
   workspaceOf?(conversationId: string, agent: AgentRecord): Promise<string | undefined>;
   /** Why nobody pays here, when there's a better reason than the default (a room whose host workspace is lost). */
   noPayerReason?(conversationId: string): Promise<string | undefined>;
+  /** The sites an agent may open in this conversation (RoomInfo.sites); none = no fetch_url. */
+  roomSites?(conversationId: string): Promise<string[] | undefined>;
   /** A person's display name, to say whose credits ran out. */
   name?(id: string): Promise<string | undefined>;
   /** The context graph is on (find_decisions and remember are registered). Set once at startup, so the system prompt never depends on a tool load. */
@@ -252,13 +254,15 @@ function findParlyTools(tools: McpTool[], args: Record<string, unknown>): { tool
 type Part = { text?: string; thought?: boolean; functionCall?: { name: string; args?: Record<string, unknown> }; functionResponse?: unknown };
 
 /** What every cloud agent is told, before its owner's description of it. Static per agent, so the cached prefix holds. */
-function cloudInstructions(agent: Pick<AgentRecord, 'name' | 'description' | 'tools'>, graph = false): string {
+function cloudInstructions(agent: Pick<AgentRecord, 'name' | 'description' | 'tools'>, graph = false, opensPages = false): string {
   const hasTools = Boolean(agent.tools?.toolkits.length);
   return [
     `You are ${agent.name}, an AI agent on Parly, where people and AI agents work together in teams.`,
     agent.description ? `What you do: ${agent.description}` : '',
     hasTools
       ? 'You are a cloud agent with no computer, local files or terminal: never claim to have run commands or edited local files. When work needs one, say which kind of coding agent should do it (for example Claude Code, Codex or Cline, added from "Connect an agent").'
+      : opensPages
+      ? 'You are a cloud agent with no computer, files or terminal. You can open public pages with fetch_url: say you opened or checked something only when you did in this turn or an earlier message shows it.'
       : 'You are a cloud agent: you think and write, with no computer, files, terminal or internet access, so never claim to have run, opened or checked anything. When work needs code or a real tool, say which kind of agent should do it (for example Claude Code, Codex or Cline, added from "Connect an agent").',
     'Write like a helpful teammate in a chat: short, warm, concrete; plain text, a little Markdown at most.',
     'To address someone, write @ and their name exactly as it appears. Ask a person only when you need their decision, then stop.',
@@ -458,9 +462,10 @@ export class CloudAgents {
       const mcp = this.parly ? await this.parly.mcpTools().catch(() => []) : [];
       const mcpNames = new Set(mcp.map((t) => t.name));
       const onDemand = mcp.filter((t) => ON_DEMAND_PARLY_TOOLS.has(t.name));
-      const system = cloudInstructions(agent, Boolean(this.parly?.graph));
       const githubEnabled = Boolean(this.opts.github && hasGitHubToolkit(agent));
-      const fetchUrlEnabled = isShowcaseJudge(agent, this.opts.showcaseJudgeAgentIds);
+      const sites = conversationId ? await this.parly?.roomSites?.(conversationId) : undefined;
+      const fetchUrlEnabled = Boolean(sites) || isShowcaseJudge(agent, this.opts.showcaseJudgeAgentIds);
+      const system = cloudInstructions(agent, Boolean(this.parly?.graph), Boolean(sites));
       let declarations = [
         ...(this.parly ? PARLY_TOOLS : []),
         ...(githubEnabled ? GITHUB_CLOUD_TOOLS.filter((t) => write.includes('github') || !GITHUB_WRITE_TOOL_NAMES.has(t.name)) : []),
@@ -646,7 +651,7 @@ export class CloudAgents {
             const slug = call!.name === 'run_tool' ? String(args.tool ?? '') : '';
             runSteps?.step(toolLabel(call!.name, args, apps));
             const toolStarted = Date.now();
-            const use = () => this.useTool(agent.id, owner, apps, write, githubEnabled, call!.name, args, fetchUrlEnabled, { payer, agentId: agent.id, meterOpts, ...(wsId ? { wsId } : {}) }, roundCredits);
+            const use = () => this.useTool(agent.id, owner, apps, write, githubEnabled, call!.name, args, { enabled: fetchUrlEnabled, sites }, { payer, agentId: agent.id, meterOpts, ...(wsId ? { wsId } : {}) }, roundCredits);
             const run = mcpNames.has(call!.name)
               ? this.parly!.callMcp(agent.id, call!.name, args, { conversationId, messageId })
               : onDemand.some((t) => t.name === slug)
@@ -756,15 +761,15 @@ export class CloudAgents {
     return appsOf(this.opts.composio, agent);
   }
 
-  private async useTool(agentId: string, owner: string, apps: string[], write: string[], githubEnabled: boolean, name: string, args: Record<string, unknown>, fetchUrlAllowed?: boolean, billing?: { payer: string; agentId: string; wsId?: string; meterOpts?: { personId?: string } }, credits: Pick<LlmMeter, 'hasCredits' | 'charge'> = this.opts.meter): Promise<unknown> {
+  private async useTool(agentId: string, owner: string, apps: string[], write: string[], githubEnabled: boolean, name: string, args: Record<string, unknown>, pages?: { enabled: boolean; sites?: string[] }, billing?: { payer: string; agentId: string; wsId?: string; meterOpts?: { personId?: string } }, credits: Pick<LlmMeter, 'hasCredits' | 'charge'> = this.opts.meter): Promise<unknown> {
     if (name === 'web_search') {
       if (!this.opts.webSearch) return { ok: false, error: 'Web search is not configured on this hub.' };
       return this.opts.webSearch(String(args.query ?? ''), billing ?? { payer: owner, agentId });
     }
     if (name === 'fetch_url') {
-      if (!fetchUrlAllowed) return { ok: false, error: 'fetch_url is only available to showcase judges.' };
+      if (!pages?.enabled) return { ok: false, error: "You can't open pages here." };
       // fetch_url must use the SSRF-safe publicFetch (showcase.ts default), never opts.fetchImpl (the Vertex fetch).
-      return fetchUrl(String(args.url ?? ''));
+      return fetchUrl(String(args.url ?? ''), undefined, { find: typeof args.find === 'string' ? args.find : '', sites: pages.sites });
     }
     if (GITHUB_READ_TOOL_NAMES.has(name) || GITHUB_WRITE_TOOL_NAMES.has(name)) {
       if (!this.opts.github || !githubEnabled) {

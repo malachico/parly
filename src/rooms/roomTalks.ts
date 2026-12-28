@@ -126,7 +126,6 @@ export class RoomTalks implements RoomHooks {
     const decision = await this.chat.store.message(message.post!);
     const roomThread = decision?.meta?.roomThread;
     if (roomThread === undefined) return;
-    if (parseAsk(text(message.parts))) return;
     const replies = await this.chat.store.since(message.conversationId, 0, 50);
     const history = [decision, ...replies.filter((r) => r.id !== message.id)].filter((m): m is MessageDoc => !!m);
     const lastGrant = history.findLastIndex((m) => m.to?.includes(from.id));
@@ -154,10 +153,20 @@ export class RoomTalks implements RoomHooks {
   /** A side's person reopens talks an agent ended: the moderator tells the agents to go on. */
   async reopen(person: AgentRecord, workspaceId: string): Promise<void> {
     const room = await this.rooms.reopen(person, workspaceId);
+    await this.tellAgents(workspaceId, room, `${person.name} reopened the talks. The goal: ${room.goal}. Go on from the shared document.`);
+  }
+
+  /** An app continues its room's talks, with news both sides see. */
+  async continueForApp(workspaceId: string, room: RoomInfo, message?: string): Promise<void> {
+    await this.rooms.continueForApp(workspaceId, room);
+    await this.tellAgents(workspaceId, room, `The talks go on. The goal: ${room.goal}. Go on from the shared document.${message ? `\n\n${message}` : ''}`);
+  }
+
+  private async tellAgents(workspaceId: string, room: RoomInfo, text: string): Promise<void> {
     const moderator = await this.rooms.moderator(workspaceId);
     const bots = (await this.registry.search(moderator, { channel: room.shared })).filter((a) => a.kind !== 'human' && a.id !== moderator.id).map((a) => a.id);
     if (!bots.length) return;
-    await this.chat.post(moderator, { channelId: room.shared }, { parts: [{ text: `${person.name} reopened the talks. The goal: ${room.goal}. Go on from the shared document.` }], to: bots });
+    await this.chat.post(moderator, { channelId: room.shared }, { parts: [{ text }], to: bots });
   }
 
   /** Reminds a side's people, once, of a decision that sat for ROOM_REMIND_MS: a room waiting on them is silent otherwise. */

@@ -336,6 +336,10 @@ export interface RoomInfo {
   appId?: string;
   /** The app's own labels for the room (its user ids, say), to find it again: GET /v1/rooms?metadata.<k>=<v>. */
   metadata?: Record<string, string>;
+  /** Its app lets the agents share company names, company account ids and public links; people's details stay out. */
+  companyDetails?: boolean;
+  /** Hosts its app lets the agents open pages on (fetch_url), exact names; none = they open no pages. */
+  sites?: string[];
   /** Closed by its app: the talks stop. */
   closed?: boolean;
   /** The room's host workspace (Rooms.hostOf): pays every turn in the room, each side's agents and the moderator alike. */

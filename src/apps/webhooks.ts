@@ -5,7 +5,7 @@ import type { Apps } from './apps.js';
 import { AppsStore } from './store.js';
 
 /** What a room tells the app that opened it. */
-const ROOM_EVENTS = ['room.needs_decision', 'room.document_updated', 'room.agreed', 'room.stuck', 'room.closed'] as const;
+const ROOM_EVENTS = ['room.needs_decision', 'room.document_updated', 'room.agreed', 'room.stuck', 'room.done', 'room.closed'] as const;
 export type RoomEventType = (typeof ROOM_EVENTS)[number];
 
 export interface EventRecord {

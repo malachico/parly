@@ -107,9 +107,41 @@ describe('/v1/rooms', () => {
       expect(got.status).toBe('agreed');
       expect(got.document.approvals).toEqual({ 'company:41c2': expect.objectContaining({ version: 1 }), 'candidate:9a7f': expect.objectContaining({ version: 1 }) });
 
+      expect((await call(`/v1/rooms/${id}/continue`, key, { method: 'POST' })).status).toBe(409);
+
       expect((await call(`/v1/rooms/${id}/close`, key, { method: 'POST' })).status).toBe(200);
+      expect((await call(`/v1/rooms/${id}/continue`, key, { method: 'POST' })).status).toBe(409);
       expect((await call(`/v1/rooms/${id}`, key)).body.status).toBe('closed');
       expect(await hub.rooms.turn(id)).toBe('stuck');
+    } finally { await close(); }
+  });
+
+  it('says when the agents are done, and continues the talks with a message', async () => {
+    const { hub, call, key, room, close } = await setup();
+    try {
+      const { id } = (await call('/v1/rooms', key, { method: 'POST', body: room })).body;
+      const info = (await hub.registry.workspaceById(id))!.room!;
+      const writer = (await hub.registry.get(info.sides[0]!.agents![0]!))!;
+      const events: string[] = [];
+      const roomEvent = hub.roomEvent.bind(hub);
+      hub.roomEvent = async (workspaceId, type, data) => { events.push(type); return roomEvent(workspaceId, type, data); };
+      const say = (text: string) => hub.chat.post(writer, { channelId: info.shared }, { parts: [{ text }] });
+      await say('DONE: the file is fixed');
+      await hub.rooms.markDone(id, { byName: 'x', at: new Date().toISOString(), summary: 'the file is fixed' });
+      expect(events.filter((e) => e === 'room.done')).toEqual(['room.done']);
+      const done = (await call(`/v1/rooms/${id}`, key)).body;
+      expect(done).toMatchObject({ status: 'talking', done: { summary: 'the file is fixed' } });
+
+      expect((await call(`/v1/rooms/${id}/continue`, key, { method: 'POST', body: { message: 'x'.repeat(1001) } })).status).toBe(400);
+      expect((await call(`/v1/rooms/${id}/continue`, key, { method: 'POST', body: { message: 'Please read the file again.' } })).status).toBe(200);
+      expect((await call(`/v1/rooms/${id}`, key)).body.done).toBeUndefined();
+      expect(JSON.stringify((await call(`/v1/rooms/${id}/messages?side=company:41c2`, key)).body)).toContain('Please read the file again.');
+
+      const side = info.sides[1]!;
+      await hub.rooms.ask(id, { side: side.id, agent: side.agents![0]!, question: 'Accept?', options: ['yes', 'no'] });
+      expect((await call(`/v1/rooms/${id}/continue`, key, { method: 'POST', body: { message: 'Go on without them.' } })).status).toBe(409);
+      expect((await call(`/v1/rooms/${id}`, key)).body.status).toBe('needs_decision');
+      expect(JSON.stringify((await call(`/v1/rooms/${id}/messages?side=company:41c2`, key)).body)).not.toContain('Go on without them.');
     } finally { await close(); }
   });
 
@@ -158,6 +190,42 @@ describe('/v1/rooms', () => {
       await call(`/v1/rooms/${first}/close`, key, { method: 'POST' });
       for (const side of r1.sides) expect((await hub.registry.get(side.agents![0]!))!.archived).toBe(true);
       for (const side of r2.sides) expect((await hub.registry.get(side.agents![0]!))!.archived).toBeFalsy();
+    } finally { await close(); }
+  });
+
+  it('an app can allow company names and links; personal details stay out', async () => {
+    const { hub, call, key, room, close } = await setup();
+    const rules = async (extra: object) => {
+      const { id } = (await call('/v1/rooms', key, { method: 'POST', body: { ...room, ...extra } })).body;
+      const info = (await hub.registry.workspaceById(id))!.room!;
+      return (await hub.rooms.briefing((await hub.registry.get(info.sides[0]!.agents![0]!))!, id))!.rules;
+    };
+    try {
+      expect(await rules({})).toContain('employer names');
+      const open = await rules({ companyDetails: true });
+      expect(open).toMatch(/Company names.*are fine/);
+      expect(open).toContain("no people's names");
+      expect((await call('/v1/rooms', key, { method: 'POST', body: { ...room, companyDetails: 'yes' } })).status).toBe(400);
+    } finally { await close(); }
+  });
+
+  it('an app lists the sites its agents may open; the agents are told', async () => {
+    const { hub, call, key, room, close } = await setup();
+    const open = (sites?: unknown) => call('/v1/rooms', key, { method: 'POST', body: { ...room, ...(sites === undefined ? {} : { sites }) } });
+    const rules = async (id: string) => {
+      const info = (await hub.registry.workspaceById(id))!.room!;
+      return { info, rules: (await hub.rooms.briefing((await hub.registry.get(info.sides[0]!.agents![0]!))!, id))!.rules };
+    };
+    try {
+      const listed = await rules((await open(['Harbor.example.com', 'www.harbor.example.com', 'harbor.example.com'])).body.id);
+      expect(listed.info.sites).toEqual(['harbor.example.com', 'www.harbor.example.com']);
+      expect(listed.rules).toContain('these sites only: harbor.example.com, www.harbor.example.com');
+      const none = await rules((await open()).body.id);
+      expect(none.info.sites).toBeUndefined();
+      expect(none.rules).not.toContain('fetch_url');
+      for (const bad of ['harbor.example.com', [], ['https://harbor.example.com'], ['harbor.example.com:8443'], ['localhost'], ['10.0.0.1'], ['*.example.com'], [7], Array.from({ length: 21 }, (_, i) => `s${i}.example.com`)]) {
+        expect((await open(bad)).status, JSON.stringify(bad)).toBe(400);
+      }
     } finally { await close(); }
   });
 

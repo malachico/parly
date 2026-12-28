@@ -365,6 +365,11 @@ export function createHub({ db, config, forwarder, waker, fetchCard, verifyGoogl
         const ws = wsId ? await registry.workspaceDoc(wsId) : undefined;
         return ws?.room && (await hub.rooms.hostOf(ws)).lost ? HOST_LOST : undefined;
       },
+      roomSites: async (conversationId) => {
+        const key = parseKey(conversationId);
+        const wsId = key.kind === 'dm' ? undefined : (await registry.channelDoc(key.channelId))?.workspaceId;
+        return wsId ? (await registry.workspaceDoc(wsId))?.room?.sites : undefined;
+      },
       name: (id) => payerName(id, { agent: (a) => registry.get(a), workspace: (w) => registry.workspaceDoc(w) }),
     };
   }

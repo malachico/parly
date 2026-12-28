@@ -201,6 +201,42 @@ describe("a room's agents negotiate by themselves", () => {
     expect((await inbox(r.s)).map(said)).toContain('No delivery needed, we collect');
   });
 
+  it('an agent answers a decision with a follow-up question; its side is asked again and the talks go on in the same thread', async () => {
+    const r = await room('followup');
+    const events: string[] = [];
+    const before = hub.rooms.onEvent;
+    hub.rooms.onEvent = (ws, type, data) => {
+      if (ws === r.ws) events.push(type);
+      before?.(ws, type, data);
+    };
+    try {
+      await inbox(r.b);
+      const [ks] = await inbox(r.s);
+      await answer(r.s, ks, 'I ask 110');
+      const [toBuyer] = await inbox(r.b);
+      await answer(r.b, toBuyer, 'ASK MY SIDE: Accept 110?\n- Yes\n- No');
+      await inbox(r.buyer);
+      await hub.talks.decide(r.buyer, r.ws, 'Yes, if they deliver');
+      const [decision] = await inbox(r.b);
+      await answer(r.b, decision, 'ASK MY SIDE: Deliver by when?\n- Friday\n- Monday');
+
+      expect(await inbox(r.s)).toHaveLength(0);
+      const asked = await inbox(r.buyer);
+      expect(asked.map(said).join('\n')).toMatch(/Deliver by when\?/);
+      expect((await hub.rooms.document(r.buyer, r.ws)).progress.waiting).toEqual({ side: r.buyer.id, question: 'Deliver by when?', options: ['Friday', 'Monday'] });
+      expect(events.filter((e) => e === 'room.needs_decision')).toHaveLength(2);
+
+      await hub.talks.decide(r.buyer, r.ws, 'Friday');
+      const [second] = await inbox(r.b);
+      await answer(r.b, second, 'Deal, delivered by Friday');
+      const [toSeller] = await inbox(r.s);
+      expect(said(toSeller)).toBe('Deal, delivered by Friday');
+      expect(toSeller!.message.post).toBe(toBuyer!.message.post);
+    } finally {
+      hub.rooms.onEvent = before;
+    }
+  });
+
   it('an endpoint agent keeps one conversation for the whole room', async () => {
     const r = await room('memory');
     const { agent: oc } = await hub.registry.createBot(r.seller, { name: 'memory-oc', url: 'http://remote.test' });
