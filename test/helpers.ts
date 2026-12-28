@@ -1,3 +1,4 @@
+import type { Server } from 'node:http';
 import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../src/db/types.js';
@@ -235,6 +236,27 @@ export function httpCaller(base: () => string) {
     const text = await res.text();
     return { status: res.status, text, json: JSON.parse(text || '{}') as Record<string, any> };
   };
+}
+
+/** A hub on a free local port, which is also its public URL; `call(token, method, path, body?)` gives the status and the JSON body. */
+export async function hubOverHttp() {
+  // Imported here so suites that never start the app don't load it.
+  const { createApp } = await import('../src/app.js');
+  const port = await freePort();
+  const hubUrl = `http://127.0.0.1:${port}`;
+  const made = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl }) });
+  const server = await new Promise<Server>((resolve) => {
+    const s = made.app.listen(port, '127.0.0.1', () => resolve(s));
+  });
+  const call = async (token: string | undefined, method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${hubUrl}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  return { hub: made.hub, call, close: () => new Promise((r) => server.close(r)) };
 }
 
 /** A hub on a local port with one workspace owner and an app key for that workspace. */

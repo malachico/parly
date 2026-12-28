@@ -1,39 +1,22 @@
-import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { DEFAULT_WORKSPACE_SKILL_IDS } from '../src/registry/defaultSkills.js';
-import { crew, testConfig, testDb, testPerson, freePort } from './helpers.js';
+import { crew, hubOverHttp, testPerson } from './helpers.js';
 
 const DEFAULT_BUILTIN_ENTRIES = DEFAULT_WORKSPACE_SKILL_IDS.map((id) => ({ id, source: 'builtin' as const, enabled: true }));
 
 describe('skills & processes REST API', () => {
-  let hubUrl: string;
-  let server: Server;
   let hub: HubService;
+  let call: Awaited<ReturnType<typeof hubOverHttp>>['call'];
+  let close: (() => Promise<unknown>) | undefined;
 
   beforeAll(async () => {
-    const port = await freePort();
-    hubUrl = `http://127.0.0.1:${port}`;
-    const made = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl }) });
-    hub = made.hub;
-    server = await new Promise<Server>((resolve) => {
-      const s = made.app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    ({ hub, call, close } = await hubOverHttp());
   });
 
   afterAll(async () => {
-    await new Promise((r) => server?.close(r));
+    await close?.();
   });
-
-  async function call(token: string | undefined, method: string, path: string, body?: unknown) {
-    const res = await fetch(`${hubUrl}${path}`, {
-      method,
-      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    return { status: res.status, body: (await res.json()) as any };
-  }
 
   it('supports Library CRUD, readOnly built-ins, whereUsed counts/targets, and process step skillName resolution', async () => {
     const { owner, workspace, channel } = await crew(hub.registry, 'rest-skills-lib', []);
