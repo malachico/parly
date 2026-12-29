@@ -195,9 +195,8 @@ describe('SSE stream lease (#861 A12)', () => {
   it('the owner dies mid-run: its lease lapses, the next backstop poll takes over (GetTask, then subscribe), and the final answer still lands', async () => {
     const { ep, owner, channel, message, forwardId, taskId, backstop } = await streamed('st-takeover');
     await subOf(taskId, 'A');
-    // A is SIGKILLed: no more renewals, no release. Its lease is left as it was, live for now.
-    const dead = (await fwd(forwardId))!.streamOwner!;
-    await db.collection('a2a_forwards').doc(forwardId).update({ streamOwner: { instanceId: 'dead', untilMs: dead.untilMs } });
+    // A is SIGKILLed: no more renewals, no release. Its lease stays live until the test lets it lapse below.
+    await db.collection('a2a_forwards').doc(forwardId).update({ streamOwner: { instanceId: 'dead', untilMs: Date.now() + 60_000 } });
 
     // A backstop poll while the dead owner's lease is still live: B polls, and leaves the stream alone.
     current = 'B';
