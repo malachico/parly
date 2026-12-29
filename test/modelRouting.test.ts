@@ -5,9 +5,7 @@ import { threadKey } from '../src/chat/chat.js';
 import { HEAVY_MODEL, LIGHT_MODEL, MODEL_PRICES, pricesFor } from '../src/lib/llmCost.js';
 import { AI_MARKUP } from '../src/billing/store.js';
 import type { Database } from '../src/db/types.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
-
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
+import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
 
 /**
  * A hub whose fake Gemini answers per model: `light` decides what flash-lite does (an answer, an empty reply, an HTTP

@@ -4,11 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { verifyPaddleSignature, limitsOf } from '../src/billing/billing.js';
 import type { WorkspaceBilling } from '../src/billing/store.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
 
 const SECRET = 'pdl_ntfset_test';
 const PADDLE = { apiKey: 'pdl_sdbx_key', webhookSecret: SECRET, clientToken: 'test_tok', environment: 'sandbox' as const, prices: { topups: { '10': 'pri_t10', '25': 'pri_t25' } } };
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 
 const sign = (body: string, ts = Math.floor(Date.now() / 1000)) => `ts=${ts};h1=${createHmac('sha256', SECRET).update(`${ts}:${body}`).digest('hex')}`;
 

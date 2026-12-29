@@ -70,6 +70,9 @@ export function testDb(): Database {
   return slots[used++]!;
 }
 
+/** A cloud model config for tests that wake cloud agents: no real project behind it, prices in $ per million tokens. */
+export const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
+
 export function testConfig(overrides: Partial<HubConfig> = {}): HubConfig {
   return {
     port: 0,

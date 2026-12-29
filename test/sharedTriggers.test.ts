@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
 
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 const TYPES = [{ slug: 'GITHUB_PULL_REQUEST_EVENT', name: 'Pull Request Event', toolkit: { slug: 'github' }, config: { properties: { owner: { type: 'string' }, repo: { type: 'string' } }, required: ['owner', 'repo'] } }];
 
 /** A hub whose Composio knows one GitHub account and trigger type, and records what it was asked. */

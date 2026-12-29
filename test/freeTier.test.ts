@@ -4,10 +4,9 @@ import { PlanLimitError } from '../src/lib/errors.js';
 import { BILLING } from '../src/lib/plans.js';
 import { toMillis, type Database } from '../src/db/types.js';
 import type { AgentRecord, WorkspaceRecord } from '../src/registry/types.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
 
 // Pricing §7-8, §15: the Free tier (8 members, people and agents together; 500 on a paid workspace).
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 const verifyGoogle = async (idToken: string) => {
   const [email = '', sub = ''] = idToken.split('|');
   return { email, sub, name: email.split('@')[0]! };

@@ -2,11 +2,9 @@ import type { Server } from 'node:http';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { Admin } from '../src/admin/admin.js';
-import { freePort, httpCaller, testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, freePort, httpCaller, testConfig, testDb, testPerson } from './helpers.js';
 
 // Workspace vouchers: admin-made codes an owner redeems for credits or free months.
-
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 
 async function setup() {
   process.env.SUPER_ADMIN_EMAILS = 'root@admin.test';

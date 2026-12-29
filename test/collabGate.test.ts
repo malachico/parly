@@ -5,9 +5,8 @@ import { BILLING, type BillingRecord } from '../src/lib/plans.js';
 import type { Database } from '../src/db/types.js';
 import { channelKey } from '../src/chat/chat.js';
 import { FREE_MEMBERS, FREE_SLOTS, MAX_OWNED_WORKSPACES, archiveLapsedOverCap } from '../src/registry/workspaces.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
 
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 // "<email>|<sub>" stands in for a verified Google credential.
 const verifyGoogle = async (idToken: string) => {
   const [email = '', sub = ''] = idToken.split('|');

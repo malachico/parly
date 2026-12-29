@@ -6,9 +6,8 @@ import { managementActor } from '../src/hub/managementActor.js';
 import { PlanLimitError } from '../src/lib/errors.js';
 import { FREE_MEMBERS } from '../src/registry/workspaces.js';
 import { myWorkspaces } from '../src/rest/helpers.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
 
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 // "<email>|<sub>" stands in for a verified Google credential.
 const verifyGoogle = async (idToken: string) => {
   const [email = '', sub = ''] = idToken.split('|');

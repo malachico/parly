@@ -9,7 +9,7 @@ import { Billing } from '../src/billing/billing.js';
 import { paygBilledMicros, SEAT_CREDIT_MICROS } from '../src/billing/store.js';
 import type { Database } from '../src/db/types.js';
 import type { AgentRecord } from '../src/registry/types.js';
-import { crew, testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, crew, testConfig, testDb, testPerson } from './helpers.js';
 
 // Seats (pricing PR 3, §15): one seat per active member per paid period, charged in arrears.
 
@@ -85,7 +85,6 @@ describe('seats', () => {
   });
 
   describe('activity hooks', () => {
-    const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
     async function setup() {
       const db = testDb();
       const hub = createHub({ db, config: testConfig({ cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });

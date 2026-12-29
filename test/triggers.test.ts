@@ -6,9 +6,8 @@ import { createApp } from '../src/app.js';
 import { ChatStore } from '../src/chat/store.js';
 import { verifyComposioSignature } from '../src/hub/composio.js';
 import { verifyGitHubSignature } from '../src/hub/triggers.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
 
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 const SECRET = 'whsec_test_composio';
 const GITHUB_APP = {
   githubAppId: '123',

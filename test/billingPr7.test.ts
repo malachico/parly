@@ -2,11 +2,9 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Server } from 'node:http';
 import { createApp } from '../src/app.js';
 import { MemoryFileStore } from '../src/files/store.js';
-import { freePort, newAgentOverHttp, testConfig, testDb } from './helpers.js';
+import { CLOUD, freePort, newAgentOverHttp, testConfig, testDb } from './helpers.js';
 
 // Pricing PR 7: the workspace billing view every owner reads.
-
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 
 describe('workspace billing view', () => {
   it('shows plan, top-up and cancel date to every owner, and 403s a member', async () => {

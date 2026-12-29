@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createHub } from '../src/app.js';
 import { MAX_LIVE_BOTS } from '../src/registry/registry.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
-
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
+import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
 
 describe('live bot cap', () => {
   it(`stops one person at ${MAX_LIVE_BOTS} live bots, connected and cloud alike, and archiving frees a slot`, async () => {

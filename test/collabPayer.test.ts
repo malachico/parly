@@ -6,7 +6,7 @@ import { LlmMeter } from '../src/llm/llm.js';
 import { llmRouter } from '../src/llm/router.js';
 import { FREE_WS_CREDIT_MICROS, paygBilledMicros, periodOf, periodOfWs, TURN_BUDGET_MICROS, TURN_MAX_MS } from '../src/billing/store.js';
 import type { Database } from '../src/db/types.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
 
 // Seat-plans payer (pricing §1–§3, §14 item 2): the conversation's workspace pays, through hub-minted turns.
 
@@ -216,7 +216,6 @@ describe('turns (seat-plans router)', () => {
 });
 
 describe('cloud agent payer', () => {
-  const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
   function hub() {
     const db = testDb();
     let calls = 0;

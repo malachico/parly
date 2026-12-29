@@ -6,11 +6,10 @@ import { Billing } from '../src/billing/billing.js';
 import { LlmMeter } from '../src/llm/llm.js';
 import { HubError } from '../src/lib/errors.js';
 import { isReadOnly, seatStatus } from '../src/registry/workspaces.js';
-import { freePort, httpCaller, testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, freePort, httpCaller, testConfig, testDb, testPerson } from './helpers.js';
 
 // Admin comp / grace for workspaces: comp is paid limits and seats with nothing billed in Paddle.
 
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 const IN_P2 = new Date('2027-02-20T00:00:00Z');
 const doc = async (db: ReturnType<typeof testDb>, id: string) => (await db.collection('billing').doc(id).get()).data() as Record<string, unknown> | undefined;
 const err = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as HubError);

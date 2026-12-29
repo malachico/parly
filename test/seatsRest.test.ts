@@ -4,11 +4,10 @@ import { createApp, createHub } from '../src/app.js';
 import { dmKey } from '../src/chat/chat.js';
 import { MemoryFileStore } from '../src/files/store.js';
 import type { Database } from '../src/db/types.js';
-import { crew, freePort, httpCaller, testConfig, testDb } from './helpers.js';
+import { CLOUD, crew, freePort, httpCaller, testConfig, testDb } from './helpers.js';
 
 // Seat Hooks 1 and 4 beyond channel posts: DMs that bill a workspace, and every REST write (pricing PR 3, §4).
 
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 const paid = (db: Database, wsId: string) =>
   db.collection('billing').doc(wsId).set({ kind: 'workspace', plan: 'paid', anchorAt: '2026-01-01T00:00:00.000Z', status: 'active', goodStanding: true, paddleSubscriptionId: 'sub_1' });
 const seatsOf = async (db: Database, wsId: string, memberId: string) => (await db.collection('seats').where('wsId', '==', wsId).where('memberId', '==', memberId).get()).docs;

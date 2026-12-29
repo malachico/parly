@@ -9,7 +9,7 @@ import { Billing } from '../src/billing/billing.js';
 import type { Database } from '../src/db/types.js';
 import type { AgentRecord } from '../src/registry/types.js';
 import type { HubService } from '../src/hub/hubService.js';
-import { crew, freePort, newAgentOverHttp, testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, crew, freePort, newAgentOverHttp, testConfig, testDb, testPerson } from './helpers.js';
 import { dmKey } from '../src/chat/chat.js';
 import { periodOf, periodOfWs } from '../src/billing/store.js';
 import { LlmMeter } from '../src/llm/llm.js';
@@ -21,7 +21,6 @@ const P2 = '2027-02-15';
 const IN_P2 = new Date('2027-02-20T00:00:00Z');
 const END = new Date('2027-03-15T00:00:00Z');
 const DAY = 86_400_000;
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
 
 const paid = (db: Database, wsId: string, extra: Record<string, unknown> = {}) =>
   db.collection('billing').doc(wsId).set({ kind: 'workspace', plan: 'paid', anchorAt: ANCHOR, status: 'active', goodStanding: true, paddleSubscriptionId: 'sub_1', ...extra });

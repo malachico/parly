@@ -9,9 +9,7 @@ import { periodOf } from '../src/billing/store.js';
 import type { WireMessage } from '../src/lib/wire.js';
 import type { AgentRecord } from '../src/registry/types.js';
 import { MemoryFileStore } from '../src/files/store.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
-
-const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
+import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
 
 /** Seat plans: a hosted agent's DM bills a workspace both share, so the owner and agent start in one. */
 async function dmPair(hub: ReturnType<typeof createHub>, person: string, agent: string) {
