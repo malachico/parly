@@ -1,6 +1,6 @@
 /** A2A task updates read leniently, wherever they come from: a push callback body or an SSE event (#861 A12). */
 
-import { str } from '../lib/wire.js';
+import { obj, str } from '../lib/wire.js';
 
 /** Task states while an answer is still coming: A2A 1.0's TASK_STATE_* and v0.3's lowercase names. */
 export const RUNNING = new Set(['TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING', 'submitted', 'working']);
@@ -11,9 +11,6 @@ export interface TaskEvent {
   state?: string;
   text?: string;
 }
-
-type Json = Record<string, unknown>;
-const obj = (v: unknown): Json | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : undefined);
 
 /**
  * What a push body (or a StreamResponse's JSON) says: the SDK sends a StreamResponse ({task}, {statusUpdate}), older

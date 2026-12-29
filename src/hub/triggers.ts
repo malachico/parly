@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { HubError } from '../lib/errors.js';
+import { obj } from '../lib/wire.js';
 import { POPULAR, type TriggerType } from './composio.js';
 
 /** Composio's Gmail "new email" trigger: its events read as an email (sender, subject), with filters on both. */
@@ -289,9 +290,8 @@ export function triggerConfig(
 /** An email as a trigger delivers it, read loosely (Composio's Gmail payload has used several field names). */
 export function emailOf(data: Record<string, unknown>): { from: string; subject: string; text: string } {
   const pick = (...v: unknown[]) => (v.find((x) => typeof x === 'string' && x.trim()) as string | undefined)?.trim() ?? '';
-  const nested = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
-  const payload = nested(data.payload);
-  const preview = nested(data.preview);
+  const payload = obj(data.payload);
+  const preview = obj(data.preview);
   return {
     from: pick(data.sender, data.from, payload?.sender),
     subject: pick(data.subject, payload?.subject),

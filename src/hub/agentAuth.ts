@@ -5,6 +5,8 @@
  * prompts for the wrong credential or quietly settles for less than the card asks.
  */
 
+import { obj } from '../lib/wire.js';
+
 type AuthScheme =
   | { id: string; type: 'bearer' }
   | { id: string; type: 'basic' }
@@ -57,7 +59,6 @@ export function describeScheme(s: AuthScheme): string {
 }
 
 type Json = Record<string, unknown>;
-const obj = (v: unknown): Json | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : undefined);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** One declared scheme, from the A2A 1.0 (oneof) or 0.3 (`type`) card format. */

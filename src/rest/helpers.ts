@@ -8,7 +8,7 @@ import { canBill } from '../rooms/rooms.js';
 import type { MessageDoc } from '../chat/chat.js';
 import { describe, type ScheduleRecord } from '../hub/schedules.js';
 import type { WebhookRecord } from '../hub/webhooks.js';
-import { str, textOf } from '../lib/wire.js';
+import { obj, str, textOf } from '../lib/wire.js';
 import { agentOf, delegationOf } from '../lib/auth.js';
 import { botThenOwner, managementActor, recordDelegated } from '../hub/managementActor.js';
 
@@ -92,7 +92,6 @@ export async function publicPeople(hub: HubService, ids: string[]) {
 /** A webhook's body as message text: Slack's fields, a line for a GitHub event, or else the JSON itself. */
 export function hookText(body: unknown, githubEvent?: string): string {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
-  const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
   if (githubEvent) {
     const subject = obj(b[githubEvent]) ?? obj(b.pull_request) ?? obj(b.issue) ?? {};
     const head = obj(b.head_commit);
