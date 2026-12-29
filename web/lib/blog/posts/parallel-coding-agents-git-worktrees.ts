@@ -31,7 +31,7 @@ git worktree add ../app-billing-copy -b copy/billing-page origin/main
 cd ../app-login-fix && claude
 \`\`\`
 
-Branch from \`origin/main\` every time, not from whatever you have checked out. That one habit would have saved my deploy. When the PR merges, clean up:
+Branch from \`origin/main\` every time, not from whatever you have checked out. That one habit would have saved my deploy. Claude Code subagents can get the same isolation with \`isolation: worktree\` in their frontmatter, and I wrote up [when a subagent is the right tool](/blog/claude-code-subagents) separately. When the PR merges, clean up:
 
 \`\`\`bash
 git worktree remove ../app-login-fix
