@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '../src/db/types.js';
 import { afterAll, afterEach, beforeEach, expect, inject } from 'vitest';
 import type { Db } from 'mongodb';
+import type { PushJob, PushQueue, QueueJob } from '../src/chat/queue.js';
 import { createMongoDb } from '../src/db/mongo.js';
 import type { HubConfig } from '../src/config.js';
 import { PlanLimitError } from '../src/lib/errors.js';
@@ -85,6 +86,17 @@ export async function planLimit(p: Promise<unknown>): Promise<PlanLimitError['in
   const err = await p.then(() => undefined, (e: unknown) => e);
   expect(err).toBeInstanceOf(PlanLimitError);
   return (err as PlanLimitError).info;
+}
+
+/** Keeps what is enqueued; the tests run the jobs they care about themselves. */
+export class RecordingQueue implements PushQueue {
+  jobs: { job: QueueJob; delayMs: number }[] = [];
+  async enqueue(job: QueueJob, delayMs = 0) {
+    this.jobs.push({ job, delayMs });
+  }
+  polls() {
+    return this.jobs.filter((j) => 'agentId' in j.job && (j.job as PushJob).poll).map((j) => ({ ...(j.job as PushJob).poll!, delayMs: j.delayMs }));
+  }
 }
 
 export function testConfig(overrides: Partial<HubConfig> = {}): HubConfig {

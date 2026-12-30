@@ -3,7 +3,6 @@ import { Activity, type ActivityDoc, cleanActivityText } from '../src/chat/activ
 import { threadKey } from '../src/chat/chat.js';
 import { ChatService } from '../src/chat/chatService.js';
 import { Pusher } from '../src/chat/push.js';
-import type { PushJob, PushQueue, QueueJob } from '../src/chat/queue.js';
 import { ChatStore } from '../src/chat/store.js';
 import type { Database } from '../src/db/types.js';
 import type { Forwarder, ForwardResult, PushTarget } from '../src/hub/forward.js';
@@ -11,20 +10,9 @@ import type { TaskEvent } from '../src/hub/taskEvent.js';
 import type { WireMessage } from '../src/lib/wire.js';
 import { Registry } from '../src/registry/registry.js';
 import type { AgentRecord } from '../src/registry/types.js';
-import { crew, testDb } from './helpers.js';
+import { crew, RecordingQueue, testDb } from './helpers.js';
 
 const say = (text: string) => ({ parts: [{ text }] });
-
-/** Keeps what is enqueued; the tests run the jobs they care about themselves. */
-class RecordingQueue implements PushQueue {
-  jobs: { job: QueueJob; delayMs: number }[] = [];
-  async enqueue(job: QueueJob, delayMs = 0) {
-    this.jobs.push({ job, delayMs });
-  }
-  polls() {
-    return this.jobs.filter((j) => 'agentId' in j.job && (j.job as PushJob).poll).map((j) => ({ ...(j.job as PushJob).poll!, delayMs: j.delayMs }));
-  }
-}
 
 interface Sub {
   pusher: string;

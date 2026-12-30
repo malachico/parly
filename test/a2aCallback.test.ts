@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Activity, type ActivityDoc, cleanActivityText } from '../src/chat/activity.js';
 import { ChatService } from '../src/chat/chatService.js';
 import { Pusher } from '../src/chat/push.js';
-import type { PushJob, PushQueue, QueueJob } from '../src/chat/queue.js';
 import { ChatStore } from '../src/chat/store.js';
 import { type Database, FieldValue } from '../src/db/types.js';
 import { a2aCallbackRouter, readPush } from '../src/hub/a2aCallback.js';
@@ -12,20 +11,9 @@ import type { Forwarder, ForwardResult, PushTarget } from '../src/hub/forward.js
 import type { WireMessage } from '../src/lib/wire.js';
 import { Registry } from '../src/registry/registry.js';
 import type { AgentRecord } from '../src/registry/types.js';
-import { crew, testDb } from './helpers.js';
+import { crew, RecordingQueue, testDb } from './helpers.js';
 
 const say = (text: string) => ({ parts: [{ text }] });
-
-/** Keeps what is enqueued; the tests run the jobs they care about themselves. */
-class RecordingQueue implements PushQueue {
-  jobs: { job: QueueJob; delayMs: number }[] = [];
-  async enqueue(job: QueueJob, delayMs = 0) {
-    this.jobs.push({ job, delayMs });
-  }
-  polls() {
-    return this.jobs.filter((j) => 'agentId' in j.job && (j.job as PushJob).poll).map((j) => ({ ...(j.job as PushJob).poll!, delayMs: j.delayMs }));
-  }
-}
 
 /** An endpoint that says it pushes, answers every send with a working task, and remembers the callback it was given. */
 class PushingAgent implements Forwarder {
