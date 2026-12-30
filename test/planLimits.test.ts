@@ -6,23 +6,9 @@ import { managementActor } from '../src/hub/managementActor.js';
 import { PlanLimitError } from '../src/lib/errors.js';
 import { FREE_MEMBERS } from '../src/registry/workspaces.js';
 import { myWorkspaces } from '../src/rest/helpers.js';
-import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, planLimit, testConfig, testDb, testPerson, verifyGoogle } from './helpers.js';
 
-// "<email>|<sub>" stands in for a verified Google credential.
-const verifyGoogle = async (idToken: string) => {
-  const [email = '', sub = ''] = idToken.split('|');
-  return { email, sub, name: email.split('@')[0]! };
-};
 const billed = () => createHub({ db: testDb(), config: testConfig({ cloudAgents: CLOUD }), verifyGoogle });
-
-async function planLimit(p: Promise<unknown>): Promise<PlanLimitError['info']> {
-  const err = await p.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
-  expect(err).toBeInstanceOf(PlanLimitError);
-  return (err as PlanLimitError).info;
-}
 
 describe('plan limits', () => {
   it("a delegated local bot creates workspaces as its owner, under the owner's Free cap", async () => {

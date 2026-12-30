@@ -2,10 +2,11 @@ import type { Server } from 'node:http';
 import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../src/db/types.js';
-import { afterAll, afterEach, beforeEach, inject } from 'vitest';
+import { afterAll, afterEach, beforeEach, expect, inject } from 'vitest';
 import type { Db } from 'mongodb';
 import { createMongoDb } from '../src/db/mongo.js';
 import type { HubConfig } from '../src/config.js';
+import { PlanLimitError } from '../src/lib/errors.js';
 import type { RegisterInput, Registry } from '../src/registry/registry.js';
 import type { AgentRecord, ChannelRecord, WorkspaceRecord } from '../src/registry/types.js';
 
@@ -72,6 +73,19 @@ export function testDb(): Database {
 
 /** A cloud model config for tests that wake cloud agents: no real project behind it, prices in $ per million tokens. */
 export const CLOUD = { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } };
+
+/** "<email>|<sub>" stands in for a verified Google credential. */
+export const verifyGoogle = async (idToken: string) => {
+  const [email = '', sub = ''] = idToken.split('|');
+  return { email, sub, name: email.split('@')[0]! };
+};
+
+/** The plan limit `p` was refused with; fails the test when it was not refused by one. */
+export async function planLimit(p: Promise<unknown>): Promise<PlanLimitError['info']> {
+  const err = await p.then(() => undefined, (e: unknown) => e);
+  expect(err).toBeInstanceOf(PlanLimitError);
+  return (err as PlanLimitError).info;
+}
 
 export function testConfig(overrides: Partial<HubConfig> = {}): HubConfig {
   return {

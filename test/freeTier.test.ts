@@ -4,13 +4,9 @@ import { PlanLimitError } from '../src/lib/errors.js';
 import { BILLING } from '../src/lib/plans.js';
 import { toMillis, type Database } from '../src/db/types.js';
 import type { AgentRecord, WorkspaceRecord } from '../src/registry/types.js';
-import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, planLimit, testConfig, testDb, testPerson, verifyGoogle } from './helpers.js';
 
 // Pricing §7-8, §15: the Free tier (8 members, people and agents together; 500 on a paid workspace).
-const verifyGoogle = async (idToken: string) => {
-  const [email = '', sub = ''] = idToken.split('|');
-  return { email, sub, name: email.split('@')[0]! };
-};
 const DAY = 24 * 60 * 60 * 1000;
 const dbs = new WeakMap<object, Database>();
 const hubWith = () => {
@@ -30,11 +26,6 @@ const mailbox = (hub: Hub) => {
   (hub.registry as { mailNotice?: unknown }).mailNotice = async (to: string[], subject: string) => void sent.push({ to, subject });
   return sent;
 };
-async function planLimit(p: Promise<unknown>): Promise<PlanLimitError['info']> {
-  const err = await p.then(() => undefined, (e: unknown) => e);
-  expect(err).toBeInstanceOf(PlanLimitError);
-  return (err as PlanLimitError).info;
-}
 
 /** A Pro owner (no bot limits in the way) and a workspace with `bots` of their bots in it, `bots + 1` seats. */
 async function workspaceWith(hub: Hub, bots: number): Promise<{ owner: AgentRecord; ws: WorkspaceRecord; botIds: string[] }> {

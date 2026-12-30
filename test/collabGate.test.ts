@@ -5,13 +5,8 @@ import { BILLING, type BillingRecord } from '../src/lib/plans.js';
 import type { Database } from '../src/db/types.js';
 import { channelKey } from '../src/chat/chat.js';
 import { FREE_MEMBERS, FREE_SLOTS, MAX_OWNED_WORKSPACES, archiveLapsedOverCap } from '../src/registry/workspaces.js';
-import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, planLimit, testConfig, testDb, testPerson, verifyGoogle } from './helpers.js';
 
-// "<email>|<sub>" stands in for a verified Google credential.
-const verifyGoogle = async (idToken: string) => {
-  const [email = '', sub = ''] = idToken.split('|');
-  return { email, sub, name: email.split('@')[0]! };
-};
 const dbs = new WeakMap<object, Database>();
 const hubWith = (plans = true) => {
   const db = testDb();
@@ -21,15 +16,6 @@ const hubWith = (plans = true) => {
 };
 type Hub = ReturnType<typeof hubWith>;
 const billingOf = async (hub: Hub, id: string) => (await dbs.get(hub)!.collection(BILLING).doc(id).get()).data() as BillingRecord | undefined;
-
-async function planLimit(p: Promise<unknown>): Promise<PlanLimitError['info']> {
-  const err = await p.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
-  expect(err).toBeInstanceOf(PlanLimitError);
-  return (err as PlanLimitError).info;
-}
 
 describe('collaboration gate', () => {
   it('Free: 8 seats, people and agents alike; live invites hold one; the 9th is refused', async () => {
