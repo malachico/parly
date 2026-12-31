@@ -16,13 +16,24 @@ import {
   runGitHubCloudTool,
 } from '../src/hub/github.js';
 import { GITHUB_READ_ONLY } from '../src/hub/githubTools.js';
-import { testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, testConfig, testDb, testPerson } from './helpers.js';
 
 const { privateKey: TEST_PRIVATE_KEY, publicKey: TEST_PUBLIC_KEY } = generateKeyPairSync('rsa', {
   modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' },
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 });
+
+// A hub with cloud agents and the GitHub App both configured; each call gets its own database.
+function githubOptions(cloudFetch: typeof fetch, githubFetch: typeof fetch) {
+  return {
+    db: testDb(),
+    config: testConfig({ cloudAgents: CLOUD, githubAppId: '5448582', githubAppPrivateKey: TEST_PRIVATE_KEY }),
+    cloudFetch,
+    cloudToken: async () => 'ya29.test',
+    githubFetch,
+  };
+}
 
 // Seat plans bill a cloud agent's DM to its workspace, so each owner gets one.
 async function withCrew(hub: ReturnType<typeof createHub>) {
@@ -296,17 +307,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
       return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Posted comment on #228.' }] } }] }));
     }) as typeof fetch;
 
-    const hub = createHub({
-      db: testDb(),
-      config: testConfig({
-        cloudAgents: { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } },
-        githubAppId: '5448582',
-        githubAppPrivateKey: TEST_PRIVATE_KEY,
-      }),
-      cloudFetch,
-      cloudToken: async () => 'ya29.test',
-      githubFetch,
-    });
+    const hub = createHub(githubOptions(cloudFetch, githubFetch));
 
     expect(hub.github).toBeDefined();
     const [owner, ws] = await withCrew(hub);
@@ -371,17 +372,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
       );
     }) as typeof fetch;
 
-    const hub = createHub({
-      db: testDb(),
-      config: testConfig({
-        cloudAgents: { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } },
-        githubAppId: '5448582',
-        githubAppPrivateKey: TEST_PRIVATE_KEY,
-      }),
-      cloudFetch,
-      cloudToken: async () => 'ya29.test',
-      githubFetch,
-    });
+    const hub = createHub(githubOptions(cloudFetch, githubFetch));
 
     const [owner, ws] = await withCrew(hub);
     await hub.githubInstalls!.save({ installationId: 354000, ownerId: owner.id, accountLogin: 'malachico', repos: [], installedBy: owner.id });
@@ -473,17 +464,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
       );
     }) as typeof fetch;
 
-    const hub = createHub({
-      db: testDb(),
-      config: testConfig({
-        cloudAgents: { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } },
-        githubAppId: '5448582',
-        githubAppPrivateKey: TEST_PRIVATE_KEY,
-      }),
-      cloudFetch,
-      cloudToken: async () => 'ya29.test',
-      githubFetch,
-    });
+    const hub = createHub(githubOptions(cloudFetch, githubFetch));
 
     const [owner, ws] = await withCrew(hub);
     const gitit = await hub.createCloudAgent(owner, { workspaceId: ws.id, name: 'Gitit', description: 'Reviewer' });
@@ -615,17 +596,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
       );
     }) as typeof fetch;
 
-    const { app, hub } = createApp({
-      db: testDb(),
-      config: testConfig({
-        cloudAgents: { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } },
-        githubAppId: '5448582',
-        githubAppPrivateKey: TEST_PRIVATE_KEY,
-      }),
-      cloudFetch,
-      cloudToken: async () => 'ya29.test',
-      githubFetch,
-    });
+    const { app, hub } = createApp(githubOptions(cloudFetch, githubFetch));
 
     const [owner, ws] = await withCrew(hub);
     const agent = await hub.createCloudAgent(owner, { workspaceId: ws.id, name: 'Reviewer', description: 'PR reviewer' });
@@ -926,17 +897,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
       return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Opened PR #325.' }] } }] }));
     }) as typeof fetch;
 
-    const hub = createHub({
-      db: testDb(),
-      config: testConfig({
-        cloudAgents: { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } },
-        githubAppId: '5448582',
-        githubAppPrivateKey: TEST_PRIVATE_KEY,
-      }),
-      cloudFetch,
-      cloudToken: async () => 'ya29.test',
-      githubFetch,
-    });
+    const hub = createHub(githubOptions(cloudFetch, githubFetch));
 
     const [owner, ws] = await withCrew(hub);
     await hub.githubInstalls!.save({ installationId: 972000, ownerId: owner.id, accountLogin: 'malachico', repos: [], installedBy: owner.id });
@@ -1069,17 +1030,7 @@ describe('GitHub App outbound auth and cloud tools', () => {
       );
     }) as typeof fetch;
 
-    const hub = createHub({
-      db: testDb(),
-      config: testConfig({
-        cloudAgents: { model: 'gemini-4-argon', project: 'proj', location: 'global', prices: { input: 2, output: 12 } },
-        githubAppId: '5448582',
-        githubAppPrivateKey: TEST_PRIVATE_KEY,
-      }),
-      cloudFetch,
-      cloudToken: async () => 'ya29.test',
-      githubFetch,
-    });
+    const hub = createHub(githubOptions(cloudFetch, githubFetch));
 
     const [owner, ws] = await withCrew(hub);
 
