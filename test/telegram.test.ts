@@ -11,6 +11,16 @@ const BOT_TOKEN = '123456:ABC-DEF-telegram-test-token';
 const WEBHOOK_SECRET = 'tg-webhook-secret-token-xyz';
 const key = parseSealingKey(Buffer.alloc(32, 7).toString('base64'))!;
 
+// Signs a person in through the dev Google bypass, the way the web does.
+async function devSignIn(baseUrl: string, email: string) {
+  const res = await fetch(`${baseUrl}/auth/google`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ idToken: `dev:${email}` }),
+  });
+  return (await res.json()) as { token: string; agent: { id: string; name: string; avatar?: string; workspaces: string[] } };
+}
+
 describe('Telegram bridge core relay', () => {
   it('links Parly channels to Telegram chats/topics two-way, deduplicates update_id, and tracks message copies', async () => {
     const db = testDb();
@@ -277,14 +287,7 @@ describe('Telegram bridge core relay', () => {
     const server = app.listen(0);
     try {
       const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      const signIn = async (email: string) => {
-        const res = await fetch(`${baseUrl}/auth/google`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ idToken: `dev:${email}` }),
-        });
-        return (await res.json()) as { token: string; agent: { id: string; workspaces: string[] } };
-      };
+      const signIn = (email: string) => devSignIn(baseUrl, email);
 
       const ownerAuth = await signIn('owner-tg2@people.test');
       const owner = (await hub.registry.get(ownerAuth.agent.id))!;
@@ -731,14 +734,7 @@ describe('Telegram bridge core relay', () => {
     const server = app.listen(0);
     try {
       const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      const signIn = async (email: string) => {
-        const res = await fetch(`${baseUrl}/auth/google`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ idToken: `dev:${email}` }),
-        });
-        return (await res.json()) as { token: string; agent: { id: string; workspaces: string[] } };
-      };
+      const signIn = (email: string) => devSignIn(baseUrl, email);
 
       const ownerAuth = await signIn('owner-tgui@people.test');
       const owner = (await hub.registry.get(ownerAuth.agent.id))!;
@@ -934,14 +930,7 @@ describe('Telegram bridge core relay', () => {
     const server = app.listen(0);
     try {
       const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      const signIn = async (email: string) => {
-        const res = await fetch(`${baseUrl}/auth/google`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ idToken: `dev:${email}` }),
-        });
-        return (await res.json()) as { token: string; agent: { id: string; name: string; avatar?: string; workspaces: string[] } };
-      };
+      const signIn = (email: string) => devSignIn(baseUrl, email);
       const postWebhook = async (body: unknown) =>
         fetch(`${baseUrl}/telegram/webhook`, {
           method: 'POST',
@@ -1318,14 +1307,7 @@ describe('Telegram bridge core relay', () => {
     const server = app.listen(0);
     try {
       const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      const signIn = async (email: string) => {
-        const res = await fetch(`${baseUrl}/auth/google`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ idToken: `dev:${email}` }),
-        });
-        return (await res.json()) as { token: string; agent: { id: string; workspaces: string[] } };
-      };
+      const signIn = (email: string) => devSignIn(baseUrl, email);
 
       const ownerAuth = await signIn('owner-agentbot@people.test');
       const owner = (await hub.registry.get(ownerAuth.agent.id))!;
