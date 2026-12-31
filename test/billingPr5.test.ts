@@ -1,5 +1,4 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { Server } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createApp, createHub } from '../src/app.js';
@@ -9,7 +8,7 @@ import { Billing } from '../src/billing/billing.js';
 import type { Database } from '../src/db/types.js';
 import type { AgentRecord } from '../src/registry/types.js';
 import type { HubService } from '../src/hub/hubService.js';
-import { CLOUD, crew, freePort, newAgentOverHttp, testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, crew, freePort, newAgentOverHttp, testConfig, testDb, testPerson, listenOn } from './helpers.js';
 import { dmKey } from '../src/chat/chat.js';
 import { periodOf, periodOfWs } from '../src/billing/store.js';
 import { LlmMeter } from '../src/llm/llm.js';
@@ -260,9 +259,7 @@ describe('over REST', () => {
     const hubUrl = `http://127.0.0.1:${port}`;
     const db = testDb();
     const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
-    const server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    const server = await listenOn(app, port);
     onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
     const a = await newAgentOverHttp(hubUrl, { name: 'bot-a' });
     const wsId = a.owner.workspaceId;

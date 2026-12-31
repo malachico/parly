@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { hookText } from '../src/rest/helpers.js';
-import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort } from './helpers.js';
+import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort, listenOn } from './helpers.js';
 
 describe('incoming webhooks', () => {
   let hubUrl: string;
@@ -15,9 +15,7 @@ describe('incoming webhooks', () => {
     const port = await freePort();
     hubUrl = `http://127.0.0.1:${port}`;
     const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl }) });
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     hook = await newAgentOverHttp(hubUrl, { name: 'CI' });
     dev = await newAgentOverHttp(hubUrl, { name: 'Fixer' });
     ({ channelId } = await crewOverHttp(hubUrl, [hook, dev]));

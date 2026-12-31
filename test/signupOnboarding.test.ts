@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { Registry } from '../src/registry/registry.js';
-import { freePort, httpCaller, testConfig, testDb } from './helpers.js';
+import { freePort, httpCaller, testConfig, testDb, listenOn } from './helpers.js';
 
 let hubUrl: string;
 let server: Server;
@@ -17,9 +17,7 @@ beforeAll(async () => {
     verifyGoogle: async (idToken: string) => ({ email: idToken, sub: idToken, name: 'Newbie' }),
   });
   registry = made.hub.registry;
-  server = await new Promise<Server>((resolve) => {
-    const s = made.app.listen(port, '127.0.0.1', () => resolve(s));
-  });
+  server = await listenOn(made.app, port);
 });
 
 afterAll(async () => {

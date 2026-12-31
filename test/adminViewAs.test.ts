@@ -4,7 +4,7 @@ import type { Db } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { sessionHash, signViewAs, VIEW_AS_HEADER } from '../src/lib/viewAs.js';
-import { freePort, httpCaller, newAgentOverHttp, testConfig, testDb } from './helpers.js';
+import { freePort, httpCaller, newAgentOverHttp, testConfig, testDb, listenOn } from './helpers.js';
 
 describe('admin view-as (read-only)', () => {
   let hubUrl: string;
@@ -30,9 +30,7 @@ describe('admin view-as (read-only)', () => {
     const db = testDb();
     mdb = (db as unknown as { mongoDb: Db }).mongoDb;
     const { app } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, credentialsKey: key }) });
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     admin = await signIn('root@admin.test');
     admin2 = await signIn('root2@admin.test');
     admin.id = (await call(admin.token, 'GET', '/me')).json.id;

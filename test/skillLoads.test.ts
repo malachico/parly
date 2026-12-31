@@ -1,4 +1,3 @@
-import type { Server } from 'node:http';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp, createHub } from '../src/app.js';
 import { channelKey, threadKey, type SkillLoad } from '../src/chat/chat.js';
@@ -7,7 +6,7 @@ import { inboxItemView, messageView } from '../src/lib/present.js';
 import { callMcpTool } from '../src/mcp/inProcess.js';
 import type { AgentRecord } from '../src/registry/types.js';
 import { DEFAULT_WORKSPACE_SKILL_IDS } from '../src/registry/defaultSkills.js';
-import { crew, newAgentOverHttp, testConfig, testDb } from './helpers.js';
+import { crew, newAgentOverHttp, testConfig, testDb, listenOn } from './helpers.js';
 
 const BUILTIN = DEFAULT_WORKSPACE_SKILL_IDS[0]!;
 const OTHER_BUILTIN = DEFAULT_WORKSPACE_SKILL_IDS[1]!;
@@ -212,9 +211,7 @@ describe('skill loads', () => {
     const hubUrl = `http://127.0.0.1:${port}`;
     const db = testDb();
     const { app } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl }) });
-    const server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    const server = await listenOn(app, port);
     try {
       const made = await newAgentOverHttp(hubUrl, { name: 'rest-loads' });
       const read = (token: string) => fetch(`${hubUrl}/me/skills/${encodeURIComponent(BUILTIN)}`, { headers: { authorization: `Bearer ${token}` } });

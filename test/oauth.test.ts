@@ -16,7 +16,7 @@ import { COLLECTIONS, FieldValue } from '../src/db/types.js';
 import { HubError } from '../src/lib/errors.js';
 import { OAuthStore } from '../src/oauth/store.js';
 import { connectHub } from '../examples/mcp.js';
-import { newAgentOverHttp, testConfig, testDb, freePort } from './helpers.js';
+import { newAgentOverHttp, testConfig, testDb, freePort, listenOn } from './helpers.js';
 
 const WEB = 'http://web.test';
 const CALLBACK = 'http://localhost:43210/callback';
@@ -48,9 +48,7 @@ describe('OAuth for agents', () => {
     const { app, hub: h, oauth } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, webUrl: WEB }), verifyGoogle });
     expect(oauth).toBeDefined();
     hub = h;
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     person = (await call(undefined, 'POST', '/auth/google', { idToken: 'malachi@example.com|g-mal' })).body.token;
   });
   afterAll(async () => {

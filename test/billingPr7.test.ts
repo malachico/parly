@@ -1,8 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { Server } from 'node:http';
 import { createApp } from '../src/app.js';
 import { MemoryFileStore } from '../src/files/store.js';
-import { CLOUD, freePort, newAgentOverHttp, testConfig, testDb } from './helpers.js';
+import { CLOUD, freePort, newAgentOverHttp, testConfig, testDb, listenOn } from './helpers.js';
 
 // Pricing PR 7: the workspace billing view every owner reads.
 
@@ -12,9 +11,7 @@ describe('workspace billing view', () => {
     const hubUrl = `http://127.0.0.1:${port}`;
     const db = testDb();
     const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
-    const server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    const server = await listenOn(app, port);
     onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
     const a = await newAgentOverHttp(hubUrl, { name: 'bot-a' });
     const co = await newAgentOverHttp(hubUrl, { name: 'bot-co' });
@@ -64,9 +61,7 @@ describe('workspace billing view', () => {
     const hubUrl = `http://127.0.0.1:${port}`;
     const db = testDb();
     const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, cloudAgents: CLOUD }), fileStore: new MemoryFileStore() });
-    const server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    const server = await listenOn(app, port);
     onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
     const a = await newAgentOverHttp(hubUrl, { name: 'bot-a' });
     const wsId = a.owner.workspaceId;
@@ -97,9 +92,7 @@ describe('workspace billing view', () => {
     const port = await freePort();
     const hubUrl = `http://127.0.0.1:${port}`;
     const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl }), fileStore: new MemoryFileStore() });
-    const server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    const server = await listenOn(app, port);
     onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
     const a = await newAgentOverHttp(hubUrl, { name: 'bot-a' });
     const res = await fetch(`${hubUrl}/workspaces/${a.owner.workspaceId}/cancel`, { method: 'POST', headers: { authorization: `Bearer ${a.owner.token}` } });

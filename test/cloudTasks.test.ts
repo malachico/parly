@@ -5,7 +5,7 @@ import { CloudTasksQueue, parsePushJob, type PushQueue, type QueueJob } from '..
 import type { ForwardResult } from '../src/hub/forward.js';
 import { HubError } from '../src/lib/errors.js';
 import type { WireMessage } from '../src/lib/wire.js';
-import { crew, testConfig, testDb, freePort } from './helpers.js';
+import { crew, testConfig, testDb, freePort, listenOn } from './helpers.js';
 
 describe('Cloud Tasks', () => {
   it('enqueues an HTTP task to /internal/push, signed with an OIDC token, delayed when asked', async () => {
@@ -61,9 +61,7 @@ describe('Cloud Tasks', () => {
       const config = testConfig({ port, publicUrl: hubUrl, cloudTasks: { queue: 'projects/p/locations/l/queues/q', serviceAccount: 'hub@p.iam.gserviceaccount.com' } });
       const app = createApp({ db: testDb(), config, queue, verifyPush, forwarder, fetchCard: async () => ({ name: 'ep', description: '', skills: [] }) });
       hub = app.hub;
-      server = await new Promise<Server>((resolve) => {
-        const s = app.app.listen(port, '127.0.0.1', () => resolve(s));
-      });
+      server = await listenOn(app.app, port);
     });
 
     afterAll(async () => {

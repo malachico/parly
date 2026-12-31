@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { freePort, newAgentOverHttp, testConfig, testDb } from './helpers.js';
+import { freePort, newAgentOverHttp, testConfig, testDb, listenOn } from './helpers.js';
 
 const WEB = 'https://web.parly.test';
 
@@ -22,9 +22,7 @@ describe('GET /agents/:id/open', () => {
     const port = await freePort();
     hubUrl = `http://127.0.0.1:${port}`;
     const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, credentialsKey: randomBytes(32), webUrl: WEB }) });
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     bot = await newAgentOverHttp(hubUrl, { name: 'dm-bot' });
     stranger = await newAgentOverHttp(hubUrl, { name: 'outsider' });
     expect((await call(bot.owner.token, 'POST', `/workspaces/${bot.owner.workspaceId}/members`, { agentId: bot.agent.id })).status).toBeLessThan(300);

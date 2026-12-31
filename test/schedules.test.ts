@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { describe as say, nextRun, parseSpec, Schedules } from '../src/hub/schedules.js';
-import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort, httpCaller } from './helpers.js';
+import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort, httpCaller, listenOn } from './helpers.js';
 
 describe('when a schedule posts next', () => {
   const at = (iso: string) => new Date(iso);
@@ -113,9 +113,7 @@ describe('scheduled messages', () => {
     hubUrl = `http://127.0.0.1:${port}`;
     let app;
     ({ app, hub } = createApp({ db: testDb(), config: { ...testConfig({ port, publicUrl: hubUrl }), tickSecret: SECRET } }));
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     qa = await newAgentOverHttp(hubUrl, { name: 'QA' });
     ({ channelId } = await crewOverHttp(hubUrl, [qa], 'daily'));
   });

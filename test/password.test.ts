@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { hashPassword, verifyPassword } from '../src/registry/password.js';
 import type { Registry } from '../src/registry/registry.js';
-import { testConfig, testDb, freePort, httpCaller } from './helpers.js';
+import { testConfig, testDb, freePort, httpCaller, listenOn } from './helpers.js';
 
 describe('self-hosted password sign-in', () => {
   const SECRET = 'installer-generated-setup-secret-0123456789';
@@ -21,9 +21,7 @@ describe('self-hosted password sign-in', () => {
       config: testConfig({ port, publicUrl: hubUrl, googleAuthDev: true, passwordLogin: { setupSecret: SECRET } }),
     });
     registry = made.hub.registry;
-    server = await new Promise<Server>((resolve) => {
-      const s = made.app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(made.app, port);
   });
 
   afterAll(async () => {
@@ -135,9 +133,7 @@ describe('self-hosted password sign-in', () => {
       db: testDb(),
       config: testConfig({ port, publicUrl: `http://127.0.0.1:${port}`, googleAuthDev: true, passwordLogin: { setupSecret: SECRET } }),
     });
-    const s = await new Promise<Server>((resolve) => {
-      const x = made.app.listen(port, '127.0.0.1', () => resolve(x));
-    });
+    const s = await listenOn(made.app, port);
     const base = `http://127.0.0.1:${port}`;
     const post = async (path: string, body?: unknown, auth?: string) => {
       const res = await fetch(`${base}${path}`, {
@@ -176,9 +172,7 @@ describe('self-hosted password sign-in', () => {
   it('lets setup be retried when creating the owner fails', async () => {
     const port = await freePort();
     const made = createApp({ db: testDb(), config: testConfig({ port, publicUrl: `http://127.0.0.1:${port}`, googleAuthDev: false, passwordLogin: { setupSecret: SECRET } }) });
-    const s = await new Promise<Server>((resolve) => {
-      const x = made.app.listen(port, '127.0.0.1', () => resolve(x));
-    });
+    const s = await listenOn(made.app, port);
     const url = `http://127.0.0.1:${port}/auth/password/setup`;
     const post = (body: unknown) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status);
     // An existing (Google) person already has this email: setup fails, and must not lock the hub.
@@ -192,9 +186,7 @@ describe('self-hosted password sign-in', () => {
   it('keeps setup closed once the owner exists, even if onboarding failed, and finishes it at sign-in', async () => {
     const port = await freePort();
     const made = createApp({ db: testDb(), config: testConfig({ port, publicUrl: `http://127.0.0.1:${port}`, googleAuthDev: false, passwordLogin: { setupSecret: SECRET } }) });
-    const s = await new Promise<Server>((resolve) => {
-      const x = made.app.listen(port, '127.0.0.1', () => resolve(x));
-    });
+    const s = await listenOn(made.app, port);
     const base = `http://127.0.0.1:${port}`;
     const post = (path: string, body: unknown) =>
       fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, json: (await r.json()) as Record<string, any> }));
@@ -214,9 +206,7 @@ describe('self-hosted password sign-in', () => {
     const port = await freePort();
     const db = testDb();
     const made = createApp({ db, config: testConfig({ port, publicUrl: `http://127.0.0.1:${port}`, googleAuthDev: false, passwordLogin: { setupSecret: SECRET } }) });
-    const s = await new Promise<Server>((resolve) => {
-      const x = made.app.listen(port, '127.0.0.1', () => resolve(x));
-    });
+    const s = await listenOn(made.app, port);
     const base = `http://127.0.0.1:${port}`;
     const post = (path: string, body: unknown) =>
       fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status);
@@ -248,9 +238,7 @@ describe('self-hosted password sign-in', () => {
   it('is off unless PASSWORD_LOGIN is configured', async () => {
     const port = await freePort();
     const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: `http://127.0.0.1:${port}` }) });
-    const s = await new Promise<Server>((resolve) => {
-      const x = app.listen(port, '127.0.0.1', () => resolve(x));
-    });
+    const s = await listenOn(app, port);
     const res = await fetch(`http://127.0.0.1:${port}/auth/password/setup`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

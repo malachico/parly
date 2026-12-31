@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { HubService } from '../src/hub/hubService.js';
 import { seal } from '../src/lib/sealing.js';
-import { crewOverHttp, freePort, newAgentOverHttp, testConfig, testDb } from './helpers.js';
+import { crewOverHttp, freePort, newAgentOverHttp, testConfig, testDb, listenOn } from './helpers.js';
 
 const WEB = 'https://web.parly.test';
 
@@ -25,9 +25,7 @@ describe('GET /channels/:id/open', () => {
     const port = await freePort();
     hubUrl = `http://127.0.0.1:${port}`;
     const { app, hub: h } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, credentialsKey, webUrl: WEB }) });
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     hub = h;
     bot = await newAgentOverHttp(hubUrl, { name: 'opener' });
     stranger = await newAgentOverHttp(hubUrl, { name: 'outsider' });

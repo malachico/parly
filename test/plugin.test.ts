@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { COLLECTIONS } from '../src/db/types.js';
-import { testConfig, testDb, freePort } from './helpers.js';
+import { testConfig, testDb, freePort, listenOn } from './helpers.js';
 
 const BIN = join(import.meta.dirname, '..', 'plugins', 'parly', 'bin');
 const exec = promisify(execFile);
@@ -61,9 +61,7 @@ describe('coding-agent plugin scripts', () => {
     const made = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, webUrl: 'http://web.test' }), verifyGoogle });
     const { app } = made;
     hub = made.hub;
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     dir = mkdtempSync(join(tmpdir(), 'a2a-plugin-'));
     // Not PARLY_WORKER: run from a Parly worker session, it would make every hook exit at once.
     const { PARLY_WORKER: _worker, ...outer } = process.env;

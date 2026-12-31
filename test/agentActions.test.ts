@@ -8,7 +8,7 @@ import { AgentActions, MERGE_MS, ROWS_PER_MINUTE, scrub } from '../src/hub/agent
 import type { HubService } from '../src/hub/hubService.js';
 import { buildServer } from '../src/mcp/server.js';
 import type { AgentRecord } from '../src/registry/types.js';
-import { crew, freePort, httpCaller, newAgentOverHttp, testConfig, testDb } from './helpers.js';
+import { crew, freePort, httpCaller, newAgentOverHttp, testConfig, testDb, listenOn } from './helpers.js';
 
 const base = { agentId: 'bot1', ownerId: 'owner1' };
 
@@ -150,9 +150,7 @@ describe('GET /agents/:id/actions', () => {
     hubUrl = `http://127.0.0.1:${port}`;
     const created = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl }) });
     hub = created.hub;
-    server = await new Promise<Server>((resolve) => {
-      const s = created.app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(created.app, port);
   });
   afterAll(async () => {
     await new Promise((r) => server?.close(r));

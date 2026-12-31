@@ -1,4 +1,3 @@
-import type { Server } from 'node:http';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { createApp, createHub } from '../src/app.js';
 import { Admin } from '../src/admin/admin.js';
@@ -6,7 +5,7 @@ import { Billing } from '../src/billing/billing.js';
 import { LlmMeter } from '../src/llm/llm.js';
 import { HubError } from '../src/lib/errors.js';
 import { isReadOnly, seatStatus } from '../src/registry/workspaces.js';
-import { CLOUD, freePort, httpCaller, testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, freePort, httpCaller, testConfig, testDb, testPerson, listenOn } from './helpers.js';
 
 // Admin comp / grace for workspaces: comp is paid limits and seats with nothing billed in Paddle.
 
@@ -192,9 +191,7 @@ describe('POST /admin/workspaces/:id/billing', () => {
     const port = await freePort();
     const hubUrl = `http://127.0.0.1:${port}`;
     const { app, hub } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, cloudAgents: CLOUD }) });
-    const server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    const server = await listenOn(app, port);
     onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
     const call = httpCaller(() => hubUrl);
     const adminToken = (await call(undefined, 'POST', '/auth/google', { idToken: 'dev:root@admin.test' })).json.token as string;
@@ -247,9 +244,7 @@ describe('POST /admin/workspaces/:id/credits', () => {
     const port = await freePort();
     const hubUrl = `http://127.0.0.1:${port}`;
     const { app, hub } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, cloudAgents: CLOUD }) });
-    const server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    const server = await listenOn(app, port);
     onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
     const call = httpCaller(() => hubUrl);
     const adminToken = (await call(undefined, 'POST', '/auth/google', { idToken: 'dev:root@admin.test' })).json.token as string;

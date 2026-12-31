@@ -12,7 +12,7 @@ import { startEchoAgent } from '../examples/echo-agent.js';
 import { runClientExample } from '../examples/client.js';
 import { runMailboxAgent } from '../examples/mailbox-agent.js';
 import { connectHub, type HubMcp } from '../examples/mcp.js';
-import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort } from './helpers.js';
+import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort, listenOn } from './helpers.js';
 
 interface MessageView {
   id: string;
@@ -47,9 +47,7 @@ describe('e2e', () => {
     const port = await freePort();
     hubUrl = `http://127.0.0.1:${port}`;
     const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, maxWaitMs: 5_000 }) });
-    hubServer = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    hubServer = await listenOn(app, port);
 
     const echo = await startEchoAgent(await freePort());
     echoServer = echo.server;
@@ -415,9 +413,7 @@ describe('rate limits over HTTP', () => {
     hubUrl = `http://127.0.0.1:${port}`;
     const config = testConfig({ port, publicUrl: hubUrl, registerLimitPerHour: 2, sendLimitPerMinute: 2, proxySecret: 's3cret' });
     const { app } = createApp({ db: testDb(), config });
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
   });
   afterAll(async () => {
     await new Promise((r) => server?.close(r));
@@ -492,9 +488,7 @@ describe('Google sign-in and email invites over HTTP', () => {
     const port = await freePort();
     hubUrl = `http://127.0.0.1:${port}`;
     const { app } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl }), verifyGoogle });
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
   });
   afterAll(async () => {
     await new Promise((r) => server?.close(r));

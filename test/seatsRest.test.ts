@@ -1,10 +1,9 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { Server } from 'node:http';
 import { createApp, createHub } from '../src/app.js';
 import { dmKey } from '../src/chat/chat.js';
 import { MemoryFileStore } from '../src/files/store.js';
 import type { Database } from '../src/db/types.js';
-import { CLOUD, crew, freePort, httpCaller, testConfig, testDb } from './helpers.js';
+import { CLOUD, crew, freePort, httpCaller, testConfig, testDb, listenOn } from './helpers.js';
 
 // Seat Hooks 1 and 4 beyond channel posts: DMs that bill a workspace, and every REST write (pricing PR 3, §4).
 
@@ -35,7 +34,7 @@ describe('seat hooks', () => {
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
     const { app, hub } = createApp({ db, config: testConfig({ cloudAgents: CLOUD, port, publicUrl: base }), fileStore: new MemoryFileStore() });
-    const server = await new Promise<Server>((resolve) => { const s = app.listen(port, '127.0.0.1', () => resolve(s)); });
+    const server = await listenOn(app, port);
     onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
     const call = httpCaller(() => base);
     const ok = async (...args: Parameters<typeof call>) => {

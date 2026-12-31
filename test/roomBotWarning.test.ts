@@ -1,8 +1,7 @@
 import { describe, expect, it, onTestFinished } from 'vitest';
-import type { Server } from 'node:http';
 import { createApp } from '../src/app.js';
 import { botWarnings } from '../src/rooms/botWarning.js';
-import { freePort, httpCaller, testConfig, testDb } from './helpers.js';
+import { freePort, httpCaller, testConfig, testDb, listenOn } from './helpers.js';
 
 describe('botWarnings', () => {
   it('says nothing for a bot that is only in this room', () => {
@@ -33,9 +32,7 @@ describe('opening a room with a bot that is in other workspaces', () => {
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
     const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: base }) });
-    const server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    const server = await listenOn(app, port);
     onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
     const call = httpCaller(() => base);
     const person = await call(undefined, 'POST', '/auth/google', { idToken: 'dev:room-bot@people.test' });

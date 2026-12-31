@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { HubService } from '../src/hub/hubService.js';
-import { freePort, httpCaller, newAgentOverHttp, testConfig, testDb } from './helpers.js';
+import { freePort, httpCaller, newAgentOverHttp, testConfig, testDb, listenOn } from './helpers.js';
 
 describe('clients (My computers)', () => {
   let hubUrl: string;
@@ -24,9 +24,7 @@ describe('clients (My computers)', () => {
     const created = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl }) });
     const { app } = created;
     hub = created.hub;
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     adminToken = (await call(undefined, 'POST', '/auth/google', { idToken: 'dev:root@clients.test' })).json.token as string;
     bot = await newAgentOverHttp(hubUrl, { name: 'laptop-bot' });
     other = await newAgentOverHttp(hubUrl, { name: 'someone-else' });

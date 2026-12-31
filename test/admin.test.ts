@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { newAgentOverHttp, testConfig, testDb, freePort, httpCaller } from './helpers.js';
+import { newAgentOverHttp, testConfig, testDb, freePort, httpCaller, listenOn } from './helpers.js';
 
 describe('admin dashboard API', () => {
   let hubUrl: string;
@@ -18,9 +18,7 @@ describe('admin dashboard API', () => {
     const port = await freePort();
     hubUrl = `http://127.0.0.1:${port}`;
     const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl }) });
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     adminToken = (await call(undefined, 'POST', '/auth/google', { idToken: 'dev:root@admin.test' })).json.token as string;
     sender = await newAgentOverHttp(hubUrl, { name: 'sender', public: true });
     sleeper = await newAgentOverHttp(hubUrl, { name: 'sleeper', public: true });

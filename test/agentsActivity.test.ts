@@ -3,14 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { dmKey, threadKey } from '../src/chat/chat.js';
 import type { HubService } from '../src/hub/hubService.js';
-import { freePort, httpCaller, testConfig, testDb } from './helpers.js';
+import { freePort, httpCaller, testConfig, testDb, listenOn } from './helpers.js';
 
 async function start(): Promise<{ hub: HubService; server: Server; url: string; db: ReturnType<typeof testDb> }> {
   const db = testDb();
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: url }) });
-  const server = await new Promise<Server>((resolve) => { const s = app.listen(port, '127.0.0.1', () => resolve(s)); });
+  const server = await listenOn(app, port);
   return { hub, server, url, db };
 }
 

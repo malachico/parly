@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { MemoryFileStore } from '../src/files/store.js';
 import type { HubService } from '../src/hub/hubService.js';
-import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort, httpCaller } from './helpers.js';
+import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort, httpCaller, listenOn } from './helpers.js';
 
 describe('public showcase workspace v1', () => {
   let hubUrl: string;
@@ -21,9 +21,7 @@ describe('public showcase workspace v1', () => {
       fileStore: new MemoryFileStore(),
     });
     hub = built.hub;
-    server = await new Promise<Server>((resolve) => {
-      const s = built.app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(built.app, port);
   });
 
   afterAll(async () => {

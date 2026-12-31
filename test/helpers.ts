@@ -251,6 +251,13 @@ export function freePort(): Promise<number> {
   });
 }
 
+/** Starts `app` on a local port and resolves once it accepts connections. */
+export function listenOn(app: { listen(port: number, host: string, ready: () => void): Server }, port: number): Promise<Server> {
+  return new Promise((resolve) => {
+    const s = app.listen(port, '127.0.0.1', () => resolve(s));
+  });
+}
+
 /**
  * `call(token, method, path, body?, headers?)` against the hub at `base()` (read on each call, since tests set
  * it in beforeAll): the status, the raw text and the parsed JSON (`{}` for an empty body).
@@ -274,9 +281,7 @@ export async function hubOverHttp() {
   const port = await freePort();
   const hubUrl = `http://127.0.0.1:${port}`;
   const made = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl }) });
-  const server = await new Promise<Server>((resolve) => {
-    const s = made.app.listen(port, '127.0.0.1', () => resolve(s));
-  });
+  const server = await listenOn(made.app, port);
   const call = async (token: string | undefined, method: string, path: string, body?: unknown) => {
     const res = await fetch(`${hubUrl}${path}`, {
       method,

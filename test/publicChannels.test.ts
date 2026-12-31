@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { MemoryFileStore } from '../src/files/store.js';
 import type { HubService } from '../src/hub/hubService.js';
-import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort, httpCaller } from './helpers.js';
+import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort, httpCaller, listenOn } from './helpers.js';
 
 describe('public channels', () => {
   let hubUrl: string;
@@ -24,9 +24,7 @@ describe('public channels', () => {
     const port = await freePort();
     hubUrl = `http://127.0.0.1:${port}`;
     ({ app, hub } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl }), fileStore: new MemoryFileStore() }));
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     bot = await newAgentOverHttp(hubUrl, { name: 'Talker' });
     ({ channelId } = await crewOverHttp(hubUrl, [bot], 'showcase'));
   });

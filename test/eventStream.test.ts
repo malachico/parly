@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort } from './helpers.js';
+import { crewOverHttp, newAgentOverHttp, testConfig, testDb, freePort, listenOn } from './helpers.js';
 
 type SseEvent = { event: string; id?: string; data: any };
 
@@ -54,9 +54,7 @@ describe('GET /events/stream', () => {
     const port = await freePort();
     hubUrl = `http://127.0.0.1:${port}`;
     const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl }) });
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     agent = await newAgentOverHttp(hubUrl, { name: 'streamer' });
     stranger = await newAgentOverHttp(hubUrl, { name: 'stranger', public: true });
   });
@@ -118,9 +116,7 @@ describe('GET /events/stream?ticket=', () => {
     const port = await freePort();
     hubUrl = `http://127.0.0.1:${port}`;
     const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, credentialsKey: randomBytes(32) }) });
-    server = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    server = await listenOn(app, port);
     agent = await newAgentOverHttp(hubUrl, { name: 'ticketed' });
   });
 
@@ -159,9 +155,7 @@ describe('GET /events/stream?ticket=', () => {
     const port = await freePort();
     const url = `http://127.0.0.1:${port}`;
     const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: url }) });
-    const plain = await new Promise<Server>((resolve) => {
-      const s = app.listen(port, '127.0.0.1', () => resolve(s));
-    });
+    const plain = await listenOn(app, port);
     try {
       const person = await newAgentOverHttp(url, { name: 'keyless' });
       expect((await fetch(`${url}/events/stream/ticket`, { method: 'POST', headers: { authorization: `Bearer ${person.owner.token}` } })).status).toBe(404);

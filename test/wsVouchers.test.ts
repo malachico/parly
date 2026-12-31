@@ -1,8 +1,7 @@
-import type { Server } from 'node:http';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { Admin } from '../src/admin/admin.js';
-import { CLOUD, freePort, httpCaller, testConfig, testDb, testPerson } from './helpers.js';
+import { CLOUD, freePort, httpCaller, testConfig, testDb, testPerson, listenOn } from './helpers.js';
 
 // Workspace vouchers: admin-made codes an owner redeems for credits or free months.
 
@@ -13,9 +12,7 @@ async function setup() {
   const port = await freePort();
   const hubUrl = `http://127.0.0.1:${port}`;
   const { app, hub } = createApp({ db, config: testConfig({ port, publicUrl: hubUrl, cloudAgents: CLOUD }) });
-  const server = await new Promise<Server>((resolve) => {
-    const s = app.listen(port, '127.0.0.1', () => resolve(s));
-  });
+  const server = await listenOn(app, port);
   onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
   const call = httpCaller(() => hubUrl);
   const adminToken = (await call(undefined, 'POST', '/auth/google', { idToken: 'dev:root@admin.test' })).json.token as string;

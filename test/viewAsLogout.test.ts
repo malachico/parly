@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import { afterAll, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { VIEW_AS_HEADER } from '../src/lib/viewAs.js';
-import { freePort, httpCaller, newAgentOverHttp, testConfig, testDb } from './helpers.js';
+import { freePort, httpCaller, newAgentOverHttp, testConfig, testDb, listenOn } from './helpers.js';
 
 // The web server action runs against a real hub; only Next's request scope is faked.
 const h = vi.hoisted(() => ({ jar: new Map<string, string>() }));
@@ -30,9 +30,7 @@ it('logging out mid view-as revokes the admin session on the hub, so the old bea
   const hubUrl = `http://127.0.0.1:${port}`;
   process.env.HUB_URL = hubUrl;
   const { app } = createApp({ db: testDb(), config: testConfig({ port, publicUrl: hubUrl, credentialsKey: randomBytes(32) }) });
-  server = await new Promise<Server>((resolve) => {
-    const s = app.listen(port, '127.0.0.1', () => resolve(s));
-  });
+  server = await listenOn(app, port);
   const call = httpCaller(() => hubUrl);
   const admin = (await call(undefined, 'POST', '/auth/google', { idToken: 'dev:root@admin.test' })).json.token as string;
   const target = await newAgentOverHttp(hubUrl, { name: 'target-bot', public: true });

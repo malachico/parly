@@ -1,17 +1,14 @@
-import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { channelKey, dmKey, threadKey } from '../src/chat/chat.js';
 import type { GraphStore } from '../src/graph/store.js';
-import { crew, freePort, testConfig, testDb } from './helpers.js';
+import { crew, freePort, testConfig, testDb, listenOn } from './helpers.js';
 
 /** A hub over HTTP; `get(token, path)` the status and body. */
 async function serve(config = testConfig()) {
   const port = await freePort();
   const made = createApp({ db: testDb(), config: { ...config, port, publicUrl: `http://127.0.0.1:${port}` } });
-  const server = await new Promise<Server>((resolve) => {
-    const s = made.app.listen(port, '127.0.0.1', () => resolve(s));
-  });
+  const server = await listenOn(made.app, port);
   const get = async (token: string | undefined, path: string) => {
     const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
     return { status: res.status, body: (await res.json()) as any };
