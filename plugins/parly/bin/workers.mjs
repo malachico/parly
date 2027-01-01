@@ -245,9 +245,10 @@ export function conversationOf(event) {
 
 /**
  * The router's queue, in memory: each conversation's new messages wait while its session runs, and go in its next run.
- * At most `settings.max` sessions run at once. `onDone(ids)` once a run is through with its messages.
+ * At most `settings.max` sessions run at once. `onDone(ids)` once a run is through with its messages;
+ * `onBusy(true)` as each run starts, `onBusy(false)` once none is left.
  */
-export function createRouter(client, { exec = spawnAsync, retryWaitMs = 3_000, onDone = () => {} } = {}) {
+export function createRouter(client, { exec = spawnAsync, retryWaitMs = 3_000, onDone = () => {}, onBusy = () => {} } = {}) {
   const waiting = new Map(); // key -> message ids
   const running = new Map(); // key -> its run
   const mentions = new Map(); // message id -> who it @mentions
@@ -269,7 +270,13 @@ export function createRouter(client, { exec = spawnAsync, retryWaitMs = 3_000, o
       if (running.has(key) || heldBack(key)) continue;
       waiting.delete(key);
       holding.set(key, ids);
-      running.set(key, run(key, ids).catch(() => {}).finally(() => (running.delete(key), holding.delete(key), pump())));
+      onBusy(true);
+      running.set(key, run(key, ids).catch(() => {}).finally(() => {
+        running.delete(key);
+        holding.delete(key);
+        pump();
+        if (!running.size) onBusy(false);
+      }));
     }
   };
   const later = (key, ids) => new Promise((r) => setTimeout(r, retryWaitMs)).then(() => waiting.set(key, [...ids, ...(waiting.get(key) ?? [])]));
@@ -331,6 +338,21 @@ export function createRouter(client, { exec = spawnAsync, retryWaitMs = 3_000, o
     async drained() {
       while (running.size) await Promise.all(running.values());
     },
+  };
+}
+
+/** An `onBusy` that stops a Mac from idle-sleeping while sessions run. `-w` ends it with the router, however that exits. */
+export function keepAwake({ platform = process.platform, start = spawn } = {}) {
+  let child;
+  return (busy) => {
+    if (!busy) {
+      child?.kill();
+      child = undefined;
+    } else if (!child && platform === 'darwin') {
+      child = start('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' });
+      child.on('error', () => {}); // no caffeinate: the Mac sleeps as it did before
+      child.unref();
+    }
   };
 }
 

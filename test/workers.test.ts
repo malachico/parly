@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error .mjs module without d.ts
-import { cantResume, cleanupWorktrees, conversationOf, createRouter, cursorAgent, cursorProblem, markRead, newerThan, runSession, spawnAsync, workerSettings, workersFor, worktreeDir } from '../plugins/parly/bin/workers.mjs';
+import { cantResume, cleanupWorktrees, conversationOf, createRouter, cursorAgent, cursorProblem, keepAwake, markRead, newerThan, runSession, spawnAsync, workerSettings, workersFor, worktreeDir } from '../plugins/parly/bin/workers.mjs';
 // @ts-expect-error .mjs module without d.ts
 import { configDir } from '../plugins/parly/bin/common.mjs';
 
@@ -50,7 +50,8 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
       runs.push({ key, ids: ids.get(key)!, end: () => (live--, resolve({ status: 0, stdout: '{"is_error":false}', stderr: '' })) });
     });
     const done: string[][] = [];
-    const router = createRouter('claude-code', { exec, onDone: (d: string[]) => done.push(d) });
+    const busy: boolean[] = [];
+    const router = createRouter('claude-code', { exec, onDone: (d: string[]) => done.push(d), onBusy: (b: boolean) => busy.push(b) });
     router.configure({ max: 2 });
     const tick = () => new Promise((r) => setTimeout(r, 20));
     router.add([{ id: 'm1', conversation: 'dm:a_b' }, { id: 'p1', conversation: 'channel:c1' }, { id: 'p2', conversation: 'channel:c2' }], settings, '/work');
@@ -72,6 +73,24 @@ describe('one session per conversation (plugins/parly/bin/workers.mjs)', () => {
     expect(peak).toBe(2);
     expect(done).toEqual([['m1'], ['p1'], ['p2'], ['m2']]);
     expect(router.idle()).toBe(true);
+    expect(busy).toEqual([true, true, true, true, false]);
+  });
+
+  it('holds one caffeinate on a Mac from the first busy to the last, tied to this process, and none elsewhere', () => {
+    const calls: unknown[][] = [];
+    let kills = 0;
+    const start = (...args: unknown[]) => (calls.push(args.slice(0, 2)), { on: () => {}, unref: () => {}, kill: () => kills++ });
+    const mac = keepAwake({ platform: 'darwin', start });
+    mac(true);
+    mac(true);
+    expect(calls).toEqual([['/usr/bin/caffeinate', ['-i', '-w', String(process.pid)]]]);
+    mac(false);
+    mac(false);
+    expect(kills).toBe(1);
+    mac(true);
+    expect(calls).toHaveLength(2);
+    keepAwake({ platform: 'linux', start })(true);
+    expect(calls).toHaveLength(2);
   });
 
   it("holds a root post's thread until the channel session that has the post is done", async () => {

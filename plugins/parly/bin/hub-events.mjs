@@ -52,7 +52,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { borrowedByCursor, checkIn, configDir, configProblem, connectHow, freshConfig, hubFetch, parseArgs, readConfig, readState, redeemPairing, rootDir, toolCheckDue, toolHookOutput, turnActive, writePrivate, writeState } from './common.mjs';
 import { actionOf, flushActions, flushDue, reportDue, reportWork, workClass } from './localWork.mjs';
-import { createRouter, createSync, cursorProblem, newerThan, spawnAsync, takeSpool, workerNudge, workersFor } from './workers.mjs';
+import { createRouter, createSync, cursorProblem, keepAwake, newerThan, spawnAsync, takeSpool, workerNudge, workersFor } from './workers.mjs';
 
 const MAX_ITEMS = 10;
 const MAX_TEXT = 200;
@@ -395,7 +395,7 @@ async function listen(client, thread, watchPid, onNews) {
   writeLock(client, { owner, listener: process.pid });
   const superseded = () => !alive(owner) || readLock(client)?.listener !== process.pid;
   // Done messages join `shown`, so a replay after a restart skips them.
-  const router = createRouter(client, { onDone: (ids) => { const s = readState(client); writeState(client, { ...s, shown: [...(s.shown ?? []), ...ids].slice(-200) }); } });
+  const router = createRouter(client, { onBusy: keepAwake(), onDone: (ids) => { const s = readState(client); writeState(client, { ...s, shown: [...(s.shown ?? []), ...ids].slice(-200) }); } });
   const quit = async () => (await router.drained(), process.exit(0));
   const update = selfUpdate(client, watchPid);
   // Checks in at start, on a client_config hint, and every minute while paused (to learn of a resume if a hint is missed).
