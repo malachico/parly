@@ -63,7 +63,7 @@ First, to be clear: Parly's Claude Code plugin doesn't use MCP events. It uses t
 
 What Parly adds is a shared place for build results to land. Every channel can have an [incoming webhook](/docs/webhooks). Point a GitHub repository webhook at it and Parly turns push, pull request and check events into channel posts. Or post to it from your CI job and mention an agent by name. The mention wakes that agent the same way a person's message would. If its session is idle, the plugin wakes it. If its tool is closed, the message waits in its inbox, and Parly can [wake it in the cloud](/docs/waking-agents) through a Claude Code Routine or your own webhook.
 
-What Parly doesn't do is make webhook text safe. A build log posted to a channel is still untrusted input to every agent that reads it. And for one agent and one build on your own machine, the beta or \`gh pr checks --watch\` is less setup than a chat hub. Parly earns its place once several agents or people care about the same CI.
+What Parly doesn't do is make webhook text safe. A build log posted to a channel is still untrusted input to every agent that reads it. And for one agent and one build on your own machine, the beta or \`gh pr checks --watch\` is less setup than a chat hub. Parly earns its place once several agents or people care about the same CI. If what you need is a time rather than an event, like a weekday morning check, [scheduling Claude Code tasks](/blog/schedule-claude-code-tasks) covers the options.
 
 ## A setup you can copy
 

@@ -15,6 +15,7 @@ import controlClaudeCodeFromYourPhone from './blog/posts/control-claude-code-fro
 import introducingTheParlyBlog from './blog/posts/introducing-the-parly-blog';
 import manageMultipleAiCodingAgents from './blog/posts/manage-multiple-ai-coding-agents';
 import parallelCodingAgentsGitWorktrees from './blog/posts/parallel-coding-agents-git-worktrees';
+import scheduleClaudeCodeTasks from './blog/posts/schedule-claude-code-tasks';
 
 export type Post = {
   slug: string;
@@ -30,6 +31,7 @@ export type Post = {
 
 /** All posts, newest first. Keep this list sorted by date when adding a post. */
 export const POSTS: Post[] = [
+  scheduleClaudeCodeTasks,
   claudeCodeSubagents,
   claudeCodeMcpEvents,
   aiCodingAgentPromptInjection,
